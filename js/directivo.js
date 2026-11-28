@@ -1,8 +1,8 @@
 import { supabaseClient, requireSession, logout, resolveCompanyId } from './supabaseClient.js';
-import { showToast, configurarNotificaciones, configurarTabs } from './ui.js';
+import { showToast, configurarNotificaciones, configurarTabs, sHtml } from './ui.js';
 import { renderizarResumen } from './shared/dashboard.js';
 import { renderizarGridKpis, cargarSeguidoresParaKpis } from './shared/kpis.js';
-import { toggleCampania } from './shared/campanias.js';
+import { toggleCampania, editarCampania } from './shared/campanias.js';
 import { cargarEstrategias } from './shared/estrategias.js';
 import { renderizarAvanceColaboradores } from './shared/colaboradores.js';
 import { renderHistorialTareas } from './shared/historialTareas.js';
@@ -66,13 +66,14 @@ async function cargarCampaniasYColaboradores() {
       : 0;
     return `
       <tr style="cursor:pointer;" onclick="toggleCampania(${c.id})">
-        <td><i class="fa-solid fa-chevron-right" id="flecha-${c.id}"></i> ${c.name}</td>
-        <td>${c.status}</td><td>${promedio}%</td>
+        <td><i class="fa-solid fa-chevron-right" id="flecha-${c.id}"></i> ${sHtml(c.name)}</td>
+        <td>${sHtml(c.status)}</td><td>${promedio}%</td>
+        <td style="white-space:nowrap;"><button type="button" class="btn-auto" style="width:auto; margin:0;" onclick="event.stopPropagation(); editarCampania(${c.id})"><i class="fa-solid fa-pen"></i> Editar</button></td>
       </tr>
       <tr id="detalle-${c.id}" style="display:none;">
-        <td colspan="3"><div id="contenido-detalle-${c.id}" style="padding:12px 0;"></div></td>
+        <td colspan="4"><div id="contenido-detalle-${c.id}" style="padding:12px 0;"></div></td>
       </tr>`;
-  }).join('') || '<tr class="fila-vacia"><td colspan="3">Sin campañas todavía.</td></tr>';
+  }).join('') || '<tr class="fila-vacia"><td colspan="4">Sin campañas todavía.</td></tr>';
 
   // Desempeño por colaborador
   let asignadosUnicos = [...new Set(actividades.map(a => a.assigned_to).filter(Boolean))];
@@ -92,6 +93,10 @@ async function cargarCampaniasYColaboradores() {
 }
 
 window.toggleCampania = (campaignId) => toggleCampania(supabaseClient, campaignId);
+window.editarCampania = (campaignId) => editarCampania(supabaseClient, campaignId, async () => {
+  showToast('Campaña actualizada');
+  await cargarCampaniasYColaboradores();
+});
 
 (async function() {
   let resultado = await requireSession(['director', 'company_admin', 'super_admin']);

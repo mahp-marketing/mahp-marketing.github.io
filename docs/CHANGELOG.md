@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-11-28 — Producto: editar campañas (admin y directores) — v36
+
+- Botón **✏️ Editar** en cada campaña de la tabla de Campañas, en `empresa.html` (admin) y `directivo.html` (director). Abre un formulario en la fila de detalle con nombre, objetivo, inicio, fin y estado (Activa / Pausada / Finalizada). Valida nombre y que el fin no sea antes del inicio. Código compartido en `js/shared/campanias.js` (`editarCampania`).
+- `supabase_schema_v36.sql`: política `campaigns_update_director` — los directores pueden **editar** (no crear ni borrar) las campañas de su empresa. Pedido del PO, 2026-11-28.
+- `directivo.js` ahora escapa el nombre y estado de la campaña con `sHtml` al pintarlos.
+
 ## 2026-11-28 — Producto: lista de información de la IA desplegable y con buscador
 
 - En la tarjeta del asistente (`js/shared/asistenteIA.js`), la tabla de "Información del negocio" va dentro de un desplegable cerrado por defecto ("📚 Información guardada (N entradas)") y tiene un buscador que filtra al escribir por tipo, título o texto, sin distinguir acentos ni mayúsculas. El estado abierto/cerrado y la búsqueda se conservan al editar, guardar o borrar. Solo cliente; sin cambios de base de datos.

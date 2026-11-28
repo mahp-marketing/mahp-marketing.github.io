@@ -1,7 +1,7 @@
 import { supabaseClient, requireSession, logout, resolveCompanyId, mensajeInvitacionCreada } from './supabaseClient.js';
 import { showToast, showConfirm, showPrompt, showInfo, configurarNotificaciones, configurarTabs, sHtml } from './ui.js';
 import { renderizarResumen } from './shared/dashboard.js';
-import { toggleCampania, cargarDetalleCampania } from './shared/campanias.js';
+import { toggleCampania, cargarDetalleCampania, editarCampania } from './shared/campanias.js';
 import { cargarEstrategias as cargarEstrategiasCompartido } from './shared/estrategias.js';
 import {
   cargarTotalesSeguidores,
@@ -69,18 +69,23 @@ async function cargarCampanias() {
   document.getElementById('tablaCampanias').innerHTML = data.map(c => `
     <tr style="cursor:pointer;" onclick="toggleCampania(${c.id})">
       <td><i class="fa-solid fa-chevron-right" id="flecha-${c.id}"></i> ${sHtml(c.name)}</td>
-      <td>${sHtml(c.objective) || ''}</td><td>${c.start_date || ''}</td><td>${c.end_date || ''}</td><td>${c.status}</td>
+      <td>${sHtml(c.objective) || ''}</td><td>${c.start_date || ''}</td><td>${c.end_date || ''}</td><td>${sHtml(c.status)}</td>
+      <td style="white-space:nowrap;"><button type="button" class="btn-auto" style="width:auto; margin:0;" onclick="event.stopPropagation(); editarCampania(${c.id})"><i class="fa-solid fa-pen"></i> Editar</button></td>
     </tr>
     <tr id="detalle-${c.id}" style="display:none;">
-      <td colspan="5"><div id="contenido-detalle-${c.id}" style="padding:12px 0;"></div></td>
+      <td colspan="6"><div id="contenido-detalle-${c.id}" style="padding:12px 0;"></div></td>
     </tr>
-  `).join('') || '<tr class="fila-vacia"><td colspan="5">Sin campañas todavía.</td></tr>';
+  `).join('') || '<tr class="fila-vacia"><td colspan="6">Sin campañas todavía.</td></tr>';
 
   document.getElementById('campaniaActividad').innerHTML = '<option value="">Sin campaña</option>' +
     data.map(c => `<option value="${c.id}">${sHtml(c.name)}</option>`).join('');
 }
 
 window.toggleCampania = (campaignId) => toggleCampania(supabaseClient, campaignId, { permitirAgregarObjetivo: true });
+window.editarCampania = (campaignId) => editarCampania(supabaseClient, campaignId, async () => {
+  showToast('Campaña actualizada');
+  await cargarCampanias();
+});
 
 window.agregarObjetivo = async function(campaignId) {
   let name = document.getElementById(`objNombre-${campaignId}`).value.trim();

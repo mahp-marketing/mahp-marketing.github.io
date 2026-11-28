@@ -39,6 +39,78 @@ export async function cargarDetalleCampania(supabaseClient, campaignId, { permit
   `;
 }
 
+const ESTADOS_CAMPANIA = { activa: 'Activa', pausada: 'Pausada', finalizada: 'Finalizada' };
+const attr = v => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// Formulario para editar una campaña (admin y director; la base lo
+// permite por RLS: campaigns_write para admin, v36 para director).
+// Se pinta en la fila de detalle de la campaña. alGuardar() recarga
+// la tabla de quien llama.
+export async function editarCampania(supabaseClient, campaignId, alGuardar) {
+  const fila = document.getElementById(`detalle-${campaignId}`);
+  const cont = document.getElementById(`contenido-detalle-${campaignId}`);
+  const flecha = document.getElementById(`flecha-${campaignId}`);
+  if (!fila || !cont) return;
+  fila.style.display = 'table-row';
+  if (flecha) flecha.className = 'fa-solid fa-chevron-down';
+  cont.innerHTML = '<div class="skeleton skeleton-line mid"></div>';
+
+  const { data: c, error } = await supabaseClient.from('campaigns')
+    .select('id, name, objective, start_date, end_date, status').eq('id', campaignId).single();
+  if (error) { cont.innerHTML = `<p class="mensaje-error">No se pudo cargar la campaña: ${sHtml(error.message)}</p>`; return; }
+
+  const estados = { ...ESTADOS_CAMPANIA };
+  if (c.status && !estados[c.status]) estados[c.status] = c.status;
+  cont.innerHTML = `
+    <h4 style="margin-top:0;"><i class="fa-solid fa-pen"></i> Editar campaña</h4>
+    <div style="display:grid; gap:8px; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); max-width:760px;">
+      <label style="font-size:0.85em;">Nombre
+        <input type="text" id="edNombre-${c.id}" maxlength="200" value="${attr(c.name)}"></label>
+      <label style="font-size:0.85em;">Objetivo
+        <input type="text" id="edObjetivo-${c.id}" maxlength="500" value="${attr(c.objective)}"></label>
+      <label style="font-size:0.85em;">Inicio
+        <input type="date" id="edInicio-${c.id}" value="${attr(c.start_date)}"></label>
+      <label style="font-size:0.85em;">Fin
+        <input type="date" id="edFin-${c.id}" value="${attr(c.end_date)}"></label>
+      <label style="font-size:0.85em;">Estado
+        <select id="edEstado-${c.id}">${Object.entries(estados).map(([v, t]) =>
+          `<option value="${attr(v)}" ${v === c.status ? 'selected' : ''}>${sHtml(t)}</option>`).join('')}</select></label>
+    </div>
+    <p id="edMsg-${c.id}" class="mensaje-error" style="margin:8px 0 0;"></p>
+    <div style="display:flex; gap:8px; margin-top:8px;">
+      <button type="button" id="edGuardar-${c.id}" style="width:auto; margin:0;"><i class="fa-solid fa-floppy-disk"></i> Guardar cambios</button>
+      <button type="button" id="edCancelar-${c.id}" style="width:auto; margin:0; background:#64748b;">Cancelar</button>
+    </div>`;
+
+  const cerrar = () => {
+    fila.style.display = 'none';
+    if (flecha) flecha.className = 'fa-solid fa-chevron-right';
+  };
+  document.getElementById(`edCancelar-${c.id}`).onclick = cerrar;
+  document.getElementById(`edGuardar-${c.id}`).onclick = async (ev) => {
+    const msg = document.getElementById(`edMsg-${c.id}`);
+    const name = document.getElementById(`edNombre-${c.id}`).value.trim();
+    const start_date = document.getElementById(`edInicio-${c.id}`).value || null;
+    const end_date = document.getElementById(`edFin-${c.id}`).value || null;
+    if (!name) { msg.textContent = 'Escribe un nombre.'; return; }
+    if (start_date && end_date && end_date < start_date) { msg.textContent = 'La fecha de fin no puede ser antes del inicio.'; return; }
+    ev.currentTarget.disabled = true;
+    // .select() para detectar si RLS no dejó actualizar (0 filas, sin error).
+    const { data, error: errGuardar } = await supabaseClient.from('campaigns').update({
+      name,
+      objective: document.getElementById(`edObjetivo-${c.id}`).value.trim() || null,
+      start_date, end_date,
+      status: document.getElementById(`edEstado-${c.id}`).value,
+    }).eq('id', c.id).select('id');
+    if (errGuardar || !data?.length) {
+      ev.currentTarget.disabled = false;
+      msg.textContent = errGuardar ? 'No se guardó: ' + errGuardar.message : 'No tienes permiso para editar esta campaña.';
+      return;
+    }
+    if (alGuardar) await alGuardar(c.id);
+  };
+}
+
 // Abre/cierra la fila expandible de una campaña; al abrir, carga su detalle.
 export async function toggleCampania(supabaseClient, campaignId, opciones = {}) {
   let fila = document.getElementById(`detalle-${campaignId}`);
