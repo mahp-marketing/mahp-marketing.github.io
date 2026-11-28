@@ -253,7 +253,7 @@ export async function renderResultadoIA(actividades, campaignId, mes, supabase, 
 
   const equipo = await cargarEquipo(supabase, companyId);
   const opciones = (elegido) => [
-    '<option value="">Sin asignar</option>',
+    '<option value="">👥 Todo el equipo (sin asignar)</option>',
     ...equipo.map(m => `<option value="${m.id}" ${m.id === elegido ? 'selected' : ''}>${s(m.full_name)} (${ROL_TEXTO[m.role] ?? m.role})</option>`)
   ].join('');
 
@@ -296,8 +296,9 @@ export async function renderResultadoIA(actividades, campaignId, mes, supabase, 
       </div>
       <p class="ia-nota">
         Abre cada actividad para ver qué hacer, cómo y qué puesto la hace. Al publicar,
-        se agregan al calendario y aparecen en "Mis tareas" de la persona asignada
-        con la descripción y los pasos.
+        se agregan al calendario con la descripción y los pasos. Las asignadas aparecen
+        en "Mis tareas" de esa persona; las de "Todo el equipo" les aparecen a todos los
+        colaboradores y cualquiera puede terminarlas.
       </p>
     </div>`;
 

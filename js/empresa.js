@@ -191,7 +191,7 @@ async function cargarColaboradores() {
 
   if (error) { showToast('Error al cargar colaboradores: ' + error.message, 'error'); return; }
 
-  document.getElementById('asignadoActividad').innerHTML = '<option value="">Sin asignar</option>' +
+  document.getElementById('asignadoActividad').innerHTML = '<option value="">👥 Todo el equipo (sin asignar)</option>' +
     data.map(c => `<option value="${c.id}">${c.full_name || c.id}</option>`).join('');
 
   let selectPendientes = document.getElementById('asignarPendientesColaborador');

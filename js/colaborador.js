@@ -23,6 +23,7 @@
     function tarjetaTarea(t) {
       return `
         <div id="tarea-${t.id}">
+          ${!t.assigned_to ? `<div class="badge badge-slate" style="margin-bottom:6px;" title="Actividad sin persona asignada: cualquiera del equipo puede avanzarla y terminarla.">👥 Actividad de equipo</div>` : ''}
           <div id="detalle-tarea-${t.id}">
             <div class="skeleton skeleton-line mid"></div>
             <div class="skeleton skeleton-line short" style="margin-top:8px;"></div>
@@ -90,17 +91,26 @@
       );
       if (!confirmado) return;
 
-      const { error } = await supabaseClient
+      const { data: hecha, error } = await supabaseClient
         .from('actividades')
         .update({
           status: 'completada',
           progress_pct: 100
         })
         .eq('id', activityId)
-        .eq('assigned_to', miPerfil.id); // seguridad extra
+        .neq('status', 'completada')
+        // Seguridad extra (RLS es la regla real): la suya o una de equipo (v38).
+        .or(`assigned_to.eq.${miPerfil.id},assigned_to.is.null`)
+        .select('id');
 
       if (error) {
         showToast('Error al completar la tarea: ' + error.message, 'error');
+        return;
+      }
+      // Actividad de equipo que otra persona ya terminó.
+      if (!hecha?.length) {
+        showToast('Esta actividad ya fue completada por alguien del equipo.');
+        await cargarTareas();
         return;
       }
 
@@ -119,7 +129,12 @@
     };
 
     async function cargarTareas() {
-      let { data, error } = await supabaseClient.from('actividades').select('*').eq('assigned_to', tareasUserId).neq('status', 'completada').order('fecha');
+      // Las suyas + las de equipo (sin asignar) de su empresa (v38).
+      let consulta = supabaseClient.from('actividades').select('*')
+        .or(`assigned_to.eq.${tareasUserId},assigned_to.is.null`)
+        .neq('status', 'completada').order('fecha');
+      if (miPerfil.company_id) consulta = consulta.eq('company_id', miPerfil.company_id);
+      let { data, error } = await consulta;
       if (error) { showToast('Error al cargar tus tareas: ' + error.message, 'error'); return; }
 
       document.getElementById('listaTareas').innerHTML = data.length

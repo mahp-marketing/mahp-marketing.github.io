@@ -10,6 +10,15 @@
 
 ---
 
+## 2026-11-28 — Producto: actividades de equipo (sin asignar) — v38
+
+- Decisión del PO: una actividad **sin persona asignada** es del equipo. Todos los colaboradores de la empresa la ven en su calendario y en "Mis tareas" (con la etiqueta "👥 Actividad de equipo"); cualquiera reporta avance, sube evidencia o la marca como completada, y entonces desaparece para todos. Las asignadas siguen siendo solo de esa persona.
+- `supabase_schema_v38.sql`: columna `actividades.completed_by` (la llena un trigger con `auth.uid()`); políticas `actividades_select_equipo`, `actividades_update_equipo` (un colaborador no puede asignársela), `activity_updates_insert_equipo`, `evidencias_insert_equipo`; `award_tarea_completada` da los puntos al asignado o, si es de equipo, a quien la completó.
+- `js/colaborador.js`: carga las suyas + las de equipo; al completar, si otra persona ya la terminó, avisa y recarga.
+- **Bug previo corregido**: cuando un colaborador reportaba 100%, la actividad seguía "pendiente" (el candado de v10 revertía el estado que ponía `sync_activity_progress`). Ahora pasa a "completada". Las 10 actividades atoradas así se marcaron completadas **sin dar puntos** (decisión del PO) y con `completed_by` = quien reportó el 100%. Verificado con una sesión de colaborador simulada (transacción revertida).
+- La opción "Sin asignar" se llama ahora **"👥 Todo el equipo (sin asignar)"** (nueva actividad y calendario IA).
+- Pendiente conocido (previo): el bucket de Storage `evidencias` tiene políticas abiertas (`public_access …`); conviene restringirlo por empresa.
+
 ## 2026-11-28 — Producto: calendario IA sugiere puestos, no personas
 
 - Pedido del PO: la IA ya no recibe la lista del equipo ni sugiere colaboradores. En `responsable` escribe solo un **puesto** del negocio ("Encargado de mercadotecnia", "Cocinero 1", "Mesero 2"…), numerado si hay varios. La descripción guardada dice "Encargado: <puesto>".
