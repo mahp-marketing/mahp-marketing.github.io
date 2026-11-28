@@ -14,8 +14,8 @@ const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
 const MAX_PROMPT = 12_000;          // caracteres
-const MAX_SALIDA = 6_000;           // tokens: hasta 31 actividades en JSON (≈ $0.003 con Haiku)
-const TIMEOUT_MS = 90_000;          // generar 6k tokens puede tardar más de 20 s
+const MAX_SALIDA = 14_000;          // tokens: hasta 31 actividades con descripción, pasos y responsable
+const TIMEOUT_MS = 140_000;         // 14k tokens de salida; debajo del límite de 150 s de la función
 const MAX_POR_USUARIO_HORA = 20;
 
 const SISTEMA = `Eres un planificador de contenido de marketing para redes sociales. Responde únicamente con el objeto JSON que se te pide, sin texto antes ni después y sin bloques de código.`;

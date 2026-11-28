@@ -31,6 +31,47 @@ const RANGO_ACTIVIDADES_POR_FRECUENCIA = {
   'Diario':       [28, 31],
 };
 
+const MAX_OBJETIVO = 7000; // caracteres del objetivo que se mandan a la IA
+const ROL_TEXTO = { collaborator: 'colaborador', director: 'director', company_admin: 'administrador' };
+
+async function cargarEquipo(supabase, companyId) {
+  const { data } = await supabase.from('company_members')
+    .select('id, full_name, role')
+    .eq('company_id', companyId).eq('active', true)
+    .in('role', ['collaborator', 'director'])
+    .order('full_name');
+  return (data ?? []).filter(m => m.full_name);
+}
+
+const normalizarNombre = t => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+
+// Id del miembro que la IA sugirió (por nombre; tolera acentos y
+// nombre incompleto). null si no coincide nadie.
+function idSugerido(equipo, nombre) {
+  const n = normalizarNombre(nombre);
+  if (!n) return null;
+  const exacto = equipo.find(m => normalizarNombre(m.full_name) === n);
+  if (exacto) return exacto.id;
+  const parcial = equipo.filter(m => normalizarNombre(m.full_name).includes(n) || n.includes(normalizarNombre(m.full_name)));
+  return parcial.length === 1 ? parcial[0].id : null;
+}
+
+function pasosDe(a) {
+  return Array.isArray(a.como) ? a.como.filter(Boolean) : (a.como ? [a.como] : []);
+}
+
+// Texto que se guarda en actividades.descripcion (lo ve quien la hace).
+function descripcionCompleta(a) {
+  const partes = [];
+  if (a.descripcion) partes.push(String(a.descripcion).trim());
+  const pasos = pasosDe(a);
+  if (pasos.length) partes.push('Cómo llevarla a cabo:\n' + pasos.map((p, i) => `${i + 1}. ${String(p).trim()}`).join('\n'));
+  if (a.perfil_responsable || a.responsable) {
+    partes.push('Responsable sugerido: ' + [a.perfil_responsable, a.responsable].filter(Boolean).join(' — '));
+  }
+  return partes.join('\n\n') || null;
+}
+
 function mesFormateado(yyyymm) {
   const [y, m] = yyyymm.split('-');
   return new Date(+y, +m - 1, 1).toLocaleDateString('es-MX', { month: 'long', year: 'numeric' });
@@ -129,19 +170,37 @@ export async function generarCalendarioIA(supabase, companyId, showToast) {
   }
 
   let nombreCampania = 'Sin campaña';
+  let objetivoCampania = '';
   if (campaignId) {
     const sel = document.getElementById('iaCampania');
     nombreCampania = sel?.options[sel.selectedIndex]?.text || 'Sin campaña';
+    const { data: camp } = await supabase.from('campaigns').select('objective').eq('id', campaignId).maybeSingle();
+    // Tope para no pasar el límite de tamaño de generar-calendario.
+    objetivoCampania = String(camp?.objective ?? '').trim().slice(0, MAX_OBJETIVO);
   }
+
+  // Equipo de la empresa, para que la IA sugiera quién hace cada actividad.
+  const equipo = await cargarEquipo(supabase, companyId);
+  const listaEquipo = equipo.length
+    ? equipo.map(m => `- ${m.full_name} (${ROL_TEXTO[m.role] ?? m.role})`).join('\n')
+    : '(sin miembros registrados)';
 
   const rangoActividades = RANGO_ACTIVIDADES_POR_FRECUENCIA[frecuencia] ?? [12, 14];
 
   const prompt = `Eres un experto en marketing digital.
 Genera un calendario de actividades para el mes de ${mesFormateado(mes)} para la campaña "${nombreCampania}".
-
+${objetivoCampania ? `
+OBJETIVO DE LA CAMPAÑA (cada actividad debe servir a este objetivo):
+"""
+${objetivoCampania}
+"""
+` : ''}
 Canales seleccionados: ${canalesChecked.join(', ')}
 Frecuencia: ${frecuencia}
 Contexto del negocio: ${contexto}
+
+Equipo disponible (nombre y rol):
+${listaEquipo}
 
 Responde ÚNICAMENTE con un JSON válido, sin texto adicional, sin bloques de código, sin explicaciones. El formato exacto es:
 
@@ -151,14 +210,19 @@ Responde ÚNICAMENTE con un JSON válido, sin texto adicional, sin bloques de c�
       "titulo": "Título de la actividad",
       "canal": "Nombre del canal",
       "fecha": "YYYY-MM-DD",
-      "descripcion": "Descripción breve de qué publicar"
+      "descripcion": "Qué se va a publicar o hacer y cómo apoya el objetivo de la campaña (2-3 frases)",
+      "como": ["Paso 1 concreto", "Paso 2", "Paso 3"],
+      "perfil_responsable": "Qué perfil debe hacerla (ej. community manager, cocina, fotografía)",
+      "responsable": "Nombre EXACTO de una persona del equipo disponible, o vacío si nadie encaja"
     }
   ]
 }
 
 Genera entre ${rangoActividades[0]} y ${rangoActividades[1]} actividades distribuidas en el mes de ${mes}.
 Usa fechas reales del mes solicitado (formato YYYY-MM-DD).
-Los títulos deben ser concretos y accionables.`;
+Los títulos deben ser concretos y accionables.
+En "como" da de 3 a 5 pasos prácticos y breves (qué grabar o diseñar, texto sugerido, horario de publicación, cómo medir el resultado).
+Reparte las actividades entre las personas del equipo según su rol; no inventes nombres.`;
 
   if (resultado) {
     resultado.innerHTML = `
@@ -212,16 +276,12 @@ export async function renderResultadoIA(actividades, campaignId, mes, supabase, 
   const cont = document.getElementById('resultadoIA');
   if (!cont) return;
 
-  const { data: colaboradores } = await supabase
-    .from('company_members')
-    .select('id, full_name')
-    .eq('company_id', companyId)
-    .eq('role', 'collaborator');
-
-  const optsColaboradores = [
+  const equipo = await cargarEquipo(supabase, companyId);
+  const opciones = (elegido) => [
     '<option value="">Sin asignar</option>',
-    ...(colaboradores ?? []).map(c => `<option value="${c.id}">${s(c.full_name || c.id)}</option>`)
+    ...equipo.map(m => `<option value="${m.id}" ${m.id === elegido ? 'selected' : ''}>${s(m.full_name)} (${ROL_TEXTO[m.role] ?? m.role})</option>`)
   ].join('');
+  const sugeridos = actividades.map(a => idSugerido(equipo, a.responsable) ?? '');
 
   cont.innerHTML = `
     <div class="ia-resultado-box">
@@ -234,37 +294,62 @@ export async function renderResultadoIA(actividades, campaignId, mes, supabase, 
       </div>
       <div class="ia-form-group" style="margin-bottom:12px;">
         <label class="ia-form-label">Asignar todas las actividades a</label>
-        <select id="iaAsignarA" class="ia-form-select">${optsColaboradores}</select>
+        <select id="iaAsignarA" class="ia-form-select">
+          <option value="__ia">Como sugirió la IA (cada una por separado)</option>
+          ${opciones(null)}
+        </select>
       </div>
       <div class="ia-act-list">
-        ${actividades.map(a => `
-          <div class="ia-act-item">
-            <div class="ia-act-titulo">${s(a.titulo)}</div>
-            <div class="ia-act-fecha">${fechaFormateada(a.fecha)}</div>
-            <span class="ia-act-canal" style="${canalStyle(a.canal)}">${s(a.canal)}</span>
-          </div>`).join('')}
+        ${actividades.map((a, i) => {
+          const pasos = pasosDe(a);
+          return `
+          <details class="ia-act-det">
+            <summary class="ia-act-item" style="cursor:pointer; flex-wrap:wrap;">
+              <div class="ia-act-titulo">${s(a.titulo)}</div>
+              <div class="ia-act-fecha">${fechaFormateada(a.fecha)}</div>
+              <span class="ia-act-canal" style="${canalStyle(a.canal || '')}">${s(a.canal)}</span>
+            </summary>
+            <div style="padding:.6rem 1rem .9rem; font-size:13px; display:grid; gap:8px;">
+              ${a.descripcion ? `<div><strong>Qué y por qué:</strong> ${s(a.descripcion)}</div>` : ''}
+              ${pasos.length ? `<div><strong>Cómo llevarla a cabo:</strong><ol style="margin:4px 0 0 1.2rem; padding:0;">${pasos.map(p => `<li>${s(p)}</li>`).join('')}</ol></div>` : ''}
+              ${a.perfil_responsable || a.responsable ? `<div><strong>Quién:</strong> ${s([a.perfil_responsable, a.responsable].filter(Boolean).join(' — '))}</div>` : ''}
+              <label class="ia-form-label" style="margin:0;">Asignar a
+                <select class="ia-form-select ia-asignar-uno" data-i="${i}">${opciones(sugeridos[i])}</select>
+              </label>
+            </div>
+          </details>`;
+        }).join('')}
       </div>
       <p class="ia-nota">
-        Al publicar, estas actividades se agregan al calendario de tu empresa
-        y aparecerán en "Mis tareas" del colaborador asignado.
+        Abre cada actividad para ver qué hacer, cómo y quién la hace. Al publicar,
+        se agregan al calendario y aparecen en "Mis tareas" de la persona asignada
+        con la descripción y los pasos.
       </p>
     </div>`;
 
+  // "Asignar todas a" cambia todos los selectores; "Como sugirió la IA" los regresa.
+  document.getElementById('iaAsignarA').onchange = (ev) => {
+    cont.querySelectorAll('.ia-asignar-uno').forEach(sel => {
+      sel.value = ev.target.value === '__ia' ? sugeridos[Number(sel.dataset.i)] : ev.target.value;
+    });
+  };
+
   window._publicarCalendario = () => {
-    const assigned_to = document.getElementById('iaAsignarA')?.value || null;
-    publicarCalendario(actividades, campaignId, companyId, supabase, showToast, assigned_to);
+    const asignados = actividades.map((_, i) => cont.querySelector(`.ia-asignar-uno[data-i="${i}"]`)?.value || null);
+    publicarCalendario(actividades, campaignId, companyId, supabase, showToast, asignados);
   };
 }
 
 // ── Publicar en Supabase ──────────────────────────────────────
+// assigned_to: un id para todas, o un arreglo con uno por actividad.
 export async function publicarCalendario(actividades, campaignId, companyId, supabase, showToast, assigned_to = null) {
-  const filas = actividades.map(a => ({
+  const filas = actividades.map((a, i) => ({
     company_id:   companyId,
     campaign_id:  campaignId || null,
-    assigned_to,
+    assigned_to:  (Array.isArray(assigned_to) ? assigned_to[i] : assigned_to) || null,
     titulo:       a.titulo,
     canal:        a.canal,
-    descripcion:  a.descripcion,
+    descripcion:  descripcionCompleta(a),
     fecha:        a.fecha,
     status:       'pendiente',
     progress_pct: 0,

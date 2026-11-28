@@ -28,6 +28,11 @@ export async function renderDetalleTarea(supabase, tarea, perfil, idContenedor) 
         <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">
           ${s(tarea.canal || '')} · ${tarea.fecha || ''}
         </div>
+        ${tarea.descripcion ? `
+        <details style="margin-top:6px;">
+          <summary style="cursor:pointer; font-size:12px; font-weight:600; color:var(--indigo, #4f46e5);">📝 Qué hacer y cómo</summary>
+          <div style="white-space:pre-wrap; font-size:13px; margin-top:6px; padding:8px 10px; border-radius:8px; background:var(--surface-1, #f8fafc);">${s(tarea.descripcion)}</div>
+        </details>` : ''}
         <div class="det-pbar">
           <div class="det-pbar-fill" style="width:${tarea.progress_pct || 0}%"></div>
         </div>

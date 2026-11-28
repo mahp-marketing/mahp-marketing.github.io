@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-11-28 — Producto: calendario IA basado en el objetivo de la campaña, con instrucciones y responsable
+
+- `js/shared/ia.js` (Generar calendario con IA): el prompt ahora incluye el **objetivo completo de la campaña** elegida (hasta 7 000 caracteres) y el **equipo** de la empresa (colaboradores y directores activos, con su rol). Por cada actividad la IA devuelve además: `descripcion` (qué y por qué, ligado al objetivo), `como` (3–5 pasos), `perfil_responsable` y `responsable` (nombre del equipo).
+- Vista previa: cada actividad se despliega para ver qué hacer, cómo y quién; tiene su propio selector "Asignar a" con la persona sugerida por la IA preseleccionada. "Asignar todas a" cambia todas, o las regresa a "Como sugirió la IA".
+- Al publicar, `actividades.descripcion` guarda descripción + pasos + responsable sugerido, y cada actividad se asigna a su persona.
+- `js/shared/detalleTarea.js`: "Mis tareas" muestra la descripción de la actividad en un desplegable "📝 Qué hacer y cómo" (antes no se mostraba en ningún lado al colaborador).
+- `generar-calendario`: tope de salida 6 000 → 14 000 tokens y timeout 90 → 140 s, para que quepan hasta 31 actividades con pasos.
+
 ## 2026-11-28 — Producto: borrar campañas; objetivo completo en el detalle — v37
 
 - Botón **🗑️ Borrar** en cada campaña (solo `empresa.html`: admin y super_admin, como ya permitía `campaigns_write`). Pide confirmación.
