@@ -67,7 +67,7 @@ export async function editarCampania(supabaseClient, campaignId, alGuardar) {
       <label style="font-size:0.85em;">Nombre
         <input type="text" id="edNombre-${c.id}" maxlength="200" value="${attr(c.name)}"></label>
       <label style="font-size:0.85em; grid-column:1 / -1;">Objetivo
-        <textarea id="edObjetivo-${c.id}" maxlength="2000" rows="4" style="width:100%; min-height:96px; resize:vertical;">${attr(c.objective)}</textarea></label>
+        <textarea id="edObjetivo-${c.id}" maxlength="10000" rows="8" style="width:100%; min-height:160px; resize:vertical;">${attr(c.objective)}</textarea></label>
       <label style="font-size:0.85em;">Inicio
         <input type="date" id="edInicio-${c.id}" value="${attr(c.start_date)}"></label>
       <label style="font-size:0.85em;">Fin
@@ -76,7 +76,7 @@ export async function editarCampania(supabaseClient, campaignId, alGuardar) {
         <select id="edEstado-${c.id}">${Object.entries(estados).map(([v, t]) =>
           `<option value="${attr(v)}" ${v === c.status ? 'selected' : ''}>${sHtml(t)}</option>`).join('')}</select></label>
     </div>
-    <p id="edMsg-${c.id}" class="mensaje-error" style="margin:8px 0 0;"></p>
+    <p id="edMsg-${c.id}" class="mensaje-error" style="margin:8px 0 0; display:none;"></p>
     <div style="display:flex; gap:8px; margin-top:8px;">
       <button type="button" id="edGuardar-${c.id}" style="width:auto; margin:0;"><i class="fa-solid fa-floppy-disk"></i> Guardar cambios</button>
       <button type="button" id="edCancelar-${c.id}" style="width:auto; margin:0; background:#64748b;">Cancelar</button>
@@ -92,8 +92,9 @@ export async function editarCampania(supabaseClient, campaignId, alGuardar) {
     const name = document.getElementById(`edNombre-${c.id}`).value.trim();
     const start_date = document.getElementById(`edInicio-${c.id}`).value || null;
     const end_date = document.getElementById(`edFin-${c.id}`).value || null;
-    if (!name) { msg.textContent = 'Escribe un nombre.'; return; }
-    if (start_date && end_date && end_date < start_date) { msg.textContent = 'La fecha de fin no puede ser antes del inicio.'; return; }
+    const aviso = texto => { msg.textContent = texto; msg.style.display = ''; };
+    if (!name) { aviso('Escribe un nombre.'); return; }
+    if (start_date && end_date && end_date < start_date) { aviso('La fecha de fin no puede ser antes del inicio.'); return; }
     ev.currentTarget.disabled = true;
     // .select() para detectar si RLS no dejó actualizar (0 filas, sin error).
     const { data, error: errGuardar } = await supabaseClient.from('campaigns').update({
@@ -104,7 +105,7 @@ export async function editarCampania(supabaseClient, campaignId, alGuardar) {
     }).eq('id', c.id).select('id');
     if (errGuardar || !data?.length) {
       ev.currentTarget.disabled = false;
-      msg.textContent = errGuardar ? 'No se guardó: ' + errGuardar.message : 'No tienes permiso para editar esta campaña.';
+      aviso(errGuardar ? 'No se guardó: ' + errGuardar.message : 'No tienes permiso para editar esta campaña.');
       return;
     }
     if (alGuardar) await alGuardar(c.id);

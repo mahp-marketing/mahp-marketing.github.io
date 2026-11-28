@@ -15,7 +15,7 @@
 - Botón **✏️ Editar** en cada campaña de la tabla de Campañas, en `empresa.html` (admin) y `directivo.html` (director). Abre un formulario en la fila de detalle con nombre, objetivo, inicio, fin y estado (Activa / Pausada / Finalizada). Valida nombre y que el fin no sea antes del inicio. Código compartido en `js/shared/campanias.js` (`editarCampania`).
 - `supabase_schema_v36.sql`: política `campaigns_update_director` — los directores pueden **editar** (no crear ni borrar) las campañas de su empresa. Pedido del PO, 2026-11-28.
 - `directivo.js` ahora escapa el nombre y estado de la campaña con `sHtml` al pintarlos.
-- Ajuste: en el formulario de edición, **Objetivo** es un cuadro de texto amplio (ancho completo, 4 líneas, redimensionable, hasta 2000 caracteres) en lugar de una línea.
+- Ajuste: en el formulario de edición, **Objetivo** es un cuadro de texto amplio (ancho completo, 8 líneas, redimensionable, hasta 10 000 caracteres; antes una línea de 500 que cortaba textos pegados) en lugar de una línea. El aviso de error ya no se muestra vacío.
 
 ## 2026-11-28 — Producto: lista de información de la IA desplegable y con buscador
 
