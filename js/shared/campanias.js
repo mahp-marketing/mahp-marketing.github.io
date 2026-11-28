@@ -1,42 +1,54 @@
-import { renderizarGridKpis } from './kpis.js';
 import { sHtml, claseBadgeEstado } from '../ui.js';
 
-// Carga y dibuja el detalle de una campaña (sus objetivos + sus
-// actividades). opciones.permitirAgregarObjetivo agrega el formulario
-// para crear un objetivo nuevo (solo lo usa empresa.js; directivo.js no).
-export async function cargarDetalleCampania(supabaseClient, campaignId, { permitirAgregarObjetivo = false } = {}) {
+// Carga y dibuja el detalle de una campaña: su objetivo completo (texto
+// libre de la campaña) y sus actividades. La sección "Objetivos" (kpis
+// por campaña) se quitó por decisión del PO, 2026-11-28.
+export async function cargarDetalleCampania(supabaseClient, campaignId) {
   let contenedor = document.getElementById(`contenido-detalle-${campaignId}`);
   contenedor.innerHTML = `
-    <div class="skeleton skeleton-stat" style="margin-bottom:8px;"></div>
     <div class="skeleton skeleton-line mid"></div>
     <div class="skeleton skeleton-line short"></div>`;
 
-  let [objetivos, actividadesCampania] = await Promise.all([
-    supabaseClient.from('kpis').select('*').eq('campaign_id', campaignId),
+  let [campania, actividadesCampania] = await Promise.all([
+    supabaseClient.from('campaigns').select('objective').eq('id', campaignId).maybeSingle(),
     supabaseClient.from('actividades').select('titulo, fecha, status').eq('campaign_id', campaignId).order('fecha')
   ]);
 
-  let htmlObjetivos = renderizarGridKpis(objetivos.data, { conWrapper: true, mensajeVacio: 'Sin objetivos todavía.' });
+  let objetivo = campania.data?.objective;
+  let htmlObjetivo = objetivo
+    ? `<div style="white-space:pre-wrap; max-height:360px; overflow-y:auto; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--surface-2, #f8fafc); font-size:0.92em;">${attrTexto(objetivo)}</div>`
+    : '<p class="mi-rango" style="margin:0;">Sin objetivo escrito. Agrégalo con el botón Editar.</p>';
 
   let htmlActividades = (actividadesCampania.data && actividadesCampania.data.length)
     ? '<ul>' + actividadesCampania.data.map(a => `<li>${sHtml(a.titulo)} — ${a.fecha} <span class="${claseBadgeEstado(a.status)}">${a.status}</span></li>`).join('') + '</ul>'
     : '<div class="empty-state"><i class="fa-solid fa-list-check"></i><p>Sin actividades todavía.</p></div>';
 
-  let htmlFormulario = permitirAgregarObjetivo ? `
-    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; max-width:600px; margin:8px 0 16px 0;">
-      <input type="text" id="objNombre-${campaignId}" placeholder="Nombre del objetivo" style="width:180px;">
-      <input type="number" id="objMeta-${campaignId}" placeholder="Meta" style="width:90px;">
-      <input type="text" id="objUnidad-${campaignId}" placeholder="Unidad" style="width:110px;">
-      <button style="width:auto;" onclick="agregarObjetivo(${campaignId})"><i class="fa-solid fa-bullseye"></i> Agregar objetivo</button>
-    </div>` : '';
-
   contenedor.innerHTML = `
-    <h4 style="margin-top:0;">Objetivos</h4>
-    ${htmlObjetivos}
-    ${htmlFormulario}
+    <h4 style="margin-top:0;">Objetivo de la campaña</h4>
+    ${htmlObjetivo}
     <h4>Actividades</h4>
     ${htmlActividades}
   `;
+}
+
+// Texto plano seguro para HTML (sin etiquetas).
+function attrTexto(v) {
+  return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// Vista previa corta para la tabla.
+export function previaObjetivo(texto, max = 220) {
+  const t = String(texto ?? '').replace(/\s+/g, ' ').trim();
+  return attrTexto(t.length > max ? t.slice(0, max).trimEnd() + '…' : t);
+}
+
+// Borra una campaña (solo company_admin / super_admin por RLS). Sus
+// actividades quedan "Sin campaña" y sus kpis se borran (v37).
+export async function borrarCampania(supabaseClient, campaignId) {
+  const { data, error } = await supabaseClient.from('campaigns').delete().eq('id', campaignId).select('id');
+  if (error) return { ok: false, mensaje: error.message };
+  if (!data?.length) return { ok: false, mensaje: 'No tienes permiso para borrar esta campaña.' };
+  return { ok: true };
 }
 
 const ESTADOS_CAMPANIA = { activa: 'Activa', pausada: 'Pausada', finalizada: 'Finalizada' };

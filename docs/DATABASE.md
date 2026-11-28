@@ -74,7 +74,7 @@ PK (`user_id` → `profiles`, `company_id` → `companies`) · `role` (`company_
 
 ### `campaigns` (`v2`)
 `id` (PK) · `company_id` → `companies` · `name` · `objective` · `start_date` · `end_date` · `status` (default `'activa'`; la UI ofrece `activa` / `pausada` / `finalizada`).
-RLS: leen todos los de la empresa; crean/borran `company_admin` y `super_admin` (`campaigns_write`, v2); **editan** además los `director` de la empresa (`campaigns_update_director`, v36).
+RLS: leen todos los de la empresa; crean/borran `company_admin` y `super_admin` (`campaigns_write`, v2); **editan** además los `director` de la empresa (`campaigns_update_director`, v36). Al borrar una campaña (v37): `actividades.campaign_id` → `set null` (las actividades se conservan) y `kpis.campaign_id` → `cascade`.
 
 ### `kpis` (`v2`)
 `id` (PK) · `company_id` → `companies` · `campaign_id` → `campaigns` (nullable — vacío es KPI general de empresa, con valor es "objetivo" de esa campaña) · `name` · `target_value` · `current_value` (default `0`) · `unit` · `period` · `created_at`.

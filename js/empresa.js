@@ -1,7 +1,7 @@
 import { supabaseClient, requireSession, logout, resolveCompanyId, mensajeInvitacionCreada } from './supabaseClient.js';
 import { showToast, showConfirm, showPrompt, showInfo, configurarNotificaciones, configurarTabs, sHtml } from './ui.js';
 import { renderizarResumen } from './shared/dashboard.js';
-import { toggleCampania, cargarDetalleCampania, editarCampania } from './shared/campanias.js';
+import { toggleCampania, editarCampania, borrarCampania, previaObjetivo } from './shared/campanias.js';
 import { cargarEstrategias as cargarEstrategiasCompartido } from './shared/estrategias.js';
 import {
   cargarTotalesSeguidores,
@@ -69,8 +69,9 @@ async function cargarCampanias() {
   document.getElementById('tablaCampanias').innerHTML = data.map(c => `
     <tr style="cursor:pointer;" onclick="toggleCampania(${c.id})">
       <td><i class="fa-solid fa-chevron-right" id="flecha-${c.id}"></i> ${sHtml(c.name)}</td>
-      <td>${sHtml(c.objective) || ''}</td><td>${c.start_date || ''}</td><td>${c.end_date || ''}</td><td>${sHtml(c.status)}</td>
-      <td style="white-space:nowrap;"><button type="button" class="btn-auto" style="width:auto; margin:0;" onclick="event.stopPropagation(); editarCampania(${c.id})"><i class="fa-solid fa-pen"></i> Editar</button></td>
+      <td>${previaObjetivo(c.objective)}</td><td>${c.start_date || ''}</td><td>${c.end_date || ''}</td><td>${sHtml(c.status)}</td>
+      <td style="white-space:nowrap;"><button type="button" class="btn-auto" style="width:auto; margin:0;" onclick="event.stopPropagation(); editarCampania(${c.id})"><i class="fa-solid fa-pen"></i> Editar</button>
+        <button type="button" class="btn-auto" style="width:auto; margin:0; background:#e74c3c;" onclick="event.stopPropagation(); borrarCampania(${c.id})"><i class="fa-solid fa-trash"></i> Borrar</button></td>
     </tr>
     <tr id="detalle-${c.id}" style="display:none;">
       <td colspan="6"><div id="contenido-detalle-${c.id}" style="padding:12px 0;"></div></td>
@@ -81,24 +82,21 @@ async function cargarCampanias() {
     data.map(c => `<option value="${c.id}">${sHtml(c.name)}</option>`).join('');
 }
 
-window.toggleCampania = (campaignId) => toggleCampania(supabaseClient, campaignId, { permitirAgregarObjetivo: true });
+window.toggleCampania = (campaignId) => toggleCampania(supabaseClient, campaignId);
 window.editarCampania = (campaignId) => editarCampania(supabaseClient, campaignId, async () => {
   showToast('Campaña actualizada');
   await cargarCampanias();
 });
 
-window.agregarObjetivo = async function(campaignId) {
-  let name = document.getElementById(`objNombre-${campaignId}`).value.trim();
-  let target_value = parseFloat(document.getElementById(`objMeta-${campaignId}`).value);
-  let unit = document.getElementById(`objUnidad-${campaignId}`).value.trim();
-
-  if (!name || isNaN(target_value)) { showToast('Escribe un nombre y una meta numérica.', 'error'); return; }
-
-  let { error } = await supabaseClient.from('kpis').insert({ name, target_value, unit, company_id: companyId, campaign_id: campaignId });
-  if (error) { showToast('Error al agregar objetivo: ' + error.message, 'error'); return; }
-
-  showToast('Objetivo agregado');
-  await cargarDetalleCampania(supabaseClient, campaignId, { permitirAgregarObjetivo: true });
+window.borrarCampania = async function(campaignId) {
+  const fila = document.getElementById(`flecha-${campaignId}`)?.closest('td');
+  const nombre = fila ? fila.textContent.trim() : 'esta campaña';
+  const ok = await showConfirm(`¿Borrar la campaña "${sHtml(nombre)}"? Sus actividades se conservan y quedan "Sin campaña". Esta acción no se puede deshacer.`);
+  if (!ok) return;
+  const r = await borrarCampania(supabaseClient, campaignId);
+  if (!r.ok) { showToast('No se borró: ' + r.mensaje, 'error'); return; }
+  showToast('Campaña borrada');
+  await cargarCampanias();
 };
 
 window.crearCampania = async function() {

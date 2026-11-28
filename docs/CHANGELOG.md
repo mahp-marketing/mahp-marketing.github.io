@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-11-28 — Producto: borrar campañas; objetivo completo en el detalle — v37
+
+- Botón **🗑️ Borrar** en cada campaña (solo `empresa.html`: admin y super_admin, como ya permitía `campaigns_write`). Pide confirmación.
+- `supabase_schema_v37.sql`: al borrar una campaña, sus actividades se conservan y quedan "Sin campaña" (`actividades.campaign_id` → `on delete set null`) y sus objetivos/kpis se borran (`kpis.campaign_id` → `on delete cascade`). Antes la base impedía borrar una campaña con actividades u objetivos. Decisión del PO, 2026-11-28.
+- Se quitó la sección **"Objetivos"** (kpis por campaña) y su formulario del detalle de la campaña (decisión del PO). Al abrir una campaña ahora se ve su **objetivo completo** (texto libre, con desplazamiento si es largo) y sus actividades. En la tabla, el objetivo se muestra como vista previa de 220 caracteres.
+- "Nueva campaña": el campo Objetivo es un cuadro de varias líneas (hasta 10 000 caracteres).
+- Datos: el texto de la campaña "stories" (empresa La Casa del Centro), que se había guardado por error como objetivo/kpi y cortado a 500 caracteres en la campaña, se movió completo al objetivo de la campaña y se borró ese kpi.
+
 ## 2026-11-28 — Producto: editar campañas (admin y directores) — v36
 
 - Botón **✏️ Editar** en cada campaña de la tabla de Campañas, en `empresa.html` (admin) y `directivo.html` (director). Abre un formulario en la fila de detalle con nombre, objetivo, inicio, fin y estado (Activa / Pausada / Finalizada). Valida nombre y que el fin no sea antes del inicio. Código compartido en `js/shared/campanias.js` (`editarCampania`).
