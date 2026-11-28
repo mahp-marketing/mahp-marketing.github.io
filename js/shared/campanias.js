@@ -63,11 +63,11 @@ export async function editarCampania(supabaseClient, campaignId, alGuardar) {
   if (c.status && !estados[c.status]) estados[c.status] = c.status;
   cont.innerHTML = `
     <h4 style="margin-top:0;"><i class="fa-solid fa-pen"></i> Editar campaña</h4>
-    <div style="display:grid; gap:8px; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); max-width:760px;">
+    <div style="display:grid; gap:8px; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); max-width:100%;">
       <label style="font-size:0.85em;">Nombre
         <input type="text" id="edNombre-${c.id}" maxlength="200" value="${attr(c.name)}"></label>
-      <label style="font-size:0.85em;">Objetivo
-        <input type="text" id="edObjetivo-${c.id}" maxlength="500" value="${attr(c.objective)}"></label>
+      <label style="font-size:0.85em; grid-column:1 / -1;">Objetivo
+        <textarea id="edObjetivo-${c.id}" maxlength="2000" rows="4" style="width:100%; min-height:96px; resize:vertical;">${attr(c.objective)}</textarea></label>
       <label style="font-size:0.85em;">Inicio
         <input type="date" id="edInicio-${c.id}" value="${attr(c.start_date)}"></label>
       <label style="font-size:0.85em;">Fin
