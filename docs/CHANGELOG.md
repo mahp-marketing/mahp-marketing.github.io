@@ -10,6 +10,11 @@
 
 ---
 
+## 2026-11-28 — Producto: calendario IA sugiere puestos, no personas
+
+- Pedido del PO: la IA ya no recibe la lista del equipo ni sugiere colaboradores. En `responsable` escribe solo un **puesto** del negocio ("Encargado de mercadotecnia", "Cocinero 1", "Mesero 2"…), numerado si hay varios. La descripción guardada dice "Encargado: <puesto>".
+- Los selectores "Asignar a" quedan en "Sin asignar"; la persona se elige a mano (por actividad o con "Asignar todas a").
+
 ## 2026-11-28 — Producto: calendario IA basado en el objetivo de la campaña, con instrucciones y responsable
 
 - `js/shared/ia.js` (Generar calendario con IA): el prompt ahora incluye el **objetivo completo de la campaña** elegida (hasta 7 000 caracteres) y el **equipo** de la empresa (colaboradores y directores activos, con su rol). Por cada actividad la IA devuelve además: `descripcion` (qué y por qué, ligado al objetivo), `como` (3–5 pasos), `perfil_responsable` y `responsable` (nombre del equipo).
