@@ -18,6 +18,7 @@ import { renderHistorialTareas } from './shared/historialTareas.js';
 import { renderRanking, renderTablaPuntos } from './shared/gamificacion.js';
 import { renderizarGridKpis, cargarSeguidoresParaKpis } from './shared/kpis.js';
 import { renderizarAvanceColaboradores } from './shared/colaboradores.js';
+import { mostrarFichaActividad } from './shared/fichaActividad.js';
 import { renderSocialHub } from './shared/socialHub.js';
 import { renderConsumoEmpresa } from './shared/consumoIA.js';
 import { renderAsistenteIA } from './shared/asistenteIA.js';
@@ -354,7 +355,13 @@ async function manejarArrastrarActividad(info) {
 
 async function manejarClickEvento(info) {
   let id = actividadIdPorEvento.get(info.event.id);
-  let accion = await showPrompt(`${info.event.title}\n\nEscribe 1 para editar el título, 2 para eliminar, 3 para ver observaciones, o 4 para asignar a un colaborador:`);
+  // Ficha con especificaciones y procedimiento + acciones del admin.
+  let accion = await mostrarFichaActividad(supabaseClient, id, { acciones: [
+    ['1', '✏️ Editar título'],
+    ['3', '💬 Observaciones'],
+    ['4', '👤 Asignar'],
+    ['2', '🗑️ Eliminar', 'background:#e74c3c;'],
+  ] });
 
   if (accion === '1') {
     let nuevoTitulo = await showPrompt('Nuevo título de la actividad:', info.event.title);

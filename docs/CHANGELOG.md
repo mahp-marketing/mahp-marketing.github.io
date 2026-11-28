@@ -10,6 +10,13 @@
 
 ---
 
+## 2026-11-28 — Producto: ficha de actividad para admin y directores
+
+- Nuevo `js/shared/fichaActividad.js` (`mostrarFichaActividad`): al hacer clic en una actividad del calendario se abre una ficha con fecha, canal, estado y avance, responsable (o "👥 Todo el equipo"), campaña, quién la completó y las **especificaciones y procedimiento** (la descripción) ya desplegadas.
+- `empresa.js` (admin): la ficha reemplaza el menú de texto "escribe 1, 2, 3 o 4"; las mismas acciones ahora son botones (Editar título, Observaciones, Asignar, Eliminar).
+- `directivo.js` (director): el calendario antes no respondía al clic; ahora abre la ficha (solo lectura).
+- `detalleTarea.js`: en el avance por colaborador, "📝 Qué hacer y cómo" aparece abierto para admin y director (para el colaborador sigue cerrado).
+
 ## 2026-11-28 — Producto: actividades de equipo (sin asignar) — v38
 
 - Decisión del PO: una actividad **sin persona asignada** es del equipo. Todos los colaboradores de la empresa la ven en su calendario y en "Mis tareas" (con la etiqueta "👥 Actividad de equipo"); cualquiera reporta avance, sube evidencia o la marca como completada, y entonces desaparece para todos. Las asignadas siguen siendo solo de esa persona.

@@ -3,6 +3,7 @@ import { showToast, configurarNotificaciones, configurarTabs, sHtml } from './ui
 import { renderizarResumen } from './shared/dashboard.js';
 import { renderizarGridKpis, cargarSeguidoresParaKpis } from './shared/kpis.js';
 import { toggleCampania, editarCampania } from './shared/campanias.js';
+import { mostrarFichaActividad } from './shared/fichaActividad.js';
 import { cargarEstrategias } from './shared/estrategias.js';
 import { renderizarAvanceColaboradores } from './shared/colaboradores.js';
 import { renderHistorialTareas } from './shared/historialTareas.js';
@@ -32,6 +33,7 @@ async function cargarActividadesCalendario() {
   calendar.removeAllEvents();
   data.forEach(fila => {
     calendar.addEvent({
+      id: String(fila.id),
       title: `${fila.titulo} (${fila.canal})`,
       start: fila.fecha,
       color: fila.color,
@@ -121,6 +123,8 @@ window.editarCampania = (campaignId) => editarCampania(supabaseClient, campaignI
     locale: 'es',
     events: [],
     editable: false,
+    // Solo lectura: ficha con especificaciones y procedimiento.
+    eventClick: (info) => mostrarFichaActividad(supabaseClient, Number(info.event.id)),
   });
   calendar.render();
 
