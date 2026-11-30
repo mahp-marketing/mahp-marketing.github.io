@@ -36,7 +36,7 @@
     return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   }
 
-  function mostrarAviso(html, alInstalar) {
+  function mostrarAviso(html, alInstalar, etiqueta) {
     if (document.getElementById('pwaAviso')) return;
     var caja = document.createElement('div');
     caja.id = 'pwaAviso';
@@ -47,7 +47,7 @@
       '<img src="assets/icons/icon-192.png" alt="" class="pwa-aviso-icono">' +
       '<div class="pwa-aviso-texto">' + html + '</div>' +
       '<div class="pwa-aviso-botones">' +
-        (alInstalar ? '<button type="button" class="pwa-btn-instalar">Instalar</button>' : '') +
+        (alInstalar ? '<button type="button" class="pwa-btn-instalar">' + (etiqueta || 'Instalar') + '</button>' : '') +
         '<button type="button" class="pwa-btn-cerrar" aria-label="Cerrar">✕</button>' +
       '</div>';
     document.body.appendChild(caja);
@@ -77,8 +77,11 @@
     window.addEventListener('load', function () {
       mostrarAviso(
         '<strong>Instala MAHP en tu iPhone</strong><br>' +
-        'Toca <span class="pwa-ios-compartir" aria-label="Compartir">⬆︎</span> <b>Compartir</b> y luego ' +
-        '<b>“Agregar a pantalla de inicio”</b>.', null);
+        'En Safari toca <b>•••</b> o <span class="pwa-ios-compartir" aria-label="Compartir">⬆︎</span> <b>Compartir</b> y luego ' +
+        '<b>“Agregar a pantalla de inicio”</b>.',
+        // En login.html está la guía animada (js/guiaInstalar.js): botón "Ver cómo".
+        window.mahpGuiaInstalar ? function () { window.mahpGuiaInstalar('ios'); } : null,
+        'Ver cómo');
     });
   }
 })();

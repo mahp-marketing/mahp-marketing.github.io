@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-11-30 — Producto: guía animada "Cómo instalar MAHP" en el inicio de sesión
+
+- `login.html`: botón **📲 ¿Cómo instalar MAHP en tu celular? Ver simulación ▶** debajo de la tarjeta de inicio de sesión (se oculta si ya se abrió como app).
+- `js/guiaInstalar.js` (script clásico): abre una ventana con un teléfono dibujado en HTML/CSS donde un "dedo" recorre los pasos, con pestañas **Android** (Chrome → Instalar → confirmar → ícono → app) e **iPhone/iPad** (Safari → ••• → Compartir → Agregar a pantalla de inicio → Agregar → ícono → app). Se reproduce sola en bucle; tiene pausa, repetir y puntos para ir a un paso. Elige la pestaña según el teléfono. Con "reducir movimiento" empieza en pausa. No es un video: no pesa, se ve nítida y se mantiene al día con el sitio.
+- `js/pwa.js`: el aviso de iPhone ahora menciona ••• (iOS reciente) y, en la página de inicio de sesión, trae el botón **Ver cómo** que abre la guía. Estilos `.gi-*` en `assets/styles.css`.
+
 ## 2026-11-30 — Producto: MAHP instalable como app (Android, iPhone/iPad, escritorio)
 
 - `manifest.json` completo (nombre, `start_url` = `login.html`, `display: standalone`, colores) e íconos PNG en `assets/icons/` (192, 512, maskable 512 y `apple-touch-icon` 180) generados desde `assets/mahp-icon-1024.png`.
