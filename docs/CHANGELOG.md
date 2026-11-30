@@ -10,6 +10,10 @@
 
 ---
 
+## 2026-11-29 — Producto: quitar hoja de estilos inexistente de FullCalendar
+
+- `empresa.html`, `directivo.html`, `colaborador.html` cargaban `fullcalendar@6.1.8/index.global.min.css`, que no existe (404; el navegador lo bloqueaba). FullCalendar 6 inyecta sus estilos desde el script, así que se quitó el `<link>`. Sin cambio visual.
+
 ## 2026-11-29 — Producto: tabla "Contenido de Instagram" en Redes sociales
 
 - **[Feature]** Debajo de "Mejor contenido" hay una tabla desplegable, **Contenido de Instagram**, parecida al panel Contenido de la app de Instagram:
