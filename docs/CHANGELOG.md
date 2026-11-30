@@ -10,6 +10,36 @@
 
 ---
 
+## 2026-11-30 — Producto: Contenido maestro, cierre de brechas (fase 2.5) — v41
+
+- **[Auditoría]** Se revisaron las secciones 8 a 14 de la especificación contra lo publicado en v40. Las decisiones del PO del 2026-11-30:
+  - analizar o anotar una pieza la guarda sola en la biblioteca;
+  - las cifras finales de las historias llegan por el webhook `story_insights`;
+  - las notas son varias, con autor y fecha;
+  - la aceptación se prueba en el navegador con el PO.
+
+  Detalle completo en `docs/MODULO-CONTENIDO-MAESTRO.md`.
+- **[UX §10]**
+  - Cada tarjeta tiene **Ver detalles**, **Guardar**, **Analizar**, **Nota** y **Ver original** (o "Ver copia" si es historia).
+  - **Ver detalles** abre una ventana con imagen grande, barras de comparación (percentil contra la mediana del grupo), gráfica del historial, notas y análisis.
+  - En la biblioteca, las notas son una lista con autor y fecha.
+- **[Meta §8]** `meta-insights`:
+  - **Sincronización incremental:** lo publicado hace más de 30 días se consulta como máximo una vez por semana. Guarda `metrics_updated_at`.
+  - Agrega una foto al historial **solo si las cifras cambiaron**.
+  - Detecta originales **eliminados**: piezas de la biblioteca que Meta ya no encuentra quedan con `original_status = 'eliminado'`.
+  - Si Meta responde 190, marca la conexión como `token_invalido`.
+- **[Meta §8]** `meta-webhook` procesa `story_insights`: guarda las cifras finales de cada historia (`metrics_final`) y su foto del historial. Es aislado del flujo de mensajes, solo acepta valores numéricos y solo para historias de esa empresa.
+- **[Seguridad §11]**
+  - Registro en `audit_log` por trigger de: guardar, quitar, editar, analizar, notas y ajustes del índice.
+  - Quitar un elemento borra también su imagen, a través de la función `contenido-maestro` con la acción `quitar`.
+- **[DB]** `supabase_schema_v41.sql`:
+  - columnas nuevas en `meta_content_insights` y `content_library`;
+  - tabla `content_library_notes`: escriben admin y director, en un elemento de su empresa y a su nombre;
+  - las notas únicas existentes se migran como primera nota;
+  - triggers de auditoría.
+- **[Pruebas §12]** `supabase/tests/contenido_aislamiento.sql`: prueba de aislamiento multiempresa (transacción con ROLLBACK).
+- **[Docs §13]** `docs/MODULO-CONTENIDO-MAESTRO.md`: arquitectura, componentes, base de datos, RLS, integración con Meta, limitaciones, pruebas, riesgos, consumo y despliegue.
+
 ## 2026-11-30 — Producto: Contenido maestro (Content Intelligence Hub, fases 1 y 2) — v40
 
 - **[Decisión]** Aprobado por el PO el 2026-11-30, a partir de la especificación "Content Intelligence & Inspiration Hub":

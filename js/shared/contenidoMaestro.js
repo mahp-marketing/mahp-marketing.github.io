@@ -37,6 +37,7 @@ const est = {
   seccion: 'historia', orden: 'indice', soloDestacados: false,
   ajustes: AJUSTES_POR_DEFECTO, piezas: [], indices: new Map(), biblioteca: [], categorias: [],
   filtro: { texto: '', categoria: '', tipo: '', estado: '' }, abiertos: new Set(), historial: {},
+  notas: new Map(), uid: null, detalle: null,
 };
 
 const puedeEditar = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
@@ -61,15 +62,17 @@ export async function renderContenidoMaestro(supabase, companyId, cont, onVolver
 async function cargar() {
   const sb = est.supabase;
   const desde = new Date(Date.now() - 90 * 86400000).toISOString();
-  const [{ data: rol }, { data: piezas, error }, { data: ajustes }] = await Promise.all([
+  const [{ data: rol }, { data: piezas, error }, { data: ajustes }, { data: { user } }] = await Promise.all([
     sb.rpc('my_role'),
     sb.from('meta_content_insights')
-      .select('channel, media_id, media_type, caption, permalink, thumbnail_url, published_at, metrics, archived_path, updated_at')
+      .select('channel, media_id, media_type, caption, permalink, thumbnail_url, published_at, metrics, archived_path, updated_at, original_status, metrics_updated_at, metrics_final')
       .eq('company_id', est.companyId).gte('published_at', desde).order('published_at', { ascending: false }).limit(1500),
     sb.from('content_hub_settings').select('weights, threshold, min_age_hours').eq('company_id', est.companyId).maybeSingle(),
+    sb.auth.getUser(),
   ]);
   if (error) { est.cont.innerHTML = `<p class="mi-vacio">No se pudo cargar el contenido: ${s(error.message)}</p>`; return; }
   est.rol = rol;
+  est.uid = user?.id ?? null;
   est.ajustes = normalizarAjustes(ajustes);
   est.piezas = piezas ?? [];
   await firmar(est.piezas.filter(p => p.archived_path), 'historias', 'archived_path', 'thumbnail_url');
@@ -87,11 +90,19 @@ async function cargarBiblioteca() {
   }
   est.categorias = cats ?? [];
   const { data: lib } = await sb.from('content_library')
-    .select('id, channel, media_id, media_type, caption, permalink, published_at, image_path, image_ref, metrics_at_save, score_at_save, category_id, tags, notes, campaign, status, ai_analysis, ai_analysis_at, saved_at')
+    .select('id, channel, media_id, media_type, caption, permalink, published_at, image_path, image_ref, metrics_at_save, score_at_save, category_id, tags, campaign, status, ai_analysis, ai_analysis_at, saved_at, original_status')
     .eq('company_id', est.companyId).order('saved_at', { ascending: false }).limit(500);
   est.biblioteca = lib ?? [];
   await firmar(est.biblioteca.filter(b => b.image_path), 'contenido', 'image_path', 'imagen');
+  // Notas con autor y fecha (v41).
+  const { data: notas } = await sb.from('content_library_notes')
+    .select('id, library_id, author_id, body, created_at, author:profiles!author_id(full_name)')
+    .eq('company_id', est.companyId).order('created_at').limit(2000);
+  est.notas = new Map();
+  for (const n of notas ?? []) (est.notas.get(n.library_id) ?? est.notas.set(n.library_id, []).get(n.library_id)).push(n);
 }
+
+const enBiblioteca = (channel, mediaId) => est.biblioteca.find(b => b.channel === channel && b.media_id === mediaId);
 
 // URLs firmadas (1 h) de imágenes guardadas en buckets privados.
 async function firmar(filas, bucket, campoRuta, campoUrl) {
@@ -164,6 +175,7 @@ function celdaMetrica(p, m) {
 }
 
 function disponibilidad(p) {
+  if (p.original_status === 'eliminado') return '<span class="badge badge-red" title="Meta ya no la encuentra: se borró o no es accesible">Original eliminado</span>';
   if (grupoDe(p) !== 'historia') return '<span class="badge badge-green">Publicada</span>';
   const viva = Date.now() - Date.parse(p.published_at) < 86400000;
   if (viva) return '<span class="badge badge-green">Publicada ahora</span>';
@@ -176,23 +188,43 @@ function etiquetaIndice(pt) {
   return `<span class="badge ${pt.destacado ? 'badge-green' : 'badge-slate'}" title="Comparado con ${pt.tamanoGrupo} piezas del mismo formato">${pt.destacado ? '🏆 ' : ''}Índice ${pt.indice}${extra}</span>`;
 }
 
+function enlaceOriginal(p) {
+  if (p.original_status === 'eliminado') return null;
+  if (grupoDe(p) === 'historia') return p.archived_path ? p.thumbnail_url : null;   // el enlace de Meta muere a las 24 h
+  return p.permalink;
+}
+
+// Acciones de cada pieza (§10): ver detalles, guardar, analizar, nota, original.
+function acciones(p, guardado) {
+  const clave = `data-canal="${s(p.channel)}" data-media="${s(p.media_id)}"`;
+  const original = enlaceOriginal(p);
+  const editable = puedeEditar();
+  return `<div class="cm-acciones">
+    <button class="mi-actualizar" data-accion="detalle" ${clave}>🔍 Ver detalles</button>
+    ${guardado ? '<span class="mi-tile-nota" style="align-self:center;">⭐ En la biblioteca</span>'
+      : editable ? `<button class="mi-actualizar" data-accion="guardar" ${clave}>⭐ Guardar</button>` : ''}
+    ${editable ? `<button class="mi-actualizar" data-accion="analizar-pieza" ${clave}>✨ Analizar</button>` : ''}
+    ${editable ? `<button class="mi-actualizar" data-accion="nota-pieza" ${clave}>📝 Nota</button>` : ''}
+    ${original ? `<a class="mi-actualizar" href="${s(original)}" target="_blank" rel="noopener noreferrer">${grupoDe(p) === 'historia' ? 'Ver copia ↗' : 'Ver original ↗'}</a>` : ''}
+  </div>`;
+}
+
 function tarjeta(p, grupo, guardado) {
   const pt = est.indices.get(p.media_id);
   const sinSync = !Object.keys(p.metrics ?? {}).length;
-  const enlace = grupo === 'historia' && p.archived_path ? p.thumbnail_url : p.permalink;
   return `
     <div class="cm-card">
-      <a class="mi-post-img cm-img" href="${s(enlace ?? '#')}" target="_blank" rel="noopener noreferrer" data-src="${s(p.thumbnail_url ?? '')}">
+      <button type="button" class="mi-post-img cm-img cm-img-btn" data-accion="detalle" data-canal="${s(p.channel)}" data-media="${s(p.media_id)}" data-src="${s(p.thumbnail_url ?? '')}" aria-label="Ver detalles">
         <span class="mi-post-canal">${p.channel === 'instagram' ? '📸' : '📘'}</span>
-      </a>
+      </button>
       <div class="cm-card-cuerpo">
         <div class="cm-badges">${etiquetaIndice(pt)} ${disponibilidad(p)}</div>
         <div class="mi-tile-nota">${TIPO[grupo]} · ${s(fecha(p.published_at))}</div>
         ${p.caption ? `<div class="mi-post-texto">${s(p.caption.slice(0, 140))}</div>` : ''}
         ${sinSync ? '<p class="mi-tile-nota">Cifras todavía no sincronizadas.</p>'
           : `<div class="cm-mets">${METRICAS_GRUPO[grupo].map(m => celdaMetrica(p, m)).join('')}${grupo !== 'historia' ? celdaMetrica(p, 'tasa') : ''}</div>`}
-        ${guardado ? '<div class="mi-tile-nota" style="margin-top:6px;">⭐ En la biblioteca</div>'
-          : puedeEditar() ? `<button class="mi-actualizar" style="margin-top:6px;" data-accion="guardar" data-canal="${s(p.channel)}" data-media="${s(p.media_id)}">⭐ Guardar en biblioteca</button>` : ''}
+        ${grupo === 'historia' && p.metrics_final ? '<div class="mi-tile-nota">✔ Cifras finales de Meta</div>' : ''}
+        ${acciones(p, guardado)}
       </div>
     </div>`;
 }
@@ -205,7 +237,8 @@ function itemsFiltrados() {
     (!f.categoria || String(b.category_id) === f.categoria) &&
     (!f.tipo || grupoDe(b) === f.tipo) &&
     (!f.estado || b.status === f.estado) &&
-    (!texto || [b.caption, b.notes, b.campaign, ...(b.tags ?? [])].some(x => (x ?? '').toLowerCase().includes(texto))));
+    (!texto || [b.caption, b.campaign, ...(b.tags ?? []), ...(est.notas.get(b.id) ?? []).map(n => n.body)]
+      .some(x => (x ?? '').toLowerCase().includes(texto))));
   return lista.length ? `<div style="display:grid; gap:10px;">${lista.map(itemBiblioteca).join('')}</div>`
     : `<p class="mi-rango">${est.biblioteca.length ? 'Nada coincide con los filtros.' : 'Todavía no hay contenido guardado. En Historias, Publicaciones o Reels destacados pulsa ⭐ Guardar en biblioteca.'}</p>`;
 }
@@ -252,9 +285,11 @@ function itemBiblioteca(b) {
         ${b.caption ? `<div class="mi-post-texto" style="max-height:none;">${s(b.caption.slice(0, 300))}</div>` : ''}
         <div class="cm-mets" style="margin-top:6px;">${METRICAS_GRUPO[g].map(m => celdaMetrica(guardadaComo, m)).join('')}</div>
         <div class="mi-tile-nota">Cifras al guardarlo${actual ? ` · hoy: ${fmt(valor(actual, 'views'))} reproducciones, ${fmt(valor(actual, 'reach'))} de alcance` : ''}.</div>
-        ${b.notes ? `<p class="cm-notas">📝 ${s(b.notes)}</p>` : ''}
+        ${b.original_status === 'eliminado' ? '<p class="mi-tile-nota" style="color:#991B1B;">El original ya no está en Meta (se borró o no es accesible). Se conserva la copia y las cifras guardadas.</p>' : ''}
+        ${(est.notas.get(b.id) ?? []).length ? `<p class="cm-notas">📝 ${(est.notas.get(b.id)).length} nota(s) · última: ${s(est.notas.get(b.id).at(-1).body.slice(0, 120))}</p>` : ''}
         <div class="cm-acciones">
-          ${b.permalink && g !== 'historia' ? `<a class="mi-actualizar" href="${s(b.permalink)}" target="_blank" rel="noopener noreferrer">Abrir original ↗</a>` : ''}
+          <button class="mi-actualizar" data-accion="detalle" data-canal="${s(b.channel)}" data-media="${s(b.media_id)}">🔍 Ver detalles y notas</button>
+          ${b.permalink && g !== 'historia' && b.original_status !== 'eliminado' ? `<a class="mi-actualizar" href="${s(b.permalink)}" target="_blank" rel="noopener noreferrer">Ver original ↗</a>` : ''}
           <button class="mi-actualizar" data-accion="historial" data-id="${b.id}">📈 Historial</button>
           ${editable ? `<button class="mi-actualizar" data-accion="analizar" data-id="${b.id}">✨ ${b.ai_analysis ? 'Volver a analizar' : 'Analizar con IA'}</button>` : ''}
           ${editable ? `<button class="mi-actualizar" data-accion="editar" data-id="${b.id}">${abierto ? 'Cerrar edición' : '✏️ Editar'}</button>` : ''}
@@ -273,7 +308,6 @@ function formularioEdicion(b) {
       <label>Estado<select data-campo="status">${Object.entries(ESTADOS).map(([k, t]) => `<option value="${k}" ${b.status === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label>Etiquetas (separadas por coma)<input type="text" data-campo="tags" maxlength="300" value="${s((b.tags ?? []).join(', '))}"></label>
       <label>Campaña relacionada<input type="text" data-campo="campaign" maxlength="120" value="${s(b.campaign ?? '')}"></label>
-      <label style="grid-column:1/-1;">Notas<textarea data-campo="notes" maxlength="2000" rows="3">${s(b.notes ?? '')}</textarea></label>
       <div style="grid-column:1/-1; display:flex; gap:8px; flex-wrap:wrap;">
         <button class="btn-auto" style="width:auto; margin:0;" data-accion="guardar-edicion" data-id="${b.id}">Guardar cambios</button>
         <button class="mi-actualizar" data-accion="quitar" data-id="${b.id}">Quitar de la biblioteca</button>
@@ -354,12 +388,18 @@ async function manejarClic(e) {
   if (!btn) return;
   const { accion } = btn.dataset;
   const id = Number(btn.dataset.id);
-  if (accion === 'volver') { est.onVolver?.(); return; }
+  if (accion === 'volver') { cerrarDetalle(); est.onVolver?.(); return; }
+  if (accion === 'cerrar-detalle') { cerrarDetalle(); return; }
+  if (accion === 'detalle') { await abrirDetalle(btn.dataset.canal, btn.dataset.media); return; }
+  if (accion === 'nota-pieza') { await abrirDetalle(btn.dataset.canal, btn.dataset.media, true); return; }
   if (accion === 'editar') { est.abiertos.has(id) ? est.abiertos.delete(id) : est.abiertos.add(id); pintarLista(); return; }
   if (accion === 'historial') { await mostrarHistorial(id); return; }
   btn.disabled = true;
   try {
     if (accion === 'guardar') await guardarEnBiblioteca(btn.dataset.canal, btn.dataset.media);
+    else if (accion === 'analizar-pieza') await analizarPieza(btn.dataset.canal, btn.dataset.media, btn);
+    else if (accion === 'agregar-nota') await agregarNota();
+    else if (accion === 'borrar-nota') await borrarNota(id);
     else if (accion === 'analizar') { btn.textContent = '⏳ Analizando…'; await invocar({ action: 'analizar', library_id: id }, 'Análisis listo'); }
     else if (accion === 'guardar-edicion') await guardarEdicion(id, btn.closest('.cm-form'));
     else if (accion === 'quitar') await quitar(id);
@@ -383,6 +423,7 @@ async function invocar(body, ok) {
   showToast(ok);
   await cargarBiblioteca();
   pintar();
+  if (est.detalle) pintarDetalle();
   return data;
 }
 
@@ -398,7 +439,7 @@ async function guardarEdicion(id, form) {
   const tags = [...new Set(v('tags').split(',').map(t => t.trim().replace(/^#/, '').slice(0, 40)).filter(Boolean))].slice(0, 15);
   const { error } = await est.supabase.from('content_library').update({
     category_id: v('category_id') ? Number(v('category_id')) : null,
-    status: v('status'), tags, campaign: v('campaign').trim() || null, notes: v('notes').trim() || null,
+    status: v('status'), tags, campaign: v('campaign').trim() || null,
     updated_at: new Date().toISOString(),
   }).eq('id', id).eq('company_id', est.companyId);
   if (error) { showToast(`No se pudo guardar: ${error.message}`, 'error'); return; }
@@ -409,13 +450,176 @@ async function guardarEdicion(id, form) {
 }
 
 async function quitar(id) {
-  if (!(await showConfirm('¿Quitar este contenido de la biblioteca? Se pierden sus notas y su análisis.'))) return;
-  // La copia de la imagen queda en el bucket (el navegador no puede borrar ahí); si se vuelve a guardar, se reemplaza.
-  const { error } = await est.supabase.from('content_library').delete().eq('id', id).eq('company_id', est.companyId);
-  if (error) { showToast(`No se pudo quitar: ${error.message}`, 'error'); return; }
-  showToast('Quitado de la biblioteca');
+  if (!(await showConfirm('¿Quitar este contenido de la biblioteca? Se pierden su copia de imagen, sus notas y su análisis.'))) return;
+  // Por la función: borra también la imagen del almacenamiento (v41).
+  await invocar({ action: 'quitar', library_id: id }, 'Quitado de la biblioteca');
+}
+
+// ── Detalle de una pieza (§10) ───────────────────────────────────
+// Ventana con imagen grande, cifras contra la mediana de su grupo,
+// historial, notas y análisis. Analizar o anotar guarda la pieza en la
+// biblioteca si aún no está (decisión del PO, 2026-11-30).
+function piezaDe(channel, mediaId) {
+  const p = est.piezas.find(x => x.channel === channel && x.media_id === mediaId);
+  if (p) return p;
+  const b = enBiblioteca(channel, mediaId);   // guardada pero de hace más de 90 días
+  return b ? { ...b, metrics: b.metrics_at_save, thumbnail_url: b.imagen } : null;
+}
+
+async function guardarSiFalta(channel, mediaId) {
+  const ya = enBiblioteca(channel, mediaId);
+  if (ya) return ya;
+  const p = piezaDe(channel, mediaId);
+  const sugerida = est.categorias.find(c => c.name === { historia: 'Historias exitosas', reel: 'Reels exitosos', publicacion: 'Publicaciones exitosas' }[grupoDe(p)]);
+  const { error } = await est.supabase.functions.invoke('contenido-maestro', {
+    body: { company_id: est.companyId, action: 'guardar', channel, media_id: mediaId, score: est.indices.get(mediaId)?.indice ?? null, category_id: sugerida?.id ?? null },
+  });
+  if (error) {
+    let msg = error.message;
+    try { const b = await error.context?.json?.(); if (b?.error) msg = b.error; } catch { /* sin cuerpo */ }
+    showToast(msg, 'error');
+    return null;
+  }
+  await cargarBiblioteca();
+  return enBiblioteca(channel, mediaId);
+}
+
+function mediana(xs) {
+  if (!xs.length) return null;
+  const o = [...xs].sort((a, b) => a - b);
+  return o.length % 2 ? o[(o.length - 1) / 2] : (o[o.length / 2 - 1] + o[o.length / 2]) / 2;
+}
+
+function barrasComparacion(p) {
+  const g = grupoDe(p);
+  const pt = est.indices.get(p.media_id);
+  const grupo = est.piezas.filter(x => x.channel === p.channel && grupoDe(x) === g && x.media_id !== p.media_id);
+  const mets = [...METRICAS_GRUPO[g].filter(m => m !== 'tiempo'), ...(g === 'historia' ? [] : ['tasa'])];
+  return `<div class="cm-barras">${mets.map(m => {
+    const v = valor(p, m);
+    const med = mediana(grupo.map(x => valor(x, m)).filter(x => x != null));
+    const pr = pt?.percentiles?.[m];
+    return `<div class="cm-barra">
+      <div class="cm-barra-cab"><span>${nombreMetrica(m)}</span><strong>${fmt(v)}${m === 'tasa' && v != null ? '%' : ''}</strong></div>
+      <div class="cm-barra-pista" role="img" aria-label="${pr == null ? 'sin comparación' : `percentil ${pr}`}"><div class="cm-barra-valor" style="width:${pr ?? 0}%"></div><div class="cm-barra-mediana" title="Mediana del grupo"></div></div>
+      <div class="mi-tile-nota">${v == null ? 'Meta no dio este dato' : pr == null ? 'Sin piezas suficientes para comparar' : `Percentil ${pr}`}${med != null ? ` · mediana del grupo ${fmt(med)}${m === 'tasa' ? '%' : ''}` : ''}</div>
+    </div>`;
+  }).join('')}</div>
+  <p class="mi-tile-nota">La línea del centro es la mediana (percentil 50) de ${pt?.tamanoGrupo ?? 0} piezas del mismo formato de los últimos 90 días.</p>`;
+}
+
+function graficaHistorial(filas) {
+  if (filas.length < 2) return '<p class="mi-tile-nota">El historial se arma con cada actualización; aún hay muy pocas fotos para graficar.</p>';
+  const w = 520, h = 140, pad = 26;
+  const series = [['views', '#38bdf8', 'Reproducciones'], ['reach', '#8b5cf6', 'Alcance']]
+    .map(([m, color, nombre]) => ({ color, nombre, pts: filas.map(f => valor({ metrics: f.metrics }, m)) }))
+    .filter(sr => sr.pts.some(v => v != null));
+  const max = Math.max(1, ...series.flatMap(sr => sr.pts.filter(v => v != null)));
+  const x = i => pad + (i / (filas.length - 1)) * (w - pad * 2);
+  const y = v => h - pad - (v / max) * (h - pad * 2);
+  const linea = sr => sr.pts.map((v, i) => (v == null ? '' : `${x(i).toFixed(1)},${y(v).toFixed(1)}`)).filter(Boolean).join(' ');
+  return `<svg viewBox="0 0 ${w} ${h}" class="cm-grafica" role="img" aria-label="Historial de cifras">
+      <line x1="${pad}" y1="${h - pad}" x2="${w - pad}" y2="${h - pad}" stroke="var(--border)"/>
+      ${series.map(sr => `<polyline points="${linea(sr)}" fill="none" stroke="${sr.color}" stroke-width="2"/>`).join('')}
+      <text x="${pad}" y="${h - 8}" font-size="10" fill="currentColor">${s(fecha(filas[0].captured_at))}</text>
+      <text x="${w - pad}" y="${h - 8}" font-size="10" text-anchor="end" fill="currentColor">${s(fecha(filas.at(-1).captured_at))}</text>
+      <text x="${pad}" y="14" font-size="10" fill="currentColor">${fmt(max)}</text>
+    </svg>
+    <div class="mi-tile-nota">${series.map(sr => `<span style="color:${sr.color};">●</span> ${sr.nombre}`).join(' · ')}</div>`;
+}
+
+async function abrirDetalle(channel, mediaId, enfocarNota = false) {
+  const p = piezaDe(channel, mediaId);
+  if (!p) return;
+  const { data } = await est.supabase.from('content_metric_snapshots').select('captured_at, metrics')
+    .eq('company_id', est.companyId).eq('channel', channel).eq('media_id', mediaId).order('captured_at').limit(500);
+  const porDia = new Map();
+  for (const f of data ?? []) porDia.set(f.captured_at.slice(0, 10), f);
+  est.detalle = { channel, mediaId, historial: [...porDia.values()] };
+  pintarDetalle();
+  if (enfocarNota) document.querySelector('#cm-detalle textarea')?.focus();
+}
+
+function pintarDetalle() {
+  document.getElementById('cm-detalle')?.remove();
+  if (!est.detalle) return;
+  const { channel, mediaId, historial } = est.detalle;
+  const p = piezaDe(channel, mediaId);
+  if (!p) return;
+  const g = grupoDe(p);
+  const b = enBiblioteca(channel, mediaId);
+  const notas = b ? est.notas.get(b.id) ?? [] : [];
+  const editable = puedeEditar();
+  const ov = document.createElement('div');
+  ov.id = 'cm-detalle';
+  ov.className = 'modal-overlay-bg';
+  ov.innerHTML = `
+    <div class="cm-modal" role="dialog" aria-modal="true" aria-label="Detalle del contenido">
+      <button class="mi-actualizar cm-cerrar" data-accion="cerrar-detalle" aria-label="Cerrar">✕</button>
+      <div class="cm-modal-grid">
+        <div class="mi-post-img cm-modal-img" data-src="${s(p.thumbnail_url ?? '')}"></div>
+        <div style="min-width:0;">
+          <div class="cm-badges">${etiquetaIndice(est.indices.get(mediaId))} ${disponibilidad(p)} ${b ? '<span class="badge badge-amber">⭐ En la biblioteca</span>' : ''}</div>
+          <div class="mi-tile-nota">${TIPO[g]} · ${channel === 'instagram' ? 'Instagram' : 'Facebook'} · publicado ${s(fecha(p.published_at))}${p.metrics_updated_at ? ` · cifras del ${s(new Date(p.metrics_updated_at).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}` : ''}${p.metrics_final ? ' (finales)' : ''}</div>
+          ${p.caption ? `<p class="cm-texto">${s(p.caption)}</p>` : ''}
+          ${acciones(p, Boolean(b))}
+        </div>
+      </div>
+      <h3 class="cm-h3">Comparado con su grupo</h3>
+      ${Object.keys(p.metrics ?? {}).length ? barrasComparacion(p) : '<p class="mi-tile-nota">Cifras todavía no sincronizadas.</p>'}
+      <h3 class="cm-h3">Historial</h3>
+      ${graficaHistorial(historial)}
+      <h3 class="cm-h3">Notas</h3>
+      ${notas.length ? `<div class="cm-notas-lista">${notas.map(n => `
+        <div class="cm-nota"><div class="mi-tile-nota">${s(n.author?.full_name ?? '—')} · ${s(new Date(n.created_at).toLocaleString('es-MX', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}
+          ${(n.author_id === est.uid || editable) ? `<button class="cm-link" data-accion="borrar-nota" data-id="${n.id}">Borrar</button>` : ''}</div>
+          <div style="white-space:pre-wrap;">${s(n.body)}</div></div>`).join('')}</div>` : '<p class="mi-tile-nota">Sin notas todavía.</p>'}
+      ${editable ? `<div class="cm-nueva-nota"><textarea id="cm-nota-texto" rows="2" maxlength="2000" placeholder="Escribe una nota u observación${b ? '' : ' (se guardará la pieza en la biblioteca)'}"></textarea>
+        <button class="btn-auto" style="width:auto; margin:0;" data-accion="agregar-nota">Agregar nota</button></div>` : ''}
+      ${b?.ai_analysis ? vistaAnalisis(b) : ''}
+    </div>`;
+  document.body.appendChild(ov);
+  ov.addEventListener('click', e => { if (e.target === ov) cerrarDetalle(); else manejarClic(e); });
+  ov.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarDetalle(); });
+  cargarMiniaturas(ov);
+  ov.querySelector('.cm-cerrar')?.focus();
+}
+
+function cerrarDetalle() {
+  est.detalle = null;
+  document.getElementById('cm-detalle')?.remove();
+}
+
+async function agregarNota() {
+  const texto = (document.getElementById('cm-nota-texto')?.value ?? '').trim();
+  if (!texto || !est.detalle) return;
+  const b = await guardarSiFalta(est.detalle.channel, est.detalle.mediaId);
+  if (!b) return;
+  const { error } = await est.supabase.from('content_library_notes')
+    .insert({ library_id: b.id, company_id: est.companyId, author_id: est.uid, body: texto.slice(0, 2000) });
+  if (error) { showToast(`No se pudo guardar la nota: ${error.message}`, 'error'); return; }
+  showToast('Nota agregada');
   await cargarBiblioteca();
   pintar();
+  pintarDetalle();
+}
+
+async function borrarNota(id) {
+  if (!(await showConfirm('¿Borrar esta nota?'))) return;
+  const { error } = await est.supabase.from('content_library_notes').delete().eq('id', id).eq('company_id', est.companyId);
+  if (error) { showToast(error.message, 'error'); return; }
+  await cargarBiblioteca();
+  pintar();
+  pintarDetalle();
+}
+
+async function analizarPieza(channel, mediaId, btn) {
+  const b = await guardarSiFalta(channel, mediaId);
+  if (!b) return;
+  if (btn) btn.textContent = '⏳ Analizando…';
+  await invocar({ action: 'analizar', library_id: b.id }, 'Análisis listo');
+  if (est.detalle) pintarDetalle();
+  else { est.seccion = 'biblioteca'; est.abiertos.clear(); pintar(); }
 }
 
 async function agregarCategoria() {

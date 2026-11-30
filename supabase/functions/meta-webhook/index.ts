@@ -407,6 +407,26 @@ async function analizarConIA(
   }
 }
 
+// story_insights: { media_id, reach, replies, taps_forward, ... }. Solo
+// se aceptan cifras numéricas y solo para una historia de ESA empresa.
+async function guardarCifrasFinalesHistoria(companyId: number, valor: Record<string, unknown>) {
+  const mediaId = String(valor.media_id ?? '');
+  if (!/^\d{5,30}$/.test(mediaId)) return;
+  const { data: fila } = await supabase.from('meta_content_insights').select('metrics')
+    .eq('company_id', companyId).eq('channel', 'instagram').eq('media_id', mediaId).eq('media_type', 'STORY').maybeSingle();
+  if (!fila) return;   // historia que MAHP no alcanzó a archivar
+  const nuevas: Record<string, number> = {};
+  for (const [k, v] of Object.entries(valor)) {
+    if (k !== 'media_id' && /^[a-z_]{2,40}$/.test(k) && typeof v === 'number' && Number.isFinite(v)) nuevas[k] = v;
+  }
+  if (!Object.keys(nuevas).length) return;
+  const metrics = { ...(fila.metrics ?? {}), ...nuevas };
+  await supabase.from('meta_content_insights').update({
+    metrics, metrics_final: true, metrics_updated_at: new Date().toISOString(),
+  }).eq('company_id', companyId).eq('channel', 'instagram').eq('media_id', mediaId);
+  await supabase.from('content_metric_snapshots').insert({ company_id: companyId, channel: 'instagram', media_id: mediaId, metrics });
+}
+
 async function handleWebhook(req: Request): Promise<Response> {
   const rawBody = await req.text();
 
@@ -425,6 +445,14 @@ async function handleWebhook(req: Request): Promise<Response> {
     if (!pagina) {
       console.warn('[Webhook] page_id sin empresa conectada, se ignora', { pageId, channel });
       continue;
+    }
+
+    // Cifras finales de una historia al expirar (Instagram, campo
+    // story_insights, v41). Aislado: un fallo aquí no afecta mensajes.
+    for (const cambio of entry.changes ?? []) {
+      if (channel !== 'instagram' || cambio.field !== 'story_insights') continue;
+      try { await guardarCifrasFinalesHistoria(pagina.company_id, cambio.value ?? {}); }
+      catch (e) { console.error('[Webhook] story_insights', (e as Error).message); }
     }
 
     for (const event of entry.messaging ?? []) {

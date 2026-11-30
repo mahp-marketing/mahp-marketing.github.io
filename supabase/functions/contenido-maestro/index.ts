@@ -10,6 +10,8 @@
 //       piezas del mismo formato (solo datos de la empresa, sin
 //       imágenes). Cifras inventadas → la frase se descarta. Se cobra al
 //       presupuesto de IA (use_case 'contenido'). Admin, director o super.
+//   - 'quitar'   { library_id } (v41) — borra el elemento y su imagen.
+// Guardar, quitar, analizar, notas y ajustes quedan en audit_log (v41).
 // Las ediciones simples (categoría, etiquetas, notas, campaña, estado,
 // quitar) van directo a la tabla con RLS; no pasan por aquí.
 // deno-lint-ignore-file no-explicit-any
@@ -134,9 +136,26 @@ async function analizar(svc: SupabaseClient, companyId: number, userId: string, 
   if (!analisis) return json({ error: 'El análisis salió incompleto. Intenta de nuevo.' }, 502);
   if (analisis.quitadas) console.warn('[contenido-maestro] frases con cifras sin fuente descartadas', companyId, analisis.quitadas);
   const { error } = await svc.from('content_library').update({
-    ai_analysis: { ...analisis, modelo: modelo.modelId }, ai_analysis_at: new Date().toISOString(),
+    ai_analysis: { ...analisis, modelo: modelo.modelId }, ai_analysis_at: new Date().toISOString(), ai_analysis_by: userId,
   }).eq('id', item.id).eq('company_id', companyId);
   if (error) return json({ error: `No se pudo guardar el análisis: ${error.message}` }, 500);
+  return json({ ok: true });
+}
+
+// Quitar de la biblioteca: borra también la copia de la imagen (el
+// navegador no puede borrar en el bucket). El borrado queda en audit_log
+// por trigger (v41) con el usuario que lo pidió.
+async function quitar(svc: SupabaseClient, supaUser: SupabaseClient, companyId: number, body: any) {
+  const { data: item } = await svc.from('content_library').select('id, image_path')
+    .eq('id', Number(body.library_id)).eq('company_id', companyId).maybeSingle();
+  if (!item) return json({ error: 'No está en la biblioteca de esta empresa.' }, 404);
+  // Con la sesión del usuario: el RLS vuelve a validar y el trigger registra a quién.
+  const { error } = await supaUser.from('content_library').delete().eq('id', item.id).eq('company_id', companyId);
+  if (error) return json({ error: `No se pudo quitar: ${error.message}` }, 500);
+  if (item.image_path) {
+    const { error: e2 } = await svc.storage.from('contenido').remove([item.image_path]);
+    if (e2) console.warn('[contenido-maestro] borrar imagen', item.image_path, e2.message);
+  }
   return json({ ok: true });
 }
 
@@ -158,6 +177,7 @@ Deno.serve(async (req) => {
 
   const svc = createClient(SUPABASE_URL, SERVICE_ROLE);
   if (body.action === 'guardar') return await guardar(svc, companyId, user.id, body);
+  if (body.action === 'quitar') return await quitar(svc, supaUser, companyId, body);
   if (body.action === 'analizar') {
     if (!ANTHROPIC_KEY) return json({ error: 'La IA no está configurada' }, 503);
     return await analizar(svc, companyId, user.id, body);
