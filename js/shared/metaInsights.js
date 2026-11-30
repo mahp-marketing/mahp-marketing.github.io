@@ -496,10 +496,20 @@ function cargarMiniaturas(cont) {
 }
 
 // ── Panel ──────────────────────────────────────────────────────
+function enfoqueMaestro(cont, activo) {
+  const tarjeta = cont.closest('.card');
+  const pestana = cont.closest('.tab-panel');
+  tarjeta?.classList.toggle('cm-card-activa', activo);
+  pestana?.classList.toggle('cm-enfoque', activo);
+}
+
 function pintar() {
   const cont = document.getElementById(estado.idCont);
   if (!cont) return;
   // Escritorio "Contenido maestro" (v40): reemplaza el panel hasta "← Volver".
+  // En modo enfoque se ocultan las demás tarjetas de la pestaña (canales,
+  // campañas, seguidores…) y el título de esta: solo se ve el escritorio.
+  enfoqueMaestro(cont, estado.vista === 'maestro');
   if (estado.vista === 'maestro') {
     cont.innerHTML = '<div id="cm-raiz"></div>';
     import('./contenidoMaestro.js')

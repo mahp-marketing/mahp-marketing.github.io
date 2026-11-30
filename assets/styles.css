@@ -2743,3 +2743,6 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #4f46e5); out
 .ads-sum { flex-wrap: wrap; }
 .ads-sum .ads-sum-btn { margin-left: auto; }
 .ads-sum::after { margin-left: 0; }
+/* Contenido maestro en modo enfoque: solo el escritorio en la pestaña. */
+.tab-panel.cm-enfoque > .card:not(.cm-card-activa) { display: none; }
+.cm-card-activa > h2, .cm-card-activa > p { display: none; }
