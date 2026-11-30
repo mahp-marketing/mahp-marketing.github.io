@@ -2759,3 +2759,20 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #4f46e5); out
 .ct-tag { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; padding: 2px 4px 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-secondary); }
 .ct-envio { display: grid; grid-template-columns: 130px 150px minmax(0, 1fr); gap: 8px; font-size: 12px; padding: 4px 0; border-bottom: 0.5px solid var(--border); }
 @media (max-width: 600px) { .ct-envio { grid-template-columns: 1fr; } }
+
+/* ── App instalable (PWA): aviso "Instalar MAHP" (js/pwa.js) ── */
+.pwa-aviso {
+  position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  z-index: 2000; max-width: 460px; margin: 0 auto;
+  display: flex; align-items: center; gap: 12px;
+  background: #2A2E38; color: #fff; border-radius: 14px; padding: 12px 12px 12px 14px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, .35); font-size: 13px; line-height: 1.4;
+  animation: fadeIn .25s ease;
+}
+.login-page .pwa-aviso { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+.pwa-aviso-icono { width: 42px; height: 42px; border-radius: 10px; flex: none; }
+.pwa-aviso-texto { flex: 1; }
+.pwa-aviso-botones { display: flex; gap: 6px; align-items: center; flex: none; }
+.pwa-aviso .pwa-btn-instalar { width: auto; margin: 0; padding: 8px 14px; background: var(--indigo); border-radius: 8px; font-size: 13px; }
+.pwa-aviso .pwa-btn-cerrar { width: auto; margin: 0; padding: 6px 9px; background: transparent; color: #cbd5e1; font-size: 15px; }
+.pwa-ios-compartir { display: inline-block; padding: 0 5px; border: 1px solid #94a3b8; border-radius: 5px; font-size: 12px; }
