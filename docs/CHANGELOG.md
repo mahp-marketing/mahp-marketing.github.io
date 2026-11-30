@@ -17,6 +17,7 @@
 - `js/pwa.js` (script clásico, en `login`, `empresa`, `directivo`, `colaborador`, `admin`): registra el SW; en Android/Chrome/Edge muestra un aviso con botón **Instalar**; en iPhone/iPad muestra cómo hacerlo (Compartir → "Agregar a pantalla de inicio"). No aparece si ya se abrió como app; si se cierra, no vuelve en 30 días.
 - Las páginas de la app ahora tienen `<meta name="viewport">` (antes no la tenían y en el celular se veían como escritorio reducido) y etiquetas de Apple (`apple-touch-icon`, título "MAHP", barra de estado).
 - `index.html` (landing, sistema visual aislado): solo se agregó el `apple-touch-icon`.
+- Ajustes para celular (al activar el viewport aparecieron desbordes): la barra superior y la de pestañas se desplazan de lado; las tablas se desplazan en vez de **ocultar las columnas 4+** (regla vieja que habría escondido botones como Editar/Borrar); el botón del calendario IA, el selector de cuenta publicitaria y las filas de campañas de Meta Ads (`.ads-fila`) caben en 390 px. Verificado en las 7 pestañas de Empresa a 390 px: ninguna se sale de lado. Barra de estado de iOS estándar (sin `viewport-fit=cover`).
 
 ## 2026-11-30 — Producto: directorio de contactos y promociones en la ventana de 24 h (v42)
 
