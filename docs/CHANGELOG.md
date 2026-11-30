@@ -16,7 +16,8 @@
   - muestra cada publicación, reel e historia del periodo elegido (7, 30 o 90 días);
   - cada fila trae miniatura, texto, antigüedad ("5 h", "2 d"), me gusta, comentarios, compartidos, guardados o respuestas, y reproducciones;
   - se filtra por Todo, Publicaciones, Reels o Historias, y se ordena por Más recientes, Reproducciones, Alcance o Interacciones;
-  - cada fila abre la publicación en Instagram.
+  - cada fila abre la publicación en Instagram;
+  - la opción **Ver todo** muestra reproducciones, alcance e interacciones juntas, de lo más reciente a lo más viejo.
 - **[Datos]** `meta-insights` ahora:
   - trae 50 publicaciones de Instagram, antes 30;
   - trae las **historias** (`/stories`) con `views`, `reach`, `replies`, `shares` y `total_interactions`.

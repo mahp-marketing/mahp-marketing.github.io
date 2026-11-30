@@ -2532,6 +2532,8 @@ a.volver-link:hover { color: #fff; background: rgba(255,255,255,.08); }
 .mi-ctab-hace { font-size: 12px; color: var(--text-muted); margin-left: 4px; }
 .mi-ctab-cifras { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-top: 3px; font-variant-numeric: tabular-nums; }
 .mi-ctab-valor { text-align: right; }
+.mi-ctab-todo { display: grid; grid-template-columns: repeat(3, minmax(78px, auto)); gap: 14px; }
+@media (max-width: 600px) { .mi-ctab-todo { grid-template-columns: 1fr; gap: 2px; } }
 .mi-ctab-valor strong { display: block; font-size: 17px; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .mi-ctab-valor span { font-size: 11px; color: var(--text-muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

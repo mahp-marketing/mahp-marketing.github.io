@@ -386,6 +386,8 @@ const ORDENES_TABLA = {
   vistas: ['Reproducciones', p => vistasDe(p)],
   alcance: ['Alcance', p => Number(p.metrics?.reach ?? 0)],
   interacciones: ['Interacciones', p => interaccionesDe(p)],
+  // "Ver todo": las tres cifras a la vez, de lo más reciente a lo más viejo.
+  todo: ['Ver todo', p => Date.parse(p.published_at ?? 0)],
 };
 
 function interaccionesDe(p) {
@@ -440,7 +442,10 @@ function tablaContenido(canales) {
                 ${historia ? cifra('↩', 'Respuestas', m.replies ?? 0) : cifra('🔖', 'Guardados', m.saved)}
               </div>
             </div>
-            <div class="mi-ctab-valor"><strong>${fmtCorto(valor[0])}</strong><span>${valor[1]}</span></div>
+            ${t.orden === 'todo'
+              ? `<div class="mi-ctab-todo">${[[vistasDe(p), 'Reproducciones'], [Number(m.reach ?? 0), 'Alcance'], [interaccionesDe(p), 'Interacciones']]
+                  .map(([v, txt]) => `<div class="mi-ctab-valor"><strong>${fmtCorto(v)}</strong><span>${txt}</span></div>`).join('')}</div>`
+              : `<div class="mi-ctab-valor"><strong>${fmtCorto(valor[0])}</strong><span>${valor[1]}</span></div>`}
           </a>`;
       }).join('')}</div>` : '<p class="mi-rango">No hay contenido de este tipo en el periodo.</p>'}
       <p class="mi-tile-nota" style="margin-top:6px;">Las historias se guardan mientras están publicadas (24 h), con la cifra de la última actualización. Fuente: Meta.</p>
