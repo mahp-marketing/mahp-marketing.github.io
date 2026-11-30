@@ -888,8 +888,9 @@ a.volver-link:hover { color: #fff; background: rgba(255,255,255,.08); }
   .contenido { padding: 12px; }
   .resumen-grid { grid-template-columns: repeat(2, 1fr); }
   .kpi-grid { grid-template-columns: 1fr 1fr; }
-  .tabla thead th:nth-child(n+4),
-  .tabla tbody td:nth-child(n+4) { display: none; }
+  /* Antes se ocultaban las columnas 4+ (y con ellas botones como
+     Editar/Borrar); ahora la tabla se desplaza de lado. */
+  .tabla { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .card { padding: 16px; }
   .card-estrecha { max-width: 100%; }
 }
@@ -2776,3 +2777,16 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #4f46e5); out
 .pwa-aviso .pwa-btn-instalar { width: auto; margin: 0; padding: 8px 14px; background: var(--indigo); border-radius: 8px; font-size: 13px; }
 .pwa-aviso .pwa-btn-cerrar { width: auto; margin: 0; padding: 6px 9px; background: transparent; color: #cbd5e1; font-size: 15px; }
 .pwa-ios-compartir { display: inline-block; padding: 0 5px; border: 1px solid #94a3b8; border-radius: 5px; font-size: 12px; }
+
+/* ── Celular (app instalada o navegador): que nada se salga de lado ── */
+@media (max-width: 600px) {
+  .topbar { gap: 8px; padding: 0 10px; }
+  .topbar-brand { min-width: 0; flex-shrink: 1; }
+  .topbar .titulo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 34vw; }
+  .topbar-actions { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .topbar-actions::-webkit-scrollbar { display: none; }
+  .topbar-actions > * { flex-shrink: 0; }
+  .bottom-nav { overflow-x: auto; scrollbar-width: none; }
+  .bottom-nav::-webkit-scrollbar { display: none; }
+  .bottom-nav button { flex: 1 0 auto; min-width: 64px; }
+}
