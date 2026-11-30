@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-11-30 — Producto: MAHP instalable como app (Android, iPhone/iPad, escritorio)
+
+- `manifest.json` completo (nombre, `start_url` = `login.html`, `display: standalone`, colores) e íconos PNG en `assets/icons/` (192, 512, maskable 512 y `apple-touch-icon` 180) generados desde `assets/mahp-icon-1024.png`.
+- `sw.js`: service worker mínimo para que Android ofrezca "Instalar". **No guarda en caché código ni datos** (todo va a la red, para que las versiones nuevas se vean al momento); solo guarda `offline.html`, que aparece si se abre una página sin conexión.
+- `js/pwa.js` (script clásico, en `login`, `empresa`, `directivo`, `colaborador`, `admin`): registra el SW; en Android/Chrome/Edge muestra un aviso con botón **Instalar**; en iPhone/iPad muestra cómo hacerlo (Compartir → "Agregar a pantalla de inicio"). No aparece si ya se abrió como app; si se cierra, no vuelve en 30 días.
+- Las páginas de la app ahora tienen `<meta name="viewport">` (antes no la tenían y en el celular se veían como escritorio reducido) y etiquetas de Apple (`apple-touch-icon`, título "MAHP", barra de estado).
+- `index.html` (landing, sistema visual aislado): solo se agregó el `apple-touch-icon`.
+
 ## 2026-11-30 — Producto: directorio de contactos y promociones en la ventana de 24 h (v42)
 
 - **[Decisión]** El PO pidió guardar el usuario de quienes escriben, para enviarles promociones de forma masiva. Meta solo permite escribir a quien envió un mensaje en las últimas 24 horas. Por eso el PO eligió, el 2026-11-30:
