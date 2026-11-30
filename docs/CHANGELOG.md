@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-11-29 — Infraestructura: nuevo enlace https://mahp-marketing.github.io/
+
+- El repositorio pasó de `miguelangelhdezpadilla-art/mahp-marketing` a la organización **`mahp-marketing`** y se renombró a `mahp-marketing.github.io`, así el sitio vive en la raíz: **https://mahp-marketing.github.io/**. El enlace anterior deja de funcionar (GitHub Pages no redirige).
+- Actualizados los enlaces canónicos y de vista previa (`index.html`, `privacidad.html`) y `package.json`.
+- Pendiente fuera del código: URL del sitio y de redirección en Supabase Auth; dominios de la app, dominios del SDK de JavaScript y URL de privacidad en la app de Meta.
+
 ## 2026-11-28 — Producto: ficha de actividad para admin y directores
 
 - Nuevo `js/shared/fichaActividad.js` (`mostrarFichaActividad`): al hacer clic en una actividad del calendario se abre una ficha con fecha, canal, estado y avance, responsable (o "👥 Todo el equipo"), campaña, quién la completó y las **especificaciones y procedimiento** (la descripción) ya desplegadas.
