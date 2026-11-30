@@ -19,7 +19,9 @@ const ESTADOS = {
   WITH_ISSUES: ['Con problemas', 'badge-red'],
 };
 
-const estado = { supabase: null, companyId: null, perfil: null, idCont: null, dias: 7 };
+// tendenciasAbiertas: la lista de campañas empieza contraída y recuerda
+// si el usuario la abrió mientras siga en la página.
+const estado = { supabase: null, companyId: null, perfil: null, idCont: null, dias: 7, tendenciasAbiertas: false };
 
 const diaLocal = (offset = 0) => {
   const d = new Date();
@@ -90,12 +92,16 @@ async function recargar() {
       ${tile('Por conversación iniciada', costo(A) == null ? '—' : fmt(costo(A)), delta(costo(A), costo(P), false))}
       ${tile('Importe gastado', fmt(A.spend), delta(A.spend, P.spend, null))}
     </div>
-    <div class="mi-bloque">
-      <h3>Tendencias de la campaña <span class="mi-sub">· costo por conversación iniciada</span></h3>
+    <details class="mi-bloque" id="adsTendencias" ${estado.tendenciasAbiertas ? 'open' : ''}>
+      <summary><h3 style="margin:0;">Tendencias de la campaña <span class="mi-sub">· costo por conversación iniciada (${filasCampana.length} ${filasCampana.length === 1 ? 'campaña' : 'campañas'})</span></h3></summary>
+      <div style="margin-top:8px;">
       ${filasCampana.length ? `<div style="display:grid; gap:6px;">${filasCampana.map(c => filaCampana(c, fmt, n)).join('')}</div>`
         : '<p class="mi-rango">Sin campañas activas ni gasto en este periodo.</p>'}
-    </div>
+      </div>
+    </details>
     ${resAnalisis.error ? '' : bloqueSugerencias(resAnalisis.data, fmt)}`;
+
+  cont.querySelector('#adsTendencias')?.addEventListener('toggle', e => { estado.tendenciasAbiertas = e.target.open; });
 
   // Mini gráficas: costo diario por conversación de cada campaña.
   cont.querySelectorAll('[data-spark]').forEach(el => {

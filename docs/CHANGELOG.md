@@ -10,6 +10,11 @@
 
 ---
 
+## 2026-11-30 — Producto: listas desplegables con botón en el título
+
+- **[UX]** Todas las listas desplegables de la app (`<details>`) muestran ahora un botón **Mostrar ▾ / Ocultar ▴** a la derecha de su título, en lugar del triángulo del navegador. Es una sola regla en `assets/styles.css`, así que aplica a toda la app: Información guardada, Contenido de Instagram, Ver como tabla, Metas terminadas, actividades del calendario con IA, "Qué hacer y cómo", categorías de Contenido maestro y "¿No ves tu cuenta publicitaria?". Todo el título es clicable y se puede abrir con el teclado. La landing no cambia, porque usa otra hoja de estilos.
+- **[UX]** **Tendencias de la campaña** (Redes sociales → Meta Ads) ahora es desplegable. Empieza contraída, muestra cuántas campañas hay en el título y recuerda si la abriste mientras sigas en la página.
+
 ## 2026-11-30 — Producto: Contenido maestro, cierre de brechas (fase 2.5) — v41
 
 - **[Auditoría]** Se revisaron las secciones 8 a 14 de la especificación contra lo publicado en v40. Las decisiones del PO del 2026-11-30:
