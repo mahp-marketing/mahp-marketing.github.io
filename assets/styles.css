@@ -2788,7 +2788,7 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #4f46e5); out
   .topbar-actions > * { flex-shrink: 0; }
   .bottom-nav { overflow-x: auto; scrollbar-width: none; }
   .bottom-nav::-webkit-scrollbar { display: none; }
-  .bottom-nav button { flex: 1 0 auto; min-width: 64px; }
+  .bottom-nav button { flex: 1 0 64px; width: auto; min-width: 64px; }
   .ia-trigger { white-space: normal; padding: .9rem 1rem; }
   .ia-trigger-text { flex: 1; min-width: 0; }
   #tab-seguidores select { max-width: 100%; }
