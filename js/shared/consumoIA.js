@@ -18,6 +18,7 @@ const USOS = {
   playground: 'Pruebas',
   aprendizaje: 'Aprendizaje de respuestas',
   campanas: 'Sugerencias de campaña',
+  contenido: 'Contenido maestro',
 };
 
 const ESTADOS = {

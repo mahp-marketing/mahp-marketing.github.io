@@ -2532,6 +2532,48 @@ a.volver-link:hover { color: #fff; background: rgba(255,255,255,.08); }
 .mi-ctab-hace { font-size: 12px; color: var(--text-muted); margin-left: 4px; }
 .mi-ctab-cifras { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin-top: 3px; font-variant-numeric: tabular-nums; }
 .mi-ctab-valor { text-align: right; }
+.mi-tabla-sum { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; list-style: none; }
+.mi-tabla-sum::-webkit-details-marker { display: none; }
+.mi-tabla-sum h3::before { content: '▸ '; }
+details[open] > .mi-tabla-sum h3::before { content: '▾ '; }
+.mi-maestro { width: auto !important; margin: 0 !important; padding: 7px 14px; font-size: 13px; }
+
+/* Escritorio "Contenido maestro" (v40) */
+.cm-cabecera { display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+.cm-titulo { font-size: 20px; margin: 0 0 2px; color: var(--text-primary); }
+.cm-secciones { flex-wrap: wrap; }
+.cm-control { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); }
+.cm-control select { margin: 0; width: auto; }
+.cm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 10px; }
+.cm-card { border: 0.5px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface); display: flex; flex-direction: column; }
+.cm-img { display: block; aspect-ratio: 4 / 5; }
+.cm-card-cuerpo { padding: 10px; display: grid; gap: 4px; }
+.cm-badges { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.cm-mets { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px 10px; margin-top: 4px; }
+.cm-met span { display: block; font-size: 10px; color: var(--text-muted); }
+.cm-met strong { font-size: 14px; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.cm-lib { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 14px; padding: 12px; border: 0.5px solid var(--border); border-radius: 12px; background: var(--surface); }
+.cm-lib-img { width: 120px; aspect-ratio: 4 / 5; border-radius: 8px; overflow: hidden; }
+.cm-tag { font-size: 11px; color: var(--text-secondary); }
+.cm-notas { font-size: 13px; color: var(--text-secondary); margin: 6px 0 0; white-space: pre-wrap; }
+.cm-acciones { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.cm-acciones a.mi-actualizar { text-decoration: none; }
+.cm-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin-top: 10px; padding: 10px; border-radius: 10px; background: var(--surface-2); }
+.cm-form label { display: grid; gap: 4px; font-size: 12px; color: var(--text-secondary); }
+.cm-form input, .cm-form select, .cm-form textarea { margin: 0; }
+.cm-analisis { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border-left: 3px solid #8b5cf6; font-size: 13px; }
+.cm-ul { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 3px; font-size: 13px; }
+.cm-idea { padding: 6px 8px; border-radius: 8px; background: var(--surface); }
+.cm-cat { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+.cm-peso { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+.cm-peso input { width: 70px; margin: 0; }
+.cm-hist { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.cm-hist th, .cm-hist td { padding: 4px 6px; border-bottom: 0.5px solid var(--border); text-align: right; }
+.cm-hist th:first-child, .cm-hist td:first-child { text-align: left; }
+@media (max-width: 600px) {
+  .cm-lib { grid-template-columns: 1fr; }
+  .cm-lib-img { width: 100%; }
+}
 .mi-ctab-todo { display: grid; grid-template-columns: repeat(3, minmax(78px, auto)); gap: 14px; }
 @media (max-width: 600px) { .mi-ctab-todo { grid-template-columns: 1fr; gap: 2px; } }
 .mi-ctab-valor strong { display: block; font-size: 17px; color: var(--text-primary); font-variant-numeric: tabular-nums; }

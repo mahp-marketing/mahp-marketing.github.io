@@ -174,6 +174,7 @@ async function contenidoFacebook(ctx: Contexto) {
   if (filas.length) {
     const { error } = await ctx.service.from('meta_content_insights').upsert(filas, { onConflict: 'channel,media_id' });
     if (error) ctx.errores.push(`guardar contenido facebook: ${error.message}`);
+    else await guardarFotos(ctx, filas);
   }
 }
 
@@ -319,6 +320,20 @@ async function contenidoInstagram(ctx: Contexto, soloHistorias = false) {
         if ((e as GraphError).code !== 100) { anotarError(ctx, 'instagram.media_insights', e); break; }
       }
     }
+    // Reels: tiempo de reproducción (v40). Aparte, para que si Meta lo
+    // rechaza no se pierdan las demás cifras. Milisegundos.
+    if (m.media_product_type === 'REELS') {
+      try {
+        const d = await graph(`/${m.id}/insights`, { metric: 'ig_reels_avg_watch_time,ig_reels_video_view_total_time', access_token: ctx.token });
+        for (const x of d.data ?? []) {
+          const v = x.values?.[0]?.value ?? x.total_value?.value;
+          if (v != null) metrics[x.name] = v;
+        }
+      } catch (e) {
+        if ((e as GraphError).code !== 100) anotarError(ctx, 'instagram.reels_tiempo', e);
+        else ctx.noDisponibles.add('ig_reels_avg_watch_time');
+      }
+    }
     return {
       company_id: ctx.companyId, channel: 'instagram', page_id: ctx.pageId,
       media_id: m.id, media_type: historia ? 'STORY' : m.media_product_type === 'REELS' ? 'REELS' : m.media_type,
@@ -330,8 +345,24 @@ async function contenidoInstagram(ctx: Contexto, soloHistorias = false) {
   if (filas.length) {
     const { error } = await ctx.service.from('meta_content_insights').upsert(filas, { onConflict: 'channel,media_id' });
     if (error) ctx.errores.push(`guardar contenido instagram: ${error.message}`);
-    else await archivarHistorias(ctx, filas.filter((f) => f.media_type === 'STORY'));
+    else {
+      await guardarFotos(ctx, filas);
+      await archivarHistorias(ctx, filas.filter((f) => f.media_type === 'STORY'));
+    }
   }
+}
+
+// Historial de rendimiento (v40): una foto de las cifras por corrida,
+// solo de piezas de los últimos 90 días y con alguna cifra.
+async function guardarFotos(ctx: Contexto, filas: any[]) {
+  const limite = Date.now() - 90 * DIA_MS;
+  const fotos = filas
+    .filter((f) => f.published_at && Date.parse(f.published_at) >= limite && Object.keys(f.metrics ?? {}).length)
+    .map((f) => ({ company_id: ctx.companyId, channel: f.channel, media_id: f.media_id, metrics: f.metrics }));
+  if (!fotos.length) return;
+  const { error } = await ctx.service.from('content_metric_snapshots').insert(fotos);
+  // Sin la tabla (antes de v40) no es un error de Meta: solo se registra.
+  if (error) console.warn('[meta-insights] historial de métricas', ctx.companyId, error.message);
 }
 
 // Copia de la imagen de cada historia (o su portada si es video) en el

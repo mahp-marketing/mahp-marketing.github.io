@@ -41,7 +41,7 @@ const TIPOS_CONTENIDO = { REEL: 'Reels', REELS: 'Reels', FEED: 'Publicaciones', 
 
 const estado = {
   canal: 'ambos', dias: 30, datos: null, contenido: [], companyId: null, supabase: null, idCont: null,
-  tabla: { tipo: 'todo', orden: 'recientes', abierta: false },
+  tabla: { tipo: 'todo', orden: 'recientes', abierta: false }, vista: 'panel',
 };
 
 // ── Utilidades ─────────────────────────────────────────────────
@@ -440,7 +440,8 @@ function tablaContenido(canales) {
 
   return `
     <details class="mi-bloque mi-tabla-cont" ${t.abierta ? 'open' : ''}>
-      <summary><h3 style="display:inline;">Contenido de Instagram <span class="mi-sub">(${delPeriodo.length} ${sinLimite ? 'en total, sin límite de días' : `en los últimos ${estado.dias} días`})</span></h3></summary>
+      <summary class="mi-tabla-sum"><h3 style="display:inline;">Contenido de Instagram <span class="mi-sub">(${delPeriodo.length} ${sinLimite ? 'en total, sin límite de días' : `en los últimos ${estado.dias} días`})</span></h3>
+        <button type="button" class="btn-auto mi-maestro" id="mi-maestro">🏆 Contenido maestro</button></summary>
       <div class="mi-filtros" style="margin-top:8px;">
         <div class="mi-seg-ctrl" role="group" aria-label="Tipo de contenido">
           ${Object.entries(TIPOS_TABLA).map(([k, [txt]]) => `<button data-ctab-tipo="${k}" aria-pressed="${t.tipo === k}">${txt}</button>`).join('')}
@@ -465,7 +466,7 @@ function tablaContenido(canales) {
                 ${historia ? '' : cifra('♡', 'Me gusta', m.likes)}
                 ${historia ? '' : cifra('💬', 'Comentarios', m.comments)}
                 ${cifra('➤', 'Compartidos', m.shares)}
-                ${historia ? cifra('↩', 'Respuestas', m.replies ?? 0) : cifra('🔖', 'Guardados', m.saved)}
+                ${historia ? cifra('↩', 'Respuestas', m.replies) : cifra('🔖', 'Guardados', m.saved)}
               </div>
             </div>
             ${t.orden === 'todo'
@@ -498,6 +499,18 @@ function cargarMiniaturas(cont) {
 function pintar() {
   const cont = document.getElementById(estado.idCont);
   if (!cont) return;
+  // Escritorio "Contenido maestro" (v40): reemplaza el panel hasta "← Volver".
+  if (estado.vista === 'maestro') {
+    cont.innerHTML = '<div id="cm-raiz"></div>';
+    import('./contenidoMaestro.js')
+      .then(m => m.renderContenidoMaestro(estado.supabase, Number(estado.companyId), cont.querySelector('#cm-raiz'), () => {
+        estado.vista = 'panel';
+        pintar();
+        cont.querySelector('.mi-tabla-cont')?.scrollIntoView({ block: 'start' });
+      }))
+      .catch(e => { console.error('[contenidoMaestro]', e); estado.vista = 'panel'; pintar(); showToast('No se pudo abrir Contenido maestro', 'error'); });
+    return;
+  }
   const datos = estado.datos;
   const disponibles = Object.keys(CANALES).filter(c => datos?.[c] && Object.keys(datos[c]).length);
   if (!disponibles.length) {
@@ -536,6 +549,12 @@ function pintar() {
   cont.querySelectorAll('[data-dias]').forEach(b => b.addEventListener('click', () => { estado.dias = Number(b.dataset.dias); pintar(); }));
   cont.querySelector('#mi-actualizar')?.addEventListener('click', actualizarAhora);
   cont.querySelector('.mi-tabla-cont')?.addEventListener('toggle', e => { estado.tabla.abierta = e.target.open; });
+  cont.querySelector('#mi-maestro')?.addEventListener('click', e => {
+    e.preventDefault();   // está dentro del <summary>: que no despliegue la tabla
+    estado.vista = 'maestro';
+    pintar();
+    cont.scrollIntoView({ block: 'start' });
+  });
   cont.querySelectorAll('[data-ctab-tipo]').forEach(b => b.addEventListener('click', () => { estado.tabla.tipo = b.dataset.ctabTipo; pintar(); }));
   cont.querySelectorAll('[data-ctab-orden]').forEach(b => b.addEventListener('click', () => { estado.tabla.orden = b.dataset.ctabOrden; pintar(); }));
   activarCruz(cont, datos, canales);

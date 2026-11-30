@@ -10,6 +10,50 @@
 
 ---
 
+## 2026-11-30 — Producto: Contenido maestro (Content Intelligence Hub, fases 1 y 2) — v40
+
+- **[Decisión]** Aprobado por el PO el 2026-11-30, a partir de la especificación "Content Intelligence & Inspiration Hub":
+  - el botón se llama "Contenido maestro";
+  - las fases 1 y 2 se construyen juntas;
+  - la biblioteca la editan admin y director, y los colaboradores la consultan;
+  - los pesos del índice los cambia solo el company_admin.
+
+  La fase 3 (Biblioteca de inspiración MAHP, compartida y anonimizada) queda pendiente: requiere un texto de autorización que debe aportar el negocio.
+- **[Feature]** Botón **🏆 Contenido maestro** en "Contenido de Instagram" (Redes sociales). Abre un escritorio dentro de la misma pestaña, con "← Volver"; no es otra aplicación ni pide otro inicio de sesión (`js/shared/contenidoMaestro.js`). Tiene estas secciones:
+  - **Historias destacadas**, **Publicaciones destacadas** y **Reels destacados**: tarjetas con miniatura, fecha, cifras, disponibilidad del original (publicada, expirada con copia, expirada sin copia), índice de rendimiento y filtro "Solo destacados". Se ordenan por índice o por cada métrica.
+    - Las cifras se distinguen así: "—" cuando Meta no dio el dato, "0" cuando el dato es cero, y "Cifras todavía no sincronizadas" cuando aún no hay datos.
+  - **Biblioteca**: guardar desde cualquier tarjeta. Cada elemento lleva categoría, etiquetas, notas, campaña relacionada y estado (guardado, para replicar, replicado, archivado).
+    - Se puede buscar, filtrar, ver el historial de cifras por día, abrir el original y quitar el elemento.
+    - Las 7 categorías iniciales se crean al abrir la biblioteca por primera vez y se pueden administrar.
+  - **Índice**: muestra la fórmula y los pesos, editables solo por el admin.
+- **[Fórmula del índice de rendimiento]** Está en `_shared/ai/contenido.ts` y su copia para el navegador, `js/shared/indiceContenido.js`; una prueba verifica que ambas den el mismo resultado.
+  1. Cada pieza se compara solo con su grupo: misma red y mismo formato (historia, reel o publicación) de los últimos 90 días.
+  2. Al grupo solo entran piezas "maduras": historias de 24 h o más; publicaciones y reels de al menos `min_age_hours` (48 por defecto). Las más nuevas se marcan "en maduración".
+  3. Por cada métrica con peso se calcula el percentil de la pieza en el grupo: (piezas debajo + ½ de las iguales) ÷ n × 100. Solo cuentan las piezas que tienen esa métrica; una métrica no disponible no cuenta como cero.
+  4. Índice = promedio ponderado de esos percentiles. Si a la pieza le falta una métrica, su peso se reparte entre las demás.
+  5. Es **destacado** si el índice es ≥ `threshold` (80) y el grupo tiene al menos 5 piezas.
+
+  Pesos por defecto:
+  - publicaciones y reels: reproducciones 25, alcance 15, interacciones 15, tasa de interacción (interacciones ÷ alcance) 15, compartidos 15, guardados 15;
+  - historias: reproducciones 30, alcance 20, respuestas 20, compartidos 15, tasa 15.
+- **[IA, fase 2]** "✨ Analizar con IA" sobre un elemento de la biblioteca: Edge Function `contenido-maestro`, acción `analizar`.
+  - Recibe el texto, el formato, la fecha, las cifras, el índice y los percentiles, las medianas del grupo y el texto de las 5 piezas del mismo formato con mejor índice. Solo usa datos de la empresa y no envía imágenes.
+  - Devuelve por qué pudo funcionar (como hipótesis, correlación y no causa), qué conservar, qué mejorar, ideas, cómo replicarlo y cuándo reutilizarlo.
+  - Toda frase con un número que no esté en `<datos>` se descarta (`numerosSinFuente`); se permiten años y fechas como "14 de febrero".
+  - Se cobra al presupuesto de IA con use_case `contenido`, con espera de 2 minutos por elemento.
+- **[Datos]** `meta-insights`:
+  - guarda una foto de las cifras de cada pieza de los últimos 90 días en cada corrida (`content_metric_snapshots`), que forma el historial;
+  - para los reels pide además `ig_reels_avg_watch_time` e `ig_reels_video_view_total_time`; si Meta los rechaza, no se pierden las demás cifras.
+- **[DB]** `supabase_schema_v40.sql`:
+  - `content_metric_snapshots`: lectura para la empresa; solo escribe el service role.
+  - `content_hub_settings`: el admin escribe.
+  - `content_library_categories`: admin y director; incluye `content_library_seed()`.
+  - `content_library`: la crea la función (copia la imagen al bucket privado `contenido`). Admin y director solo pueden editar categoría, etiquetas, notas, campaña y estado (permisos por columna) y quitar elementos. `ai_analysis` solo lo escribe la función.
+  - bucket `contenido` (5 MB, solo imágenes, una carpeta por empresa);
+  - `ai_usage_use_case_check` admite `contenido`.
+- **[Fix]** La tabla Contenido de Instagram mostraba "↩ 0" cuando Meta no daba las respuestas de una historia; ahora no muestra la cifra.
+- **[Tests]** `contenido_test.ts`, 9 pruebas, incluida la que compara la fórmula del navegador con la del servidor (85 en total).
+
 ## 2026-11-29 — Producto: archivo de historias de Instagram (v39)
 
 - **[Feature]** Cada historia que publica una empresa queda archivada para revisar su rendimiento, aunque Meta la borre a las 24 h.
