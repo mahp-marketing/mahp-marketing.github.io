@@ -2739,3 +2739,7 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #4f46e5); out
 /* Contenido de Instagram: el botón "Contenido maestro" va antes del de desplegar. */
 .mi-tabla-sum .mi-maestro { margin-left: auto !important; }
 .mi-tabla-sum::after { margin-left: 0; }
+/* Sugerencias de campaña: "Analizar con IA" va antes del botón de desplegar. */
+.ads-sum { flex-wrap: wrap; }
+.ads-sum .ads-sum-btn { margin-left: auto; }
+.ads-sum::after { margin-left: 0; }

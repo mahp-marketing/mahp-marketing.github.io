@@ -19,9 +19,9 @@ const ESTADOS = {
   WITH_ISSUES: ['Con problemas', 'badge-red'],
 };
 
-// tendenciasAbiertas: la lista de campañas empieza contraída y recuerda
+// tendenciasAbiertas / sugerenciasAbiertas: las secciones empiezan contraídas y recuerdan
 // si el usuario la abrió mientras siga en la página.
-const estado = { supabase: null, companyId: null, perfil: null, idCont: null, dias: 7, tendenciasAbiertas: false };
+const estado = { supabase: null, companyId: null, perfil: null, idCont: null, dias: 7, tendenciasAbiertas: false, sugerenciasAbiertas: false };
 
 const diaLocal = (offset = 0) => {
   const d = new Date();
@@ -102,6 +102,7 @@ async function recargar() {
     ${resAnalisis.error ? '' : bloqueSugerencias(resAnalisis.data, fmt)}`;
 
   cont.querySelector('#adsTendencias')?.addEventListener('toggle', e => { estado.tendenciasAbiertas = e.target.open; });
+  cont.querySelector('#adsSugerencias')?.addEventListener('toggle', e => { estado.sugerenciasAbiertas = e.target.open; });
 
   // Mini gráficas: costo diario por conversación de cada campaña.
   cont.querySelectorAll('[data-spark]').forEach(el => {
@@ -164,17 +165,17 @@ function bloqueSugerencias(fila, fmt) {
     : '<p class="mi-rango" style="margin:0;">Aún no hay análisis. Pulsa <strong>✨ Analizar con IA</strong> para obtener sugerencias y una proyección de la próxima semana.</p>';
 
   return `
-    <div class="mi-bloque">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-        <h3 style="margin:0;">💡 Sugerencias de campaña</h3>
-        <button class="mi-actualizar" data-accion="analizar">✨ ${a ? 'Volver a analizar' : 'Analizar con IA'}</button>
-      </div>
+    <details class="mi-bloque" id="adsSugerencias" ${estado.sugerenciasAbiertas ? 'open' : ''}>
+      <summary class="ads-sum">
+        <h3 style="margin:0;">💡 Sugerencias de campaña${puntaje == null ? '' : ` <span class="mi-sub">· puntaje de Meta ${Math.round(puntaje)}/100</span>`}</h3>
+        <button type="button" class="mi-actualizar ads-sum-btn" data-accion="analizar">✨ ${a ? 'Volver a analizar' : 'Analizar con IA'}</button>
+      </summary>
       <div style="margin-top:10px;">${meta}</div>
       <div style="margin-top:14px; padding-top:12px; border-top:0.5px solid var(--border);">
         <div class="mi-tile-titulo" style="margin-bottom:6px;">Análisis y proyección de la IA de MAHP</div>
         ${claude}
       </div>
-    </div>`;
+    </details>`;
 }
 
 function avisoConexion(c) {
@@ -278,7 +279,11 @@ function sparkline(serie) {
 async function manejarClic(ev) {
   const btn = ev.target.closest('button[data-accion]');
   if (!btn) return;
+  // Botón dentro del título de una sección desplegable: que no la abra ni la cierre.
+  if (btn.closest('summary')) ev.preventDefault();
   const { accion } = btn.dataset;
+  // Al analizar, abrir la sección para que se vea el resultado.
+  if (accion === 'analizar') estado.sugerenciasAbiertas = true;
   if (accion === 'periodo') { estado.dias = Number(btn.dataset.dias); await recargar(); return; }
   btn.disabled = true;
   try {
