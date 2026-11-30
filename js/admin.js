@@ -87,7 +87,15 @@ const ETIQUETAS_EVENTO = {
   ai_pausa_emergencia: 'Respuestas automáticas en pausa',
   ai_reanudado: 'Respuestas automáticas reanudadas',
   ai_respuesta_enviada_auto: 'Respuesta automática enviada',
-  ai_escalada: 'Conversación transferida a una persona'
+  ai_escalada: 'Conversación transferida a una persona',
+  promocion_enviada: 'Promoción enviada (24 h)',
+  contenido_guardado: 'Contenido guardado en la biblioteca',
+  contenido_quitado: 'Contenido quitado de la biblioteca',
+  contenido_editado: 'Contenido de la biblioteca editado',
+  contenido_analizado: 'Contenido analizado con IA',
+  contenido_nota: 'Nota en contenido',
+  contenido_nota_borrada: 'Nota de contenido borrada',
+  contenido_indice_cambiado: 'Índice de rendimiento cambiado'
 };
 
 // Los cambios de límites de IA guardan la fila completa antes/después;

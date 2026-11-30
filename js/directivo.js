@@ -17,6 +17,7 @@ import {
 import { renderFormMetas, cargarListaMetas } from './shared/metasSeguidores.js';
 import { renderPanelMetaInsights } from './shared/metaInsights.js';
 import { renderPanelMetaAds } from './shared/metaAds.js';
+import { renderContactos } from './shared/contactos.js';
 import { renderSocialHub } from './shared/socialHub.js';
 import { renderAsistenteIA } from './shared/asistenteIA.js';
 import { cargarTablaAvances } from './shared/avances.js';
@@ -161,6 +162,7 @@ window.editarCampania = (campaignId) => editarCampania(supabaseClient, campaignI
     cargarHistorialSeguidores(supabaseClient, companyId),
     renderPanelMetaInsights(supabaseClient, companyId, 'metaInsightsPanel'),
     renderPanelMetaAds(supabaseClient, companyId, resultado.profile, 'metaAdsPanel'),
+    renderContactos(supabaseClient, companyId, 'contactosPanel'),
     renderHistorialTareas(supabaseClient, companyId, 'historialTareas'),
     renderTablaPuntos('tablaPuntos'),
     renderRanking(supabaseClient, companyId, 'rankingColaboradores'),

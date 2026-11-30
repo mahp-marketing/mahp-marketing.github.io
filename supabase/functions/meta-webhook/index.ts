@@ -11,7 +11,7 @@
 // la respuesta al webhook.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { guardarAdjunto, tipoDeAdjunto, urlDeAdjunto } from '../_shared/metaMedia.ts';
-import { nombreDeContacto } from '../_shared/metaNombres.ts';
+import { nombreDeContacto, perfilDeContacto } from '../_shared/metaNombres.ts';
 import { AnthropicProvider } from '../_shared/ai/anthropic.ts';
 import { SupabaseLedger } from '../_shared/ai/ledger.ts';
 import { sugerirRespuesta } from '../_shared/ai/engine.ts';
@@ -407,6 +407,27 @@ async function analizarConIA(
   }
 }
 
+// Perfil del contacto: se pide a Meta la primera vez y luego como
+// máximo una vez por semana (seguidores, si nos sigue).
+async function actualizarContacto(companyId: number, channel: string, externalId: string, enviadoEn: string, token: string) {
+  try {
+    const { data: ident } = await supabase.from('customer_identities').select('id, profile_checked_at')
+      .eq('company_id', companyId).eq('channel', channel).eq('external_id', externalId).maybeSingle();
+    if (!ident) return;
+    const cambios: Record<string, unknown> = { last_inbound_at: enviadoEn };
+    const viejo = !ident.profile_checked_at || Date.now() - Date.parse(ident.profile_checked_at) > 7 * 86_400_000;
+    if (viejo) {
+      const perfil = await perfilDeContacto(channel, externalId, token);
+      cambios.profile_checked_at = new Date().toISOString();
+      if (perfil) Object.assign(cambios, perfil);
+    }
+    const { error } = await supabase.from('customer_identities').update(cambios).eq('id', ident.id);
+    if (error) console.error('[Webhook] contacto', error.message);
+  } catch (e) {
+    console.error('[Webhook] contacto', (e as Error).message);
+  }
+}
+
 // story_insights: { media_id, reach, replies, taps_forward, ... }. Solo
 // se aceptan cifras numéricas y solo para una historia de ESA empresa.
 async function guardarCifrasFinalesHistoria(companyId: number, valor: Record<string, unknown>) {
@@ -482,6 +503,13 @@ async function handleWebhook(req: Request): Promise<Response> {
 
       const customerId = await resolverCustomer(pagina.company_id, channel, clienteId, pagina);
       const convId = await resolverConversacion(pagina.company_id, customerId, channel, clienteId, !esEco);
+      // Directorio de contactos (v42): última vez que ESCRIBIÓ (ventana de
+      // 24 h) y perfil de Meta. En segundo plano: no retrasa el mensaje.
+      if (!esEco) {
+        const enviado = event.timestamp ? new Date(event.timestamp).toISOString() : new Date().toISOString();
+        // @ts-ignore -- global del runtime de Supabase Edge Functions
+        EdgeRuntime.waitUntil(actualizarContacto(pagina.company_id, channel, clienteId, enviado, pagina.page_access_token));
+      }
 
       // Un eco de un envío hecho desde MAHP ya lo guardó
       // meta-send-message con el mismo mid: el upsert de abajo lo

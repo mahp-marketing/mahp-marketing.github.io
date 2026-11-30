@@ -53,3 +53,36 @@ export async function nombreDeContacto(
     .find((p: any) => String(p.id) === String(externalId));
   return formatear(participante);
 }
+
+// ── Perfil para el directorio de contactos (v42) ────────────────
+// Instagram (User Profile API, solo de quien ya escribió a la cuenta):
+// usuario, nombre, foto, seguidores y si se siguen mutuamente.
+// Messenger: nombre y foto (Meta no dice si alguien sigue la página).
+// null en cada campo que Meta no dé: nunca se inventa.
+export interface PerfilContacto {
+  username: string | null;
+  profile_name: string | null;
+  avatar_url: string | null;
+  follower_count: number | null;
+  is_user_follow_business: boolean | null;
+  is_business_follow_user: boolean | null;
+}
+
+export async function perfilDeContacto(channel: string, externalId: string, token: string): Promise<PerfilContacto | null> {
+  const p = await get(`/${externalId}`, {
+    fields: channel === 'instagram'
+      ? 'name,username,profile_pic,follower_count,is_user_follow_business,is_business_follow_user'
+      : 'first_name,last_name,profile_pic',
+    access_token: token,
+  });
+  if (!p) return null;
+  const bool = (v: unknown) => (typeof v === 'boolean' ? v : null);
+  return {
+    username: typeof p.username === 'string' ? p.username : null,
+    profile_name: formatear({ name: p.name, first_name: p.first_name, last_name: p.last_name }),
+    avatar_url: typeof p.profile_pic === 'string' && p.profile_pic.startsWith('https://') ? p.profile_pic : null,
+    follower_count: Number.isFinite(Number(p.follower_count)) && p.follower_count != null ? Number(p.follower_count) : null,
+    is_user_follow_business: bool(p.is_user_follow_business),
+    is_business_follow_user: bool(p.is_business_follow_user),
+  };
+}

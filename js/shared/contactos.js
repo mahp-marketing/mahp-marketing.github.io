@@ -1,0 +1,272 @@
+// Directorio de contactos y promociones (v42) — pestaña Redes sociales.
+//
+// Lista a cada persona que escribió por Messenger o Instagram: usuario,
+// nombre, red, seguidores, si sigue a la cuenta (solo Instagram lo da),
+// último mensaje y si su ventana de 24 h de Meta sigue abierta.
+// Etiquetas y "no enviar promociones" los edita cualquier miembro (RLS
+// de customers, v20). El envío de promociones lo hacen admin y director
+// por la Edge Function "promociones": solo a quien escribió en las
+// últimas 24 h (regla de Meta), nunca fuera de esa ventana.
+import { sHtml as s, showToast, showConfirm, showPrompt } from '../ui.js';
+
+const VENTANA_MS = (23 * 60 + 45) * 60_000;   // mismo margen que el servidor
+const POR_PAGINA = 100;
+const RED = { instagram: ['📸', 'Instagram'], facebook: ['📘', 'Facebook'] };
+
+const est = {
+  supabase: null, companyId: null, cont: null, rol: null,
+  contactos: [], envios: [], filtro: { texto: '', red: '', tag: '', ventana: false, sigue: false }, mostrar: POR_PAGINA,
+};
+const puedePromover = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
+
+export async function renderContactos(supabase, companyId, idCont) {
+  Object.assign(est, { supabase, companyId, cont: document.getElementById(idCont) });
+  if (!est.cont) return;
+  if (!est.cont.dataset.enlazado) {
+    est.cont.addEventListener('click', manejarClic);
+    est.cont.addEventListener('change', manejarCambio);
+    est.cont.addEventListener('input', e => { if (e.target.id === 'ct-buscar') { est.filtro.texto = e.target.value; est.mostrar = POR_PAGINA; pintarLista(); } });
+    est.cont.dataset.enlazado = '1';
+  }
+  await cargar();
+}
+
+async function cargar() {
+  const sb = est.supabase;
+  const [{ data: rol }, { data, error }] = await Promise.all([
+    sb.rpc('my_role'),
+    sb.from('customer_identities')
+      .select('id, channel, external_id, display_name, username, profile_name, avatar_url, follower_count, is_user_follow_business, is_business_follow_user, profile_checked_at, last_inbound_at, created_at, customer:customers(id, full_name, tags, promo_opt_out)')
+      .eq('company_id', est.companyId).order('last_inbound_at', { ascending: false, nullsFirst: false }).limit(3000),
+  ]);
+  if (error) { est.cont.innerHTML = `<p class="mi-vacio">No se pudo cargar el directorio: ${s(error.message)}</p>`; return; }
+  est.rol = rol;
+  est.contactos = data ?? [];
+  if (puedePromover()) {
+    const { data: envios } = await sb.from('promo_broadcasts').select('id, message, total, sent, failed, status, created_at, filters')
+      .eq('company_id', est.companyId).order('created_at', { ascending: false }).limit(10);
+    est.envios = envios ?? [];
+  }
+  pintar();
+}
+
+const abierta = c => c.last_inbound_at && Date.now() - Date.parse(c.last_inbound_at) < VENTANA_MS;
+const nombre = c => c.profile_name || c.customer?.full_name || c.display_name || '(sin nombre)';
+const etiquetas = () => [...new Set(est.contactos.flatMap(c => c.customer?.tags ?? []))].sort((a, b) => a.localeCompare(b, 'es'));
+
+function hace(f) {
+  if (!f) return '—';
+  const min = (Date.now() - Date.parse(f)) / 60000;
+  if (min < 60) return `hace ${Math.max(1, Math.round(min))} min`;
+  if (min < 1440) return `hace ${Math.round(min / 60)} h`;
+  if (min < 2880) return 'ayer';
+  return new Date(f).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function filtrados() {
+  const f = est.filtro, t = f.texto.trim().toLowerCase().replace(/^@/, '');
+  return est.contactos.filter(c =>
+    (!f.red || c.channel === f.red) &&
+    (!f.tag || (c.customer?.tags ?? []).includes(f.tag)) &&
+    (!f.ventana || (abierta(c) && !c.customer?.promo_opt_out)) &&
+    (!f.sigue || c.is_user_follow_business === true) &&
+    (!t || [nombre(c), c.username, ...(c.customer?.tags ?? [])].some(x => (x ?? '').toLowerCase().includes(t))));
+}
+
+function pintar() {
+  const total = est.contactos.length;
+  const abiertos = est.contactos.filter(c => abierta(c) && !c.customer?.promo_opt_out).length;
+  const sinPerfil = est.contactos.filter(c => !c.profile_checked_at).length;
+  const f = est.filtro;
+  est.cont.innerHTML = `
+    <div class="mi-tiles" style="margin-bottom:10px;">
+      <div class="mi-tile"><div class="mi-tile-titulo">Contactos</div><div class="mi-tile-valor">${total.toLocaleString('es-MX')}</div></div>
+      <div class="mi-tile"><div class="mi-tile-titulo">Pueden recibir promoción ahora</div><div class="mi-tile-valor">${abiertos.toLocaleString('es-MX')}</div><div class="mi-tile-nota">escribieron en las últimas 24 h</div></div>
+      <div class="mi-tile"><div class="mi-tile-titulo">Te siguen (Instagram)</div><div class="mi-tile-valor">${est.contactos.filter(c => c.is_user_follow_business === true).length.toLocaleString('es-MX')}</div></div>
+    </div>
+    ${puedePromover() ? panelPromocion(abiertos) : ''}
+    <div class="mi-filtros" style="margin-top:10px;">
+      <input type="search" id="ct-buscar" placeholder="Buscar nombre, @usuario o etiqueta…" value="${s(f.texto)}" style="margin:0; width:auto; min-width:220px;">
+      <select data-filtro="red" style="margin:0; width:auto;"><option value="">Todas las redes</option>${Object.entries(RED).map(([k, [, t]]) => `<option value="${k}" ${f.red === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <select data-filtro="tag" style="margin:0; width:auto;"><option value="">Todas las etiquetas</option>${etiquetas().map(t => `<option value="${s(t)}" ${f.tag === t ? 'selected' : ''}>${s(t)}</option>`).join('')}</select>
+      <label class="cm-control"><input type="checkbox" data-filtro="ventana" ${f.ventana ? 'checked' : ''}> Solo ventana abierta (24 h)</label>
+      <label class="cm-control"><input type="checkbox" data-filtro="sigue" ${f.sigue ? 'checked' : ''}> Solo quienes te siguen</label>
+      <button class="mi-actualizar" data-accion="csv">⬇ Descargar CSV</button>
+      ${puedePromover() && sinPerfil ? `<button class="mi-actualizar" data-accion="perfiles" title="Pide a Meta el usuario y los seguidores de quienes aún no los tienen">↻ Completar perfiles (${sinPerfil})</button>` : ''}
+    </div>
+    <div id="ct-lista"></div>
+    <p class="mi-tile-nota" style="margin-top:6px;">Meta solo dice si alguien te sigue en <strong>Instagram</strong>; en Facebook aparece "—". El perfil se actualiza cuando la persona escribe (máximo una vez por semana).</p>`;
+  pintarLista();
+}
+
+function pintarLista() {
+  const div = est.cont.querySelector('#ct-lista');
+  if (!div) return;
+  const lista = filtrados();
+  if (!lista.length) {
+    div.innerHTML = `<p class="mi-rango">${est.contactos.length ? 'Nadie coincide con los filtros.' : 'Todavía no hay contactos: aparecen aquí cuando alguien escribe por Messenger o Instagram.'}</p>`;
+    return;
+  }
+  const visibles = lista.slice(0, est.mostrar);
+  div.innerHTML = `
+    <div class="ct-tabla-wrap"><table class="ct-tabla">
+      <thead><tr><th>Contacto</th><th>Red</th><th>Seguidores</th><th>Te sigue</th><th>Último mensaje</th><th>Etiquetas</th><th>Promociones</th></tr></thead>
+      <tbody>${visibles.map(fila).join('')}</tbody>
+    </table></div>
+    <p class="mi-tile-nota">${visibles.length} de ${lista.length} contactos${lista.length > visibles.length ? ` · <button class="cm-link" style="color:var(--indigo,#4f46e5);" data-accion="mas">Ver más</button>` : ''}</p>`;
+  div.querySelectorAll('[data-avatar]').forEach(sp => {
+    const url = sp.dataset.avatar;
+    if (!/^https:\/\//.test(url)) return;
+    const img = document.createElement('img');
+    img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+    img.onerror = () => img.remove();
+    img.src = url;
+    sp.prepend(img);
+  });
+}
+
+function fila(c) {
+  const [icono, red] = RED[c.channel] ?? ['', c.channel];
+  const sigue = c.channel !== 'instagram' || c.is_user_follow_business == null ? '<span title="Meta no lo informa">—</span>'
+    : c.is_user_follow_business ? '<span class="badge badge-green">Sí</span>' : '<span class="badge badge-slate">No</span>';
+  const tags = c.customer?.tags ?? [];
+  return `<tr>
+    <td><div class="ct-contacto"><span class="ct-avatar" data-avatar="${s(c.avatar_url ?? '')}"></span>
+      <div><div class="ct-nombre">${s(nombre(c))}</div>${c.username ? `<div class="mi-tile-nota">@${s(c.username)}</div>` : ''}</div></div></td>
+    <td>${icono} ${red}</td>
+    <td>${c.follower_count == null ? '—' : Number(c.follower_count).toLocaleString('es-MX')}</td>
+    <td>${sigue}</td>
+    <td>${s(hace(c.last_inbound_at))}${abierta(c) ? ' <span class="badge badge-green" title="Puede recibir una promoción ahora">24 h</span>' : ''}</td>
+    <td><div class="ct-tags">${tags.map(t => `<span class="ct-tag">${s(t)}<button class="cm-link" data-accion="quitar-tag" data-cliente="${c.customer?.id}" data-tag="${s(t)}" aria-label="Quitar etiqueta ${s(t)}">✕</button></span>`).join('')}
+      ${c.customer ? `<button class="cm-link" style="color:var(--indigo,#4f46e5);" data-accion="agregar-tag" data-cliente="${c.customer.id}">+ etiqueta</button>` : ''}</div></td>
+    <td>${c.customer ? `<label class="cm-control" title="Si la persona pidió no recibir promociones"><input type="checkbox" data-optout="${c.customer.id}" ${c.customer.promo_opt_out ? 'checked' : ''}> No enviar</label>` : ''}</td>
+  </tr>`;
+}
+
+function panelPromocion(abiertos) {
+  const f = est.filtro;
+  return `
+    <details class="mi-bloque ct-promo">
+      <summary><h3 style="margin:0;">📣 Enviar promoción <span class="mi-sub">· a quienes escribieron en las últimas 24 h (${abiertos})</span></h3></summary>
+      <div style="margin-top:8px;">
+        <p class="mi-tile-nota" style="margin:0 0 6px;">Regla de Meta: solo se puede escribir a quien te escribió en las últimas 24 horas. Para llegar a todos tus contactos usa un anuncio con el público "personas que enviaron un mensaje" en el Administrador de anuncios. Se usan los filtros de red y etiqueta de abajo; no se envía a quien marcó "No enviar".</p>
+        <textarea id="ct-mensaje" rows="3" maxlength="1000" placeholder="Escribe la promoción…" style="margin:0 0 6px;"></textarea>
+        <div class="mi-filtros" style="margin:0;">
+          <button class="mi-actualizar" data-accion="contar">¿A cuántos llegará?</button>
+          <span id="ct-conteo" class="mi-tile-nota">${f.red || f.tag ? `Filtros: ${[f.red && RED[f.red][1], f.tag && `#${f.tag}`].filter(Boolean).map(s).join(' · ')}` : 'Sin filtros: todas las redes y etiquetas'}</span>
+          <button class="btn-auto" style="width:auto; margin:0 0 0 auto;" data-accion="enviar">Enviar promoción</button>
+        </div>
+        ${est.envios.length ? `<div class="mi-tile-titulo" style="margin-top:10px;">Envíos recientes</div>
+          <div style="display:grid; gap:4px; margin-top:4px;">${est.envios.map(e => `<div class="ct-envio"><span>${s(new Date(e.created_at).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span>
+            <span>${e.sent}/${e.total} enviados${e.failed ? ` · ${e.failed} fallidos` : ''}</span><span class="mi-tile-nota" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${s(e.message.slice(0, 80))}</span></div>`).join('')}</div>` : ''}
+      </div>
+    </details>`;
+}
+
+// ── Eventos ──────────────────────────────────────────────────────
+async function manejarCambio(e) {
+  const t = e.target;
+  if (t.dataset.filtro) {
+    est.filtro[t.dataset.filtro] = t.type === 'checkbox' ? t.checked : t.value;
+    est.mostrar = POR_PAGINA;
+    if (t.dataset.filtro === 'red' || t.dataset.filtro === 'tag') pintar(); else pintarLista();
+    return;
+  }
+  if (t.dataset.optout) {
+    const id = Number(t.dataset.optout);
+    const { error } = await est.supabase.from('customers').update({ promo_opt_out: t.checked }).eq('id', id).eq('company_id', est.companyId);
+    if (error) { showToast(error.message, 'error'); t.checked = !t.checked; return; }
+    est.contactos.filter(c => c.customer?.id === id).forEach(c => { c.customer.promo_opt_out = t.checked; });
+    showToast(t.checked ? 'No recibirá promociones' : 'Podrá recibir promociones');
+  }
+}
+
+async function manejarClic(e) {
+  const btn = e.target.closest('button[data-accion]');
+  if (!btn) return;
+  if (btn.closest('summary')) e.preventDefault();
+  const { accion } = btn.dataset;
+  if (accion === 'mas') { est.mostrar += POR_PAGINA; pintarLista(); return; }
+  if (accion === 'csv') { descargarCsv(); return; }
+  btn.disabled = true;
+  try {
+    if (accion === 'agregar-tag') await cambiarTags(Number(btn.dataset.cliente), null);
+    else if (accion === 'quitar-tag') await cambiarTags(Number(btn.dataset.cliente), btn.dataset.tag);
+    else if (accion === 'contar') await contar();
+    else if (accion === 'enviar') await enviar();
+    else if (accion === 'perfiles') await completarPerfiles(btn);
+  } finally {
+    if (btn.isConnected) btn.disabled = false;
+  }
+}
+
+async function cambiarTags(clienteId, quitar) {
+  const c = est.contactos.find(x => x.customer?.id === clienteId);
+  if (!c) return;
+  let tags = [...(c.customer.tags ?? [])];
+  if (quitar) tags = tags.filter(t => t !== quitar);
+  else {
+    const nueva = (await showPrompt('Nueva etiqueta (por ejemplo: posadas, cumpleaños, cliente frecuente)', ''))?.trim().replace(/^#/, '').slice(0, 40);
+    if (!nueva || tags.includes(nueva)) return;
+    tags.push(nueva);
+  }
+  const { error } = await est.supabase.from('customers').update({ tags }).eq('id', clienteId).eq('company_id', est.companyId);
+  if (error) { showToast(error.message, 'error'); return; }
+  est.contactos.filter(x => x.customer?.id === clienteId).forEach(x => { x.customer.tags = tags; });
+  pintar();
+}
+
+async function invocar(body) {
+  const { data, error } = await est.supabase.functions.invoke('promociones', { body: { company_id: est.companyId, ...body } });
+  if (error) {
+    let msg = error.message;
+    try { const b = await error.context?.json?.(); if (b?.error) msg = b.error; } catch { /* sin cuerpo */ }
+    showToast(msg, 'error');
+    return null;
+  }
+  return data;
+}
+
+const filtrosEnvio = () => ({ channel: est.filtro.red || null, tag: est.filtro.tag || null });
+
+async function contar() {
+  const r = await invocar({ action: 'contar', ...filtrosEnvio() });
+  const span = est.cont.querySelector('#ct-conteo');
+  if (r && span) span.textContent = `Llegará a ${r.total} contacto(s)${r.excede ? ' (máximo por envío: usa un filtro)' : ''}.`;
+  return r;
+}
+
+async function enviar() {
+  const texto = (est.cont.querySelector('#ct-mensaje')?.value ?? '').trim();
+  if (texto.length < 2) { showToast('Escribe el mensaje de la promoción', 'error'); return; }
+  const r = await contar();
+  if (!r) return;
+  if (!r.total) { showToast('Nadie ha escrito en las últimas 24 horas con esos filtros.', 'error'); return; }
+  if (!(await showConfirm(`Se enviará la promoción a ${r.total} contacto(s) que escribieron en las últimas 24 horas. ¿Enviar?`))) return;
+  showToast('Enviando… puede tardar un minuto');
+  const res = await invocar({ action: 'enviar', message: texto, ...filtrosEnvio() });
+  if (!res) return;
+  showToast(`Promoción enviada a ${res.enviados} de ${res.total}${res.fallidos ? ` (${res.fallidos} no se pudieron enviar)` : ''}`, res.fallidos ? 'error' : 'ok');
+  await cargar();
+}
+
+async function completarPerfiles(btn) {
+  btn.textContent = '⏳ Pidiendo a Meta…';
+  const r = await invocar({ action: 'perfiles' });
+  if (r) showToast(`Perfiles completados: ${r.actualizados}${r.pendientes ? ` · faltan ${r.pendientes} (vuelve a pulsar)` : ''}`);
+  await cargar();
+}
+
+function descargarCsv() {
+  const campo = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const filas = [['nombre', 'usuario', 'red', 'seguidores', 'te_sigue', 'ultimo_mensaje', 'etiquetas', 'no_enviar_promociones']]
+    .concat(filtrados().map(c => [nombre(c), c.username ? `@${c.username}` : '', c.channel, c.follower_count ?? '',
+      c.is_user_follow_business == null ? '' : c.is_user_follow_business ? 'si' : 'no', c.last_inbound_at ?? '',
+      (c.customer?.tags ?? []).join(' | '), c.customer?.promo_opt_out ? 'si' : 'no']));
+  const blob = new Blob(['﻿' + filas.map(f => f.map(campo).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `contactos-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}

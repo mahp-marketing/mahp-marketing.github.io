@@ -10,6 +10,31 @@
 
 ---
 
+## 2026-11-30 — Producto: directorio de contactos y promociones en la ventana de 24 h (v42)
+
+- **[Decisión]** El PO pidió guardar el usuario de quienes escriben, para enviarles promociones de forma masiva. Meta solo permite escribir a quien envió un mensaje en las últimas 24 horas. Por eso el PO eligió, el 2026-11-30:
+  - **(1)** un directorio de contactos con etiquetas;
+  - **(2)** promociones a quienes tienen la ventana de 24 h abierta.
+
+  Para llegar a todos se recomienda un anuncio dirigido al público "personas que enviaron un mensaje". Los mensajes de marketing de pago de Meta quedan para evaluar más adelante. El directorio lo ve toda la empresa; las promociones las envían admin y director.
+- **[Feature]** Tarjeta **👥 Contactos que nos escriben** en Redes sociales (`empresa.html` y `directivo.html`, `js/shared/contactos.js`):
+  - Muestra cada contacto con foto, nombre, @usuario, red, seguidores, si te sigue (Meta solo lo informa en Instagram), último mensaje y una etiqueta "24 h" si la ventana sigue abierta.
+  - Filtros por red, etiqueta, ventana abierta y "te sigue", y búsqueda.
+  - **Etiquetas** editables y casilla **No enviar** promociones.
+  - Descarga en CSV.
+  - Botón "Completar perfiles" para pedir a Meta los datos de contactos que aún no los tienen.
+- **[Feature]** **📣 Enviar promoción** (admin y director), por la Edge Function `promociones`:
+  - Llega solo a quien escribió en las últimas 23 h 45 min, respeta los filtros de red y etiqueta y excluye a quien marcó "No enviar".
+  - Se envía con `messaging_type: RESPONSE`, nunca con una etiqueta.
+  - Máximo 200 destinatarios por envío y un envío cada 10 minutos.
+  - Cada mensaje queda en la conversación de la bandeja. El envío queda en `promo_broadcasts` / `promo_broadcast_recipients` y en `audit_log` como `promocion_enviada`.
+- **[Datos]** `meta-webhook`: cuando alguien escribe, guarda `last_inbound_at` y, una vez por semana como máximo, su perfil de Meta (`perfilDeContacto`). En Instagram eso incluye usuario, nombre, foto, seguidores y si se siguen; en Messenger, nombre y foto. Corre en segundo plano y no retrasa el mensaje.
+- **[DB]** `supabase_schema_v42.sql`:
+  - columnas nuevas en `customer_identities` (perfil y `last_inbound_at`, calculado desde el historial);
+  - en `customers`: `tags` y `promo_opt_out`;
+  - tablas `promo_broadcasts` y `promo_broadcast_recipients` (solo lectura para admin, director y super_admin; solo escribe la función).
+- **[Admin]** Etiquetas legibles en el registro de actividad para `promocion_enviada` y las acciones de Contenido maestro.
+
 ## 2026-11-30 — Producto: Contenido maestro a pantalla completa
 
 - **[UX]** Al pulsar **🏆 Contenido maestro**, la pestaña Redes sociales muestra **solo el escritorio**. Se ocultan las demás tarjetas (📣 Tendencias de campañas, Canales de redes sociales, Seguidores actuales, Reportar cambio de seguidores, Historial de seguidores) y el título "📊 Estadísticas de Meta". **← Volver a Redes sociales** las vuelve a mostrar.
