@@ -281,15 +281,30 @@ async function contenidoInstagram(ctx: Contexto) {
   try {
     const data = await graph(`/${ctx.pageId}/media`, {
       fields: 'id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count',
-      limit: '30',
+      limit: '50',
       access_token: ctx.token,
     });
     medias = data.data ?? [];
   } catch (e) { anotarError(ctx, 'instagram.media', e); return; }
 
+  // Historias: Meta solo las entrega mientras están publicadas (24 h).
+  // Cada corrida diaria (o "Actualizar") guarda las vivas; después
+  // quedan con la última cifra capturada.
+  try {
+    const st = await graph(`/${ctx.pageId}/stories`, {
+      fields: 'id,caption,media_type,permalink,thumbnail_url,media_url,timestamp',
+      access_token: ctx.token,
+    });
+    for (const h of st.data ?? []) medias.push({ ...h, media_product_type: 'STORY' });
+  } catch (e) { anotarError(ctx, 'instagram.stories', e); }
+
   const filas = await Promise.all(medias.map(async (m) => {
-    const metrics: Record<string, unknown> = { likes: m.like_count, comments: m.comments_count };
-    for (const lista of [['views', 'reach', 'saved', 'shares', 'total_interactions'], ['reach']]) {
+    const historia = m.media_product_type === 'STORY';
+    const metrics: Record<string, unknown> = historia ? {} : { likes: m.like_count, comments: m.comments_count };
+    const listas = historia
+      ? [['views', 'reach', 'replies', 'shares', 'total_interactions'], ['reach']]
+      : [['views', 'reach', 'saved', 'shares', 'total_interactions'], ['reach']];
+    for (const lista of listas) {
       try {
         const d = await graph(`/${m.id}/insights`, { metric: lista.join(','), access_token: ctx.token });
         for (const x of d.data ?? []) {
@@ -303,7 +318,7 @@ async function contenidoInstagram(ctx: Contexto) {
     }
     return {
       company_id: ctx.companyId, channel: 'instagram', page_id: ctx.pageId,
-      media_id: m.id, media_type: m.media_product_type === 'REELS' ? 'REELS' : m.media_type,
+      media_id: m.id, media_type: historia ? 'STORY' : m.media_product_type === 'REELS' ? 'REELS' : m.media_type,
       caption: (m.caption ?? '').slice(0, 500), permalink: m.permalink ?? null,
       thumbnail_url: m.thumbnail_url ?? m.media_url ?? null, published_at: m.timestamp ?? null,
       metrics, updated_at: new Date().toISOString(),

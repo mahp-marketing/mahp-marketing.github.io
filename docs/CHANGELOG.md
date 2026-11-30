@@ -10,6 +10,21 @@
 
 ---
 
+## 2026-11-29 — Producto: tabla "Contenido de Instagram" en Redes sociales
+
+- **[Feature]** Debajo de "Mejor contenido" hay una tabla desplegable, **Contenido de Instagram**, parecida al panel Contenido de la app de Instagram:
+  - muestra cada publicación, reel e historia del periodo elegido (7, 30 o 90 días);
+  - cada fila trae miniatura, texto, antigüedad ("5 h", "2 d"), me gusta, comentarios, compartidos, guardados o respuestas, y reproducciones;
+  - se filtra por Todo, Publicaciones, Reels o Historias, y se ordena por Más recientes, Reproducciones, Alcance o Interacciones;
+  - cada fila abre la publicación en Instagram.
+- **[Datos]** `meta-insights` ahora:
+  - trae 50 publicaciones de Instagram, antes 30;
+  - trae las **historias** (`/stories`) con `views`, `reach`, `replies`, `shares` y `total_interactions`.
+
+  Meta solo da las historias mientras están publicadas (24 h). Se guardan con `media_type = 'STORY'` y conservan la última cifra capturada en la corrida diaria o al pulsar "Actualizar". Las historias no entran en "Mejor contenido".
+
+  No hay migración: usa `meta_content_insights` (v29).
+
 ## 2026-11-29 — Infraestructura: nuevo enlace https://mahp-marketing.github.io/
 
 - El repositorio pasó de `miguelangelhdezpadilla-art/mahp-marketing` a la organización **`mahp-marketing`** y se renombró a `mahp-marketing.github.io`, así el sitio vive en la raíz: **https://mahp-marketing.github.io/**. El enlace anterior deja de funcionar (GitHub Pages no redirige).

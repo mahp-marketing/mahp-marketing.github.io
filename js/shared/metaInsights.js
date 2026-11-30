@@ -39,7 +39,10 @@ const METRICAS = [...new Set(Object.values(CANALES).flatMap(c =>
 
 const TIPOS_CONTENIDO = { REEL: 'Reels', REELS: 'Reels', FEED: 'Publicaciones', POST: 'Publicaciones', STORY: 'Historias', AD: 'Anuncios', CAROUSEL_CONTAINER: 'Carruseles' };
 
-const estado = { canal: 'ambos', dias: 30, datos: null, contenido: [], companyId: null, supabase: null, idCont: null };
+const estado = {
+  canal: 'ambos', dias: 30, datos: null, contenido: [], companyId: null, supabase: null, idCont: null,
+  tabla: { tipo: 'todo', orden: 'recientes', abierta: false },
+};
 
 // ── Utilidades ─────────────────────────────────────────────────
 const fmt = n => n == null || Number.isNaN(n) ? '—' : Math.round(n).toLocaleString('es-MX');
@@ -94,7 +97,7 @@ async function cargarContenido(supabase, companyId) {
     .select('channel, media_id, media_type, caption, permalink, thumbnail_url, published_at, metrics')
     .eq('company_id', companyId)
     .order('published_at', { ascending: false })
-    .limit(80);
+    .limit(250);
   return data ?? [];
 }
 
@@ -339,14 +342,14 @@ function vistasDe(p) {
 
 function mejorContenido(canales) {
   const lista = estado.contenido
-    .filter(p => canales.includes(p.channel))
+    .filter(p => canales.includes(p.channel) && p.media_type !== 'STORY')
     .map(p => ({ ...p, vistas: vistasDe(p) }))
     .sort((a, b) => b.vistas - a.vistas)
     .slice(0, 8);
   if (!lista.length) return '';
   return `
     <div class="mi-bloque">
-      <h3>Mejor contenido <span class="mi-sub">(últimas 30 publicaciones de cada red)</span></h3>
+      <h3>Mejor contenido <span class="mi-sub">(publicaciones recientes de cada red)</span></h3>
       <div class="mi-contenido">
         ${lista.map(p => {
           const m = p.metrics ?? {};
@@ -366,6 +369,82 @@ function mejorContenido(canales) {
         }).join('')}
       </div>
     </div>`;
+}
+
+// ── Render: tabla de contenido de Instagram ────────────────────
+// Como el panel "Contenido" de Instagram: cada publicación, reel e
+// historia del periodo, con sus cifras. Desplegable; se filtra por tipo
+// y se ordena por fecha o por cifra.
+const TIPOS_TABLA = {
+  todo: ['Todo', () => true],
+  publicaciones: ['Publicaciones', p => !['REELS', 'STORY'].includes(p.media_type)],
+  reels: ['Reels', p => p.media_type === 'REELS'],
+  historias: ['Historias', p => p.media_type === 'STORY'],
+};
+const ORDENES_TABLA = {
+  recientes: ['Más recientes', p => Date.parse(p.published_at ?? 0)],
+  vistas: ['Reproducciones', p => vistasDe(p)],
+  alcance: ['Alcance', p => Number(p.metrics?.reach ?? 0)],
+  interacciones: ['Interacciones', p => interaccionesDe(p)],
+};
+
+function interaccionesDe(p) {
+  const m = p.metrics ?? {};
+  return Number(m.total_interactions ?? ((m.likes ?? 0) + (m.comments ?? 0) + (m.shares ?? 0) + (m.saved ?? 0) + (m.replies ?? 0)));
+}
+
+function hace(fecha) {
+  const min = (Date.now() - Date.parse(fecha)) / 60000;
+  if (min < 60) return `${Math.max(1, Math.round(min))} min`;
+  if (min < 1440) return `${Math.round(min / 60)} h`;
+  if (min < 10080) return `${Math.round(min / 1440)} d`;
+  return new Date(fecha).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
+}
+
+function tablaContenido(canales) {
+  if (!canales.includes('instagram')) return '';
+  const t = estado.tabla;
+  const desde = Date.now() - estado.dias * 86400000;
+  const delPeriodo = estado.contenido.filter(p => p.channel === 'instagram' && p.published_at && Date.parse(p.published_at) >= desde);
+  if (!delPeriodo.length) return '';
+  const lista = delPeriodo.filter(TIPOS_TABLA[t.tipo][1])
+    .sort((a, b) => ORDENES_TABLA[t.orden][1](b) - ORDENES_TABLA[t.orden][1](a));
+  const cifra = (icono, titulo, v) => v == null ? '' : `<span title="${titulo}">${icono} ${fmt(Number(v))}</span>`;
+
+  return `
+    <details class="mi-bloque mi-tabla-cont" ${t.abierta ? 'open' : ''}>
+      <summary><h3 style="display:inline;">Contenido de Instagram <span class="mi-sub">(${delPeriodo.length} en los últimos ${estado.dias} días)</span></h3></summary>
+      <div class="mi-filtros" style="margin-top:8px;">
+        <div class="mi-seg-ctrl" role="group" aria-label="Tipo de contenido">
+          ${Object.entries(TIPOS_TABLA).map(([k, [txt]]) => `<button data-ctab-tipo="${k}" aria-pressed="${t.tipo === k}">${txt}</button>`).join('')}
+        </div>
+        <div class="mi-seg-ctrl" role="group" aria-label="Ordenar por">
+          ${Object.entries(ORDENES_TABLA).map(([k, [txt]]) => `<button data-ctab-orden="${k}" aria-pressed="${t.orden === k}">${txt}</button>`).join('')}
+        </div>
+      </div>
+      ${lista.length ? `<div class="mi-ctab">${lista.map(p => {
+        const m = p.metrics ?? {};
+        const historia = p.media_type === 'STORY';
+        const tipo = historia ? 'Historia' : p.media_type === 'REELS' ? 'Reel' : p.media_type === 'CAROUSEL_ALBUM' ? 'Carrusel' : 'Publicación';
+        const valor = t.orden === 'alcance' ? [Number(m.reach ?? 0), 'Alcance']
+          : t.orden === 'interacciones' ? [interaccionesDe(p), 'Interacciones'] : [vistasDe(p), 'Reproducciones'];
+        return `
+          <a class="mi-ctab-fila" href="${s(p.permalink ?? '#')}" target="_blank" rel="noopener noreferrer">
+            <div class="mi-post-img mi-ctab-img" data-src="${s(p.thumbnail_url ?? '')}"></div>
+            <div class="mi-ctab-centro">
+              <div class="mi-ctab-texto"><span class="mi-ctab-tipo">${tipo}</span> ${s((p.caption ?? '').slice(0, 70))} <span class="mi-ctab-hace">${s(hace(p.published_at))}</span></div>
+              <div class="mi-ctab-cifras">
+                ${historia ? '' : cifra('♡', 'Me gusta', m.likes)}
+                ${historia ? '' : cifra('💬', 'Comentarios', m.comments)}
+                ${cifra('➤', 'Compartidos', m.shares)}
+                ${historia ? cifra('↩', 'Respuestas', m.replies ?? 0) : cifra('🔖', 'Guardados', m.saved)}
+              </div>
+            </div>
+            <div class="mi-ctab-valor"><strong>${fmtCorto(valor[0])}</strong><span>${valor[1]}</span></div>
+          </a>`;
+      }).join('')}</div>` : '<p class="mi-rango">No hay contenido de este tipo en el periodo.</p>'}
+      <p class="mi-tile-nota" style="margin-top:6px;">Las historias se guardan mientras están publicadas (24 h), con la cifra de la última actualización. Fuente: Meta.</p>
+    </details>`;
 }
 
 // Las miniaturas son URLs de Meta (dato externo): se asignan como
@@ -419,11 +498,15 @@ function pintar() {
       ${graficaLineas(datos, canales)}
     </div>
     ${canales.includes('instagram') ? barrasTipo(datos) : ''}
-    ${mejorContenido(canales)}`;
+    ${mejorContenido(canales)}
+    ${tablaContenido(canales)}`;
 
   cont.querySelectorAll('[data-canal]').forEach(b => b.addEventListener('click', () => { estado.canal = b.dataset.canal; pintar(); }));
   cont.querySelectorAll('[data-dias]').forEach(b => b.addEventListener('click', () => { estado.dias = Number(b.dataset.dias); pintar(); }));
   cont.querySelector('#mi-actualizar')?.addEventListener('click', actualizarAhora);
+  cont.querySelector('.mi-tabla-cont')?.addEventListener('toggle', e => { estado.tabla.abierta = e.target.open; });
+  cont.querySelectorAll('[data-ctab-tipo]').forEach(b => b.addEventListener('click', () => { estado.tabla.tipo = b.dataset.ctabTipo; pintar(); }));
+  cont.querySelectorAll('[data-ctab-orden]').forEach(b => b.addEventListener('click', () => { estado.tabla.orden = b.dataset.ctabOrden; pintar(); }));
   activarCruz(cont, datos, canales);
   cargarMiniaturas(cont);
 }
