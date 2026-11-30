@@ -386,7 +386,8 @@ const ORDENES_TABLA = {
   vistas: ['Reproducciones', p => vistasDe(p)],
   alcance: ['Alcance', p => Number(p.metrics?.reach ?? 0)],
   interacciones: ['Interacciones', p => interaccionesDe(p)],
-  // "Ver todo": las tres cifras a la vez, de lo más reciente a lo más viejo.
+  // "Ver todo": todo el contenido guardado, sin el límite de días, con
+  // las tres cifras a la vez, de lo más reciente a lo más viejo.
   todo: ['Ver todo', p => Date.parse(p.published_at ?? 0)],
 };
 
@@ -406,16 +407,17 @@ function hace(fecha) {
 function tablaContenido(canales) {
   if (!canales.includes('instagram')) return '';
   const t = estado.tabla;
-  const desde = Date.now() - estado.dias * 86400000;
+  const sinLimite = t.orden === 'todo';
+  const desde = sinLimite ? 0 : Date.now() - estado.dias * 86400000;
   const delPeriodo = estado.contenido.filter(p => p.channel === 'instagram' && p.published_at && Date.parse(p.published_at) >= desde);
-  if (!delPeriodo.length) return '';
+  if (!estado.contenido.some(p => p.channel === 'instagram')) return '';
   const lista = delPeriodo.filter(TIPOS_TABLA[t.tipo][1])
     .sort((a, b) => ORDENES_TABLA[t.orden][1](b) - ORDENES_TABLA[t.orden][1](a));
   const cifra = (icono, titulo, v) => v == null ? '' : `<span title="${titulo}">${icono} ${fmt(Number(v))}</span>`;
 
   return `
     <details class="mi-bloque mi-tabla-cont" ${t.abierta ? 'open' : ''}>
-      <summary><h3 style="display:inline;">Contenido de Instagram <span class="mi-sub">(${delPeriodo.length} en los últimos ${estado.dias} días)</span></h3></summary>
+      <summary><h3 style="display:inline;">Contenido de Instagram <span class="mi-sub">(${delPeriodo.length} ${sinLimite ? 'en total, sin límite de días' : `en los últimos ${estado.dias} días`})</span></h3></summary>
       <div class="mi-filtros" style="margin-top:8px;">
         <div class="mi-seg-ctrl" role="group" aria-label="Tipo de contenido">
           ${Object.entries(TIPOS_TABLA).map(([k, [txt]]) => `<button data-ctab-tipo="${k}" aria-pressed="${t.tipo === k}">${txt}</button>`).join('')}
