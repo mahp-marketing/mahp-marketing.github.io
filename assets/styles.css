@@ -2789,4 +2789,10 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #4f46e5); out
   .bottom-nav { overflow-x: auto; scrollbar-width: none; }
   .bottom-nav::-webkit-scrollbar { display: none; }
   .bottom-nav button { flex: 1 0 auto; min-width: 64px; }
+  .ia-trigger { white-space: normal; padding: .9rem 1rem; }
+  .ia-trigger-text { flex: 1; min-width: 0; }
+  #tab-seguidores select { max-width: 100%; }
+  /* Filas de campañas de Meta Ads: nombre arriba, costo y tendencia abajo */
+  .ads-fila { grid-template-columns: 1fr 1fr !important; }
+  .ads-fila > :first-child { grid-column: 1 / -1; }
 }

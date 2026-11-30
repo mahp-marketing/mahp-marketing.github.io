@@ -245,7 +245,7 @@ function filaCampana(c, fmt, n) {
   const [txt, clase] = ESTADOS[c.effective_status] ?? [c.effective_status ?? '—', 'badge-slate'];
   const cA = c.a.conv ? c.a.spend / c.a.conv : null;
   const cP = c.p.conv ? c.p.spend / c.p.conv : null;
-  return `<div style="display:grid; grid-template-columns:minmax(140px,1.4fr) minmax(130px,1fr) minmax(110px,1fr); gap:10px; align-items:center; padding:10px; border:0.5px solid var(--border); border-radius:10px; background:var(--surface-2);">
+  return `<div class="ads-fila" style="display:grid; grid-template-columns:minmax(140px,1.4fr) minmax(130px,1fr) minmax(110px,1fr); gap:10px; align-items:center; padding:10px; border:0.5px solid var(--border); border-radius:10px; background:var(--surface-2);">
     <div style="min-width:0;">
       <div style="font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${s(c.name)}">${s(c.name)}</div>
       <span class="badge ${clase}">${s(txt)}</span>
