@@ -10,6 +10,18 @@
 
 ---
 
+## 2026-11-29 — Producto: archivo de historias de Instagram (v39)
+
+- **[Feature]** Cada historia que publica una empresa queda archivada para revisar su rendimiento, aunque Meta la borre a las 24 h.
+  - pg_cron `meta-historias` corre cada 2 horas y llama a `meta-insights` con `{ modo: 'historias' }`. Esa corrida trae las historias vivas, actualiza sus cifras (reproducciones, alcance, respuestas, compartidos, interacciones) y guarda **una copia de la imagen** (la portada, si es video) en el bucket privado `historias`, en `<company_id>/<media_id>`.
+  - En la tabla Contenido de Instagram, el filtro **Historias** muestra el archivo con un resumen: cuántas hay, reproducciones y alcance por historia, y respuestas en total. La miniatura y el clic usan la copia guardada (URL firmada de 1 h).
+  - Decisiones del PO (2026-11-29): guardar solo la imagen, no el video; lo ven todos los miembros de la empresa.
+- **[DB]** `supabase_schema_v39.sql`:
+  - columna `meta_content_insights.archived_path`;
+  - bucket `historias` (5 MB, solo jpeg, png y webp), con lectura para la carpeta de la propia empresa o super_admin; solo el service role escribe;
+  - cron `meta-historias` (`40 */2 * * *`).
+- **[Frontend]** `cargarContenido` lee publicaciones (250) e historias (1000) por separado, para que las historias acumuladas no desplacen a las publicaciones.
+
 ## 2026-11-29 — Producto: quitar hoja de estilos inexistente de FullCalendar
 
 - `empresa.html`, `directivo.html`, `colaborador.html` cargaban `fullcalendar@6.1.8/index.global.min.css`, que no existe (404; el navegador lo bloqueaba). FullCalendar 6 inyecta sus estilos desde el script, así que se quitó el `<link>`. Sin cambio visual.

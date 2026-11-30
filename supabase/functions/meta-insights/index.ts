@@ -276,20 +276,23 @@ async function insightsInstagram(ctx: Contexto, desde: string, hasta: string) {
   } catch (e) { anotarError(ctx, 'instagram.followers_count', e); }
 }
 
-async function contenidoInstagram(ctx: Contexto) {
+async function contenidoInstagram(ctx: Contexto, soloHistorias = false) {
   let medias: any[] = [];
-  try {
-    const data = await graph(`/${ctx.pageId}/media`, {
-      fields: 'id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count',
-      limit: '50',
-      access_token: ctx.token,
-    });
-    medias = data.data ?? [];
-  } catch (e) { anotarError(ctx, 'instagram.media', e); return; }
+  if (!soloHistorias) {
+    try {
+      const data = await graph(`/${ctx.pageId}/media`, {
+        fields: 'id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count',
+        limit: '50',
+        access_token: ctx.token,
+      });
+      medias = data.data ?? [];
+    } catch (e) { anotarError(ctx, 'instagram.media', e); return; }
+  }
 
   // Historias: Meta solo las entrega mientras están publicadas (24 h).
-  // Cada corrida diaria (o "Actualizar") guarda las vivas; después
-  // quedan con la última cifra capturada.
+  // Archivo de historias (v39): pg_cron cada 2 h ({ modo: 'historias' })
+  // actualiza sus cifras mientras viven y guarda una copia de la imagen
+  // en el bucket "historias"; después quedan con la última cifra.
   try {
     const st = await graph(`/${ctx.pageId}/stories`, {
       fields: 'id,caption,media_type,permalink,thumbnail_url,media_url,timestamp',
@@ -327,6 +330,34 @@ async function contenidoInstagram(ctx: Contexto) {
   if (filas.length) {
     const { error } = await ctx.service.from('meta_content_insights').upsert(filas, { onConflict: 'channel,media_id' });
     if (error) ctx.errores.push(`guardar contenido instagram: ${error.message}`);
+    else await archivarHistorias(ctx, filas.filter((f) => f.media_type === 'STORY'));
+  }
+}
+
+// Copia de la imagen de cada historia (o su portada si es video) en el
+// bucket privado "historias", carpeta de la empresa. La URL de Meta
+// caduca; la copia no. Solo una vez por historia.
+const MAX_IMAGEN = 5 * 1024 * 1024;
+async function archivarHistorias(ctx: Contexto, historias: any[]) {
+  if (!historias.length) return;
+  const { data: yaGuardadas } = await ctx.service.from('meta_content_insights')
+    .select('media_id').eq('channel', 'instagram').in('media_id', historias.map((h) => h.media_id))
+    .not('archived_path', 'is', null);
+  const listas = new Set((yaGuardadas ?? []).map((r: any) => r.media_id));
+  for (const h of historias) {
+    if (listas.has(h.media_id) || !/^https:\/\//.test(h.thumbnail_url ?? '')) continue;
+    try {
+      const res = await fetch(h.thumbnail_url);
+      const tipo = (res.headers.get('content-type') ?? '').split(';')[0].trim();
+      if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(tipo)) throw new Error(`imagen ${res.status} ${tipo}`);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.length > MAX_IMAGEN) throw new Error(`imagen de ${bytes.length} bytes`);
+      const ruta = `${ctx.companyId}/${h.media_id}.${tipo === 'image/png' ? 'png' : tipo === 'image/webp' ? 'webp' : 'jpg'}`;
+      const { error } = await ctx.service.storage.from('historias').upload(ruta, bytes, { contentType: tipo, upsert: true });
+      if (error) throw new Error(error.message);
+      await ctx.service.from('meta_content_insights').update({ archived_path: ruta })
+        .eq('channel', 'instagram').eq('media_id', h.media_id);
+    } catch (e) { ctx.errores.push(`archivar historia ${h.media_id}: ${(e as Error).message}`); }
   }
 }
 
@@ -431,6 +462,21 @@ Deno.serve(async (req: Request) => {
   if (companyIds) consulta = consulta.in('company_id', companyIds);
   const { data: conexiones, error } = await consulta;
   if (error) return json({ error: 'No se pudieron leer las conexiones' }, 500);
+
+  // Archivo de historias (v39): solo historias de Instagram, cada 2 h.
+  if (secretoCron && body.modo === 'historias') {
+    const resultados = [];
+    for (const c of (conexiones ?? []).filter((x: any) => x.channel === 'instagram')) {
+      const ctx: Contexto = {
+        service, companyId: c.company_id, channel: c.channel, pageId: c.page_id,
+        token: c.page_access_token, filas: [], noDisponibles: new Set(), errores: [],
+      };
+      try { await contenidoInstagram(ctx, true); } catch (e) { ctx.errores.push((e as Error).message); }
+      if (ctx.errores.length) console.error('[meta-insights] historias', c.page_id, ctx.errores.slice(0, 5));
+      resultados.push({ company_id: c.company_id, errores: ctx.errores.slice(0, 5) });
+    }
+    return json({ ok: true, resultados });
+  }
 
   const resultados = [];
   for (const c of conexiones ?? []) {

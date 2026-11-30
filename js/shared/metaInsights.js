@@ -92,13 +92,23 @@ async function cargarDatos(supabase, companyId) {
 }
 
 async function cargarContenido(supabase, companyId) {
-  const { data } = await supabase
-    .from('meta_content_insights')
-    .select('channel, media_id, media_type, caption, permalink, thumbnail_url, published_at, metrics')
-    .eq('company_id', companyId)
-    .order('published_at', { ascending: false })
-    .limit(250);
-  return data ?? [];
+  const campos = 'channel, media_id, media_type, caption, permalink, thumbnail_url, published_at, metrics, archived_path';
+  const base = () => supabase.from('meta_content_insights').select(campos)
+    .eq('company_id', companyId).order('published_at', { ascending: false });
+  // Publicaciones y archivo de historias (v39) por separado, para que
+  // las historias acumuladas no desplacen a las publicaciones.
+  const [{ data: posts }, { data: historias }] = await Promise.all([
+    base().neq('media_type', 'STORY').limit(250),
+    base().eq('media_type', 'STORY').limit(1000),
+  ]);
+  // La imagen de Meta caduca a las 24 h: se usa la copia archivada.
+  const conCopia = (historias ?? []).filter(h => h.archived_path);
+  for (let i = 0; i < conCopia.length; i += 100) {
+    const lote = conCopia.slice(i, i + 100);
+    const { data: urls } = await supabase.storage.from('historias').createSignedUrls(lote.map(h => h.archived_path), 3600);
+    (urls ?? []).forEach((u, j) => { if (u?.signedUrl) lote[j].thumbnail_url = u.signedUrl; });
+  }
+  return [...(posts ?? []), ...(historias ?? [])];
 }
 
 // ── Cálculos ───────────────────────────────────────────────────
@@ -404,6 +414,19 @@ function hace(fecha) {
   return new Date(fecha).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
 }
 
+// Archivo de historias: promedio por historia para comparar rendimiento.
+function resumenHistorias(lista) {
+  const n = lista.length;
+  const suma = f => lista.reduce((a, p) => a + f(p), 0);
+  const prom = f => fmt(suma(f) / n);
+  return `<div class="mi-tiles" style="margin:8px 0;">
+    <div class="mi-tile"><div class="mi-tile-titulo">Historias</div><div class="mi-tile-valor">${fmt(n)}</div></div>
+    <div class="mi-tile"><div class="mi-tile-titulo">Reproducciones por historia</div><div class="mi-tile-valor">${prom(vistasDe)}</div></div>
+    <div class="mi-tile"><div class="mi-tile-titulo">Alcance por historia</div><div class="mi-tile-valor">${prom(p => Number(p.metrics?.reach ?? 0))}</div></div>
+    <div class="mi-tile"><div class="mi-tile-titulo">Respuestas en total</div><div class="mi-tile-valor">${fmt(suma(p => Number(p.metrics?.replies ?? 0)))}</div></div>
+  </div>`;
+}
+
 function tablaContenido(canales) {
   if (!canales.includes('instagram')) return '';
   const t = estado.tabla;
@@ -426,6 +449,7 @@ function tablaContenido(canales) {
           ${Object.entries(ORDENES_TABLA).map(([k, [txt]]) => `<button data-ctab-orden="${k}" aria-pressed="${t.orden === k}">${txt}</button>`).join('')}
         </div>
       </div>
+      ${t.tipo === 'historias' && lista.length ? resumenHistorias(lista) : ''}
       ${lista.length ? `<div class="mi-ctab">${lista.map(p => {
         const m = p.metrics ?? {};
         const historia = p.media_type === 'STORY';
@@ -433,7 +457,7 @@ function tablaContenido(canales) {
         const valor = t.orden === 'alcance' ? [Number(m.reach ?? 0), 'Alcance']
           : t.orden === 'interacciones' ? [interaccionesDe(p), 'Interacciones'] : [vistasDe(p), 'Reproducciones'];
         return `
-          <a class="mi-ctab-fila" href="${s(p.permalink ?? '#')}" target="_blank" rel="noopener noreferrer">
+          <a class="mi-ctab-fila" href="${s((historia && p.archived_path ? p.thumbnail_url : p.permalink) ?? '#')}" target="_blank" rel="noopener noreferrer">
             <div class="mi-post-img mi-ctab-img" data-src="${s(p.thumbnail_url ?? '')}"></div>
             <div class="mi-ctab-centro">
               <div class="mi-ctab-texto"><span class="mi-ctab-tipo">${tipo}</span> ${s((p.caption ?? '').slice(0, 70))} <span class="mi-ctab-hace">${s(hace(p.published_at))}</span></div>
@@ -450,7 +474,7 @@ function tablaContenido(canales) {
               : `<div class="mi-ctab-valor"><strong>${fmtCorto(valor[0])}</strong><span>${valor[1]}</span></div>`}
           </a>`;
       }).join('')}</div>` : '<p class="mi-rango">No hay contenido de este tipo en el periodo.</p>'}
-      <p class="mi-tile-nota" style="margin-top:6px;">Las historias se guardan mientras están publicadas (24 h), con la cifra de la última actualización. Fuente: Meta.</p>
+      <p class="mi-tile-nota" style="margin-top:6px;">Archivo de historias: MAHP revisa cada 2 horas, guarda una copia de la imagen y actualiza sus cifras mientras está publicada (24 h); después queda con la última cifra. En una historia, el clic abre la copia guardada. Fuente: Meta.</p>
     </details>`;
 }
 
