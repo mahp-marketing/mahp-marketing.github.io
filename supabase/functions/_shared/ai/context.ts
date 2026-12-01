@@ -37,12 +37,44 @@ export function esTrivial(texto: string): boolean {
   // "jajajajaja", "okkk", "siii"
   if (/^(ja|je|ji)+$/.test(n.replace(/\s/g, ''))) return true;
   if (/^(o+k+|s+i+|n+o+|v+a+)$/.test(n)) return true;
-  // Saludo solo, aunque estire letras: "Holaaa buenos días", "Buen día",
-  // "Hola buenas noches". Antes llegaban al modelo, no citaban fuentes y
-  // se transferían a una persona (PO, 2026-12-01).
-  const palabras = n.replace(/(\p{L})\1+/gu, '$1').split(' ');
-  if (palabras.every((p) => PALABRAS_SALUDO.has(p))) return true;
+  // Saludo solo: antes llegaba al modelo, no citaba fuentes y se
+  // transfería a una persona (PO, 2026-12-01).
+  if (esSaludo(texto)) return true;
   return false;
+}
+
+function palabrasSaludo(texto: string): string[] {
+  const n = normalizar(texto);
+  return n ? n.replace(/(\p{L})\1+/gu, '$1').split(' ') : [];
+}
+
+/**
+ * true si el mensaje es SOLO un saludo, aunque estire letras:
+ * "Holaaa buenos días", "Buen día", "Hola buenas noches", "Hola 👋".
+ * En automático se contesta con saludoAutomatico() (PO, 2026-12-01).
+ */
+export function esSaludo(texto: string): boolean {
+  const p = palabrasSaludo(texto);
+  return p.length > 0 && p.every((x) => PALABRAS_SALUDO.has(x)) && !p.every((x) => x === 'que' || x === 'tal' || x === 'bueno');
+}
+
+/**
+ * Respuesta a un saludo solo: devuelve el mismo saludo del cliente
+ * (días / tardes / noches) o, si solo dijo "hola", el de la hora de la
+ * Ciudad de México (UTC−6, sin horario de verano desde 2022). Texto fijo:
+ * no llama al modelo ni puede inventar información.
+ */
+export function saludoAutomatico(texto: string, ahora: Date = new Date()): string {
+  const p = palabrasSaludo(texto);
+  let saludo: string;
+  if (p.some((x) => x === 'dia' || x === 'dias')) saludo = '¡Buenos días!';
+  else if (p.some((x) => x === 'tarde' || x === 'tardes')) saludo = '¡Buenas tardes!';
+  else if (p.some((x) => x === 'noche' || x === 'noches')) saludo = '¡Buenas noches!';
+  else {
+    const hora = (ahora.getUTCHours() + 18) % 24;
+    saludo = hora >= 5 && hora < 12 ? '¡Buenos días!' : hora >= 12 && hora < 19 ? '¡Buenas tardes!' : '¡Buenas noches!';
+  }
+  return `${saludo} ¿En qué puedo ayudarte?`;
 }
 
 /**

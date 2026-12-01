@@ -15,11 +15,11 @@ import { nombreDeContacto, perfilDeContacto } from '../_shared/metaNombres.ts';
 import { AnthropicProvider } from '../_shared/ai/anthropic.ts';
 import { SupabaseLedger } from '../_shared/ai/ledger.ts';
 import { sugerirRespuesta } from '../_shared/ai/engine.ts';
-import type { Turno } from '../_shared/ai/context.ts';
+import { esSaludo, saludoAutomatico, type Turno } from '../_shared/ai/context.ts';
 import {
   adjuntosParaEnviar, buscarConocimiento, registroFuentes, respuestaGuardada, textoFragmento,
 } from '../_shared/ai/knowledge.ts';
-import { type Decision, decidirEnvio } from '../_shared/ai/autopilot.ts';
+import { type Decision, decidirEnvio, decidirSaludo } from '../_shared/ai/autopilot.ts';
 import { cargarParesRecientes, elegirEjemplosEstilo } from '../_shared/ai/aprendizaje.ts';
 import { enviarAdjuntoAutomatico, enviarRespuestaAutomatica } from '../_shared/meta.ts';
 
@@ -244,6 +244,13 @@ async function analizarConIA(
     // escribiendo, la corrida de su último mensaje es la que contesta.
     if (modo === 'automatico') await new Promise((res) => setTimeout(res, ESPERA_RAFAGA_MS));
 
+    // Saludo solo: no se llama al modelo. En automático se contesta con
+    // un saludo fijo y se espera la pregunta (PO, 2026-12-01).
+    if (esSaludo(mensaje)) {
+      if (modo === 'automatico') await contestarSaludo(convId, companyId, triggerMessageId, mensaje, asistente, pagina, clienteId);
+      return;
+    }
+
     // Contexto mínimo: los últimos mensajes con texto, sin el actual.
     const { data: previos } = await supabase
       .from('messages')
@@ -414,6 +421,61 @@ async function analizarConIA(
   } catch (err) {
     console.error('[IA] Error al analizar:', err);
   }
+}
+
+// Saludo solo del cliente en modo automático: "¡Buenos días! ¿En qué
+// puedo ayudarte?" (texto fijo de saludoAutomatico, sin modelo ni costo).
+// Se registra en ai_responses antes de enviar, como toda respuesta
+// automática (ADR-022 #20); el índice único evita saludar dos veces.
+const NO_RESALUDAR_MS = 12 * 3600_000;
+async function contestarSaludo(
+  convId: number, companyId: number, triggerMessageId: number, mensaje: string,
+  asistente: { auto_paused_at?: string | null } | null,
+  pagina: { page_access_token: string }, clienteId: string,
+) {
+  const desde = new Date(Date.now() - NO_RESALUDAR_MS).toISOString();
+  const [{ count: masNuevos }, { data: trigger }, { count: salidas }] = await Promise.all([
+    supabase.from('messages').select('id', { count: 'exact', head: true })
+      .eq('conversation_id', convId).eq('direction', 'inbound').gt('id', triggerMessageId),
+    supabase.from('messages').select('sent_at').eq('id', triggerMessageId).maybeSingle(),
+    supabase.from('messages').select('id', { count: 'exact', head: true })
+      .eq('conversation_id', convId).eq('direction', 'outbound').gte('sent_at', desde),
+  ]);
+  const d = decidirSaludo({
+    modo: 'automatico',
+    interruptorGlobal: AUTO_ENVIO_GLOBAL,
+    pausaEmpresa: !!asistente?.auto_paused_at,
+    dentroDeVentana: !!trigger?.sent_at && Date.now() - Date.parse(trigger.sent_at) < VENTANA_META_MS,
+    hayMensajeMasNuevo: (masNuevos ?? 0) > 0,
+    negocioEscribioReciente: (salidas ?? 0) > 0,
+  });
+  if (!d.enviar) return;
+
+  const texto = saludoAutomatico(mensaje);
+  const { data: fila, error } = await supabase.from('ai_responses').insert({
+    company_id: companyId, conversation_id: convId, trigger_message_id: triggerMessageId,
+    source: 'webhook', mode_at_generation: 'automatico', draft: texto, status: 'propuesta',
+    intent: 'otro', confidence: 1, needs_human: false, decision_reason: d.motivo,
+    model: 'plantilla-saludo', input_tokens: 0, output_tokens: 0, latency_ms: 0, est_cost_usd: 0,
+  }).select('id').single();
+  if (error?.code === '23505') return;   // ejecución doble: ya se saludó
+  if (error || !fila) { console.error('[IA] No se pudo registrar el saludo:', error, { convId }); return; }
+
+  // Salvaguardas 15 y 17: la pausa se vuelve a leer justo antes de enviar.
+  const { data: ultimo } = await supabase.from('ai_assistants')
+    .select('mode, auto_paused_at').eq('company_id', companyId).maybeSingle();
+  if (ultimo?.mode !== 'automatico' || ultimo?.auto_paused_at) return;
+
+  const envio = await enviarRespuestaAutomatica(pagina.page_access_token, clienteId, texto);
+  if (!envio.ok) {
+    await supabase.from('ai_responses').update({ decision_reason: `${d.motivo} · Meta rechazó el envío: ${envio.error}` }).eq('id', fila.id);
+    return;
+  }
+  const mensajeId = await guardarMensajeIA(convId, companyId, texto, envio.messageId);
+  await supabase.from('ai_responses').update({
+    status: 'enviada', final_text: texto, sent_message_id: mensajeId, reviewed_at: new Date().toISOString(),
+  }).eq('id', fila.id);
+  await registrarAuditoria(companyId, 'ai_respuesta_enviada_auto', convId, { ai_response_id: fila.id, motivo: d.motivo });
 }
 
 // Perfil del contacto: se pide a Meta la primera vez y luego como

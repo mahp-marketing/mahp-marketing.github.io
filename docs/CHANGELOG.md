@@ -37,6 +37,13 @@
   - `js/shared/respuestas.js`: panel reescrito.
 - **[Docs]** `docs/MODULO-METRICAS-CONVERSACIONALES.md`.
 
+## 2026-12-01 — Producto: la IA automática contesta los saludos
+
+- **[Decisión PO]** Un saludo solo ("Holaaa buenos días", "Buen día", "Hola buenas noches") se contesta en automático con un saludo para propiciar la conversación de venta, y la IA espera la pregunta que sigue.
+- Texto fijo, sin llamar al modelo (costo 0, no puede inventar): `saludoAutomatico()` en `_shared/ai/context.ts` devuelve el mismo saludo del cliente (días/tardes/noches) o, si solo dijo "hola", el de la hora de la Ciudad de México, + "¿En qué puedo ayudarte?".
+- `decidirSaludo()` en `_shared/ai/autopilot.ts`: solo modo automático, interruptor global, sin pausa de empresa, dentro de 24 h; no saluda si el cliente ya escribió su pregunta (ráfaga) ni si el negocio escribió en la conversación en las últimas 12 h. `meta-webhook` registra el saludo en `ai_responses` (`model = 'plantilla-saludo'`) antes de enviarlo; `asistente-probar` muestra qué saludo se enviaría.
+- Pruebas: 104/104 (`saludo_test.ts` nuevo).
+
 ## 2026-12-01 — Producto: la IA automática sigue contestando después de una transferencia
 
 - **Problema (reportado por el PO):** en modo automático la IA solo contestaba el primer mensaje; los siguientes quedaban sin respuesta aunque hubiera información publicada. Causa: cualquier transferencia (muy seguido por un simple saludo, que no cita fuentes) ponía `ai_paused` y la IA callaba en toda la conversación hasta marcarla resuelta. En La Casa del Centro, 28 de las últimas 60 respuestas se bloquearon solo por eso, varias con confianza 0.90+.

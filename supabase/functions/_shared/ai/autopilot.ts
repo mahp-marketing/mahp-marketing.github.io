@@ -81,3 +81,27 @@ export function decidirEnvio(c: ContextoEnvio): Decision {
   }
   return { accion: 'enviar', motivo: `confianza ${a.confianza.toFixed(2)}, basada en ${a.fuentes_usadas.join(', ')}` };
 }
+
+// ── Saludo solo ("Holaaa buenos días") — PO, 2026-12-01 ──
+// En automático se contesta con un saludo fijo (saludoAutomatico) para
+// abrir la conversación de venta, y se espera la pregunta que sigue.
+export interface ContextoSaludo {
+  modo: 'manual' | 'asistido' | 'automatico';
+  interruptorGlobal: boolean;
+  pausaEmpresa: boolean;
+  dentroDeVentana: boolean;
+  /** El cliente escribió otra vez (ráfaga): se contesta su pregunta, no el saludo. */
+  hayMensajeMasNuevo: boolean;
+  /** El negocio (equipo o IA) ya escribió en esta conversación hace poco: no se saluda otra vez. */
+  negocioEscribioReciente: boolean;
+}
+
+export function decidirSaludo(c: ContextoSaludo): { enviar: boolean; motivo: string } {
+  if (c.modo !== 'automatico') return { enviar: false, motivo: `modo ${c.modo}` };
+  if (!c.interruptorGlobal) return { enviar: false, motivo: 'envío automático apagado en la plataforma' };
+  if (c.pausaEmpresa) return { enviar: false, motivo: 'automático en pausa para la empresa' };
+  if (c.hayMensajeMasNuevo) return { enviar: false, motivo: 'el cliente siguió escribiendo; se contesta su pregunta' };
+  if (!c.dentroDeVentana) return { enviar: false, motivo: 'fuera de la ventana de 24 h de Meta' };
+  if (c.negocioEscribioReciente) return { enviar: false, motivo: 'ya hay conversación en curso; no se repite el saludo' };
+  return { enviar: true, motivo: 'saludo del cliente: se contesta con saludo y se espera su pregunta' };
+}
