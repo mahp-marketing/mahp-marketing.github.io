@@ -70,3 +70,23 @@ Deno.test('Análisis: quita frases con cifras inventadas', () => {
   assertEquals(a.dificultad, 'baja');
   assert(a.por_que.length > 0);
 });
+
+import { deHashtag, hashtagValido } from './tendencias.ts';
+
+Deno.test('Hashtag: limpia acentos, espacios y #', () => {
+  assertEquals(hashtagValido('#Café León'), 'cafeleon');
+  assertEquals(hashtagValido('restaurantes_ags'), 'restaurantes_ags');
+  assertEquals(hashtagValido('#'), null);
+  assertEquals(hashtagValido('con-guion'), null);
+});
+
+Deno.test('Hashtag: top media sin engagement inventado y solo últimos 30 días', () => {
+  const t = deHashtag([
+    { id: '9', caption: 'Latte de temporada', like_count: 300, comments_count: 30, media_type: 'IMAGE', media_url: 'https://scontent/9.jpg', permalink: 'https://www.instagram.com/p/9/', timestamp: '2026-11-30T12:00:00Z' },
+    { id: '8', like_count: 5, timestamp: '2026-08-01T12:00:00Z' },
+  ], 'cafeteria', ahora);
+  assertEquals(t.length, 1);
+  assertEquals(t[0].author, '#cafeteria');
+  assertEquals(t[0].engagement, null);
+  assertEquals(t[0].per_day, 330);
+});

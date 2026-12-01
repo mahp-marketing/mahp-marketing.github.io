@@ -11,7 +11,8 @@
 //         negocio (cualquier miembro; se cobra a la IA de la empresa).
 // Fuentes: YouTube Data API (search.list + videos.list, clave
 // YOUTUBE_API_KEY; las URLs con la clave nunca se registran) e Instagram
-// Business Discovery con la conexión de Instagram de la empresa.
+// Business Discovery con la conexión de Instagram de la empresa, y
+// hashtags de Instagram (v50, requiere "Instagram Public Content Access").
 // Se despliega con --no-verify-jwt (pg_cron no tiene JWT); la
 // autorización se valida aquí.
 // deno-lint-ignore-file no-explicit-any
@@ -21,7 +22,7 @@ import { SupabaseLedger } from '../_shared/ai/ledger.ts';
 import { costoMaximoUsd } from '../_shared/ai/models.ts';
 import { escaparDatos, estimarTokens } from '../_shared/ai/context.ts';
 import {
-  datosTendencia, deInstagram, deYouTube, ESQUEMA_ANALISIS_TENDENCIA, puntajes, SISTEMA_TENDENCIA, type Tendencia,
+  datosTendencia, deHashtag, deInstagram, deYouTube, ESQUEMA_ANALISIS_TENDENCIA, hashtagValido, puntajes, SISTEMA_TENDENCIA, type Tendencia,
   usuarioInstagram, validarAnalisisTendencia,
 } from '../_shared/ai/tendencias.ts';
 
@@ -83,6 +84,31 @@ async function deCuentaInstagram(svc: SupabaseClient, companyId: number, usuario
   return deInstagram(data.business_discovery, usuario);
 }
 
+// Hashtag de Instagram (v50): ig_hashtag_search + top_media. Requiere que
+// Meta apruebe "Instagram Public Content Access"; si no, se avisa claro.
+// Límite de Meta: 30 hashtags distintos por cuenta en 7 días.
+async function deHashtagInstagram(svc: SupabaseClient, companyId: number, tag: string): Promise<Tendencia[]> {
+  const { data: ig } = await svc.from('company_meta_pages').select('page_id, page_access_token')
+    .eq('company_id', companyId).eq('channel', 'instagram').eq('active', true).maybeSingle();
+  if (!ig) throw new Error('La empresa no tiene Instagram conectado');
+  try {
+    const b = await getJson(`${GRAPH}/ig_hashtag_search?${new URLSearchParams({ user_id: ig.page_id, q: tag, access_token: ig.page_access_token })}`);
+    const id = b.data?.[0]?.id;
+    if (!id) return [];
+    const top = await getJson(`${GRAPH}/${id}/top_media?${new URLSearchParams({
+      user_id: ig.page_id, limit: '30', access_token: ig.page_access_token,
+      fields: 'id,caption,media_type,comments_count,like_count,permalink,timestamp,media_url',
+    })}`);
+    return deHashtag(top.data ?? [], tag);
+  } catch (e) {
+    const code = (e as any).code;
+    if (code === 10 || code === 200 || code === 3 || /permission|Public Content/i.test((e as Error).message)) {
+      throw new Error('Pendiente de aprobación de Meta (Instagram Public Content Access)');
+    }
+    throw e;
+  }
+}
+
 async function actualizarEmpresa(svc: SupabaseClient, companyId: number) {
   const { data: fuentes } = await svc.from('trend_sources').select('id, kind, value').eq('company_id', companyId).eq('active', true);
   let total = 0;
@@ -91,7 +117,11 @@ async function actualizarEmpresa(svc: SupabaseClient, companyId: number) {
     let error: string | null = null;
     try {
       if (f.kind === 'youtube_busqueda') filas = await deBusquedaYouTube(f.value);
-      else {
+      else if (f.kind === 'instagram_hashtag') {
+        const tag = hashtagValido(f.value);
+        if (!tag) throw new Error('Hashtag no válido');
+        filas = await deHashtagInstagram(svc, companyId, tag);
+      } else {
         const u = usuarioInstagram(f.value);
         if (!u) throw new Error('Usuario de Instagram no válido');
         filas = await deCuentaInstagram(svc, companyId, u);

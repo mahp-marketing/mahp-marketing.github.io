@@ -10,6 +10,19 @@
 
 ---
 
+## 2026-12-01 — Producto: tendencias por hashtag de Instagram (v50)
+
+- **[Decisión del PO]** Ver lo que está en tendencia en los buscadores de cada red, según el giro.
+  - Facebook, Instagram y TikTok no dan acceso a sus buscadores para apps, y el *scraping* viola sus términos; además pondría en riesgo la app de Meta del portafolio Dunihub.
+  - Se eligió la **búsqueda oficial de hashtags de Instagram**. YouTube Shorts queda como fuente opcional.
+- **[Feature]** Nuevo tipo de fuente **# Hashtag de Instagram** en Tendencias externas.
+  - Usa `ig_hashtag_search` + `top_media` con la conexión de Instagram de la empresa y trae las publicaciones con más interacción de los últimos 30 días.
+  - Se sugieren hashtags por giro (por ejemplo, cafetería → #cafeteria, #cafedeespecialidad, #coffeetime).
+  - Meta no da el autor ni las visualizaciones del contenido por hashtag, así que no se muestran ni se calcula el engagement.
+- **[Requisito]** Meta debe aprobar **"Instagram Public Content Access"**. Mientras tanto, la fuente muestra "Pendiente de aprobación de Meta". La guía de la solicitud (texto en inglés, video y datos) está en `docs/META-REVISION-PUBLIC-CONTENT-ACCESS.md`.
+- **[DB]** `supabase_schema_v50.sql`: `trend_sources.kind` admite `instagram_hashtag`.
+- **[Tests]** 2 pruebas nuevas en `tendencias_test.ts`.
+
 ## 2026-12-01 — Producto: 🔥 Tendencias externas en Inspiración (v49, fase 3)
 
 - **[Feature]** La columna **🔥 Tendencias externas** del bloque Inspiración ya funciona:

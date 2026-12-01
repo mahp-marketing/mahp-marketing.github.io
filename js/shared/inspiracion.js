@@ -24,19 +24,20 @@ const est = {
 const esAdmin = () => ['company_admin', 'super_admin'].includes(est.rol);
 const editaFuentes = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
 
-// Búsquedas de YouTube sugeridas por giro (el admin puede cambiarlas).
+// Hashtags de Instagram sugeridos por giro (v50; el admin puede cambiarlos).
 const SUGERENCIAS = {
-  restaurante: ['restaurante comida mexicana', 'receta rápida restaurante'],
-  cafeteria: ['cafetería latte art', 'café de especialidad'],
-  retail: ['tienda unboxing', 'tienda de ropa outfit'],
-  belleza: ['salón de belleza transformación', 'tutorial maquillaje'],
-  servicios: ['pequeño negocio detrás de cámaras', 'tips de negocio'],
-  salud: ['consultorio consejos de salud', 'nutrición tips'],
-  educacion: ['tips de estudio', 'escuela actividades'],
-  inmobiliaria: ['recorrido casa en venta', 'tips inmobiliarios'],
-  automotriz: ['taller mecánico tips', 'autos detallado'],
-  otro: ['pequeño negocio detrás de cámaras'],
+  restaurante: ['restaurante', 'comidamexicana', 'foodiemexico'],
+  cafeteria: ['cafeteria', 'cafedeespecialidad', 'coffeetime'],
+  retail: ['tiendaenlinea', 'outfitdeldia', 'emprendedoresmexicanos'],
+  belleza: ['salondebelleza', 'unasacrilicas', 'maquillajeprofesional'],
+  servicios: ['emprendedoresmexicanos', 'negociolocal'],
+  salud: ['saludybienestar', 'nutricion'],
+  educacion: ['educacion', 'cursosonline'],
+  inmobiliaria: ['bienesraices', 'casaenventa'],
+  automotriz: ['tallermecanico', 'autosmexico'],
+  otro: ['negociolocal', 'emprendedoresmexicanos'],
 };
+const FUENTE = { instagram_hashtag: '#', instagram_cuenta: '📸', youtube_busqueda: '▶ YouTube' };
 const fmt = n => (n == null ? '—' : Number(n).toLocaleString('es-MX', { maximumFractionDigits: 1 }));
 
 export async function renderInspiracion(supabase, companyId, idCont) {
@@ -187,9 +188,9 @@ function nivelTendencia(score) {
 function columnaExterna() {
   const fuentes = est.fuentes;
   const sugeridas = (SUGERENCIAS[est.industria] ?? SUGERENCIAS.otro)
-    .filter(q => !fuentes.some(f => f.kind === 'youtube_busqueda' && f.value.toLowerCase() === q));
+    .filter(q => !fuentes.some(f => f.kind === 'instagram_hashtag' && f.value.replace(/^#/, '').toLowerCase() === q));
   const chip = f => `<span class="insp-fuente ${f.last_error ? 'insp-fuente-error' : ''}" title="${s(f.last_error ?? (f.last_run_at ? `Actualizada ${new Date(f.last_run_at).toLocaleString('es-MX')}` : 'Aún sin consultar'))}">
-      ${f.kind === 'youtube_busqueda' ? '▶ YouTube' : '📸'} ${s(f.value)}${f.last_error ? ' ⚠️' : ''}
+      ${FUENTE[f.kind] ?? ''}${f.kind === 'instagram_hashtag' ? '' : ' '}${s(f.kind === 'instagram_hashtag' ? f.value.replace(/^#/, '') : f.value)}${f.last_error ? ' ⚠️' : ''}
       ${editaFuentes() ? `<button class="cm-link" data-accion="quitar-fuente" data-id="${f.id}" aria-label="Quitar fuente">✕</button>` : ''}</span>`;
   const errores = fuentes.filter(f => f.last_error);
   return `
@@ -198,14 +199,14 @@ function columnaExterna() {
     <div class="insp-fuentes">${fuentes.map(chip).join('') || '<span class="mi-tile-nota">Aún no sigues ninguna fuente.</span>'}</div>
     ${errores.length ? `<p class="mi-tile-nota" style="color:#c2410c;">⚠️ ${errores.map(f => `${s(f.value)}: ${s(f.last_error)}`).join(' · ')}</p>` : ''}
     ${editaFuentes() ? `<div class="mi-filtros" style="margin:6px 0;">
-        <select id="insp-tipo-fuente" style="margin:0; width:auto;"><option value="youtube_busqueda">▶ Búsqueda en YouTube Shorts</option><option value="instagram_cuenta">📸 Cuenta de Instagram</option></select>
-        <input type="text" id="insp-valor-fuente" maxlength="80" placeholder="p. ej. café de especialidad o @cuenta" style="margin:0; width:auto; min-width:180px;">
+        <select id="insp-tipo-fuente" style="margin:0; width:auto;"><option value="instagram_hashtag"># Hashtag de Instagram</option><option value="instagram_cuenta">📸 Cuenta de Instagram</option><option value="youtube_busqueda">▶ Búsqueda en YouTube Shorts</option></select>
+        <input type="text" id="insp-valor-fuente" maxlength="80" placeholder="p. ej. #cafeteria, @cuenta o una búsqueda" style="margin:0; width:auto; min-width:180px;">
         <button class="mi-actualizar" data-accion="agregar-fuente">Agregar</button>
       </div>
-      ${sugeridas.length && fuentes.length < 8 ? `<div class="mi-tile-nota">Sugerencias: ${sugeridas.map(q => `<button class="cm-link" style="color:var(--indigo,#4f46e5);" data-accion="sugerencia" data-q="${s(q)}">+ ${s(q)}</button>`).join(' ')}</div>` : ''}` : ''}
+      ${sugeridas.length && fuentes.length < 8 ? `<div class="mi-tile-nota">Hashtags sugeridos para tu giro: ${sugeridas.map(q => `<button class="cm-link" style="color:var(--indigo,#4f46e5);" data-accion="sugerencia" data-q="${s(q)}">+ #${s(q)}</button>`).join(' ')}</div>` : ''}` : ''}
     ${est.tendencias.length ? `<div class="insp-lista" style="margin-top:8px;">${est.tendencias.map(tarjetaExterna).join('')}</div>`
       : `<p class="mi-rango">${fuentes.length ? 'Sin resultados todavía: pulsa ↻ Actualizar o espera la actualización diaria.' : 'Agrega búsquedas de YouTube o cuentas de Instagram de referencia para ver qué está funcionando.'}</p>`}
-    <p class="mi-tile-nota">Contenido público de YouTube Shorts (últimos 14 días) y de las cuentas de Instagram que elijas (últimos 30 días). Instagram no da las visualizaciones de cuentas ajenas ni YouTube los compartidos. TikTok y Google Trends no tienen acceso oficial.</p>`;
+    <p class="mi-tile-nota">Contenido público con más interacción de los <strong>hashtags de Instagram</strong> de tu giro (búsqueda oficial de Instagram; requiere la aprobación de Meta "Instagram Public Content Access"), de las cuentas de Instagram que elijas y, opcional, de YouTube Shorts. Instagram no da visualizaciones ni autor del contenido por hashtag. Los buscadores de Facebook y TikTok no permiten acceso a apps.</p>`;
 }
 
 function tarjetaExterna(t) {
@@ -240,6 +241,7 @@ function tarjetaExterna(t) {
 async function agregarFuente(tipo, valor) {
   const v = (valor ?? '').trim();
   if (v.length < 2) { showToast('Escribe una búsqueda o una cuenta', 'error'); return; }
+  if (tipo === 'instagram_hashtag' && !/^#?[\p{L}0-9_ ]{2,60}$/u.test(v)) { showToast('Escribe el hashtag sin espacios raros, p. ej. #cafeteria', 'error'); return; }
   if (tipo === 'instagram_cuenta' && !/^@?[a-zA-Z0-9._]{1,30}$/.test(v.replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/\/.*$/, ''))) {
     showToast('Escribe la cuenta como @usuario', 'error'); return;
   }
@@ -323,7 +325,7 @@ async function manejarClic(e) {
     b.disabled = true;
     try {
       if (accion === 'agregar-fuente') await agregarFuente(est.cont.querySelector('#insp-tipo-fuente')?.value, est.cont.querySelector('#insp-valor-fuente')?.value);
-      else if (accion === 'sugerencia') await agregarFuente('youtube_busqueda', b.dataset.q);
+      else if (accion === 'sugerencia') await agregarFuente('instagram_hashtag', b.dataset.q);
       else if (accion === 'actualizar-externas') { b.textContent = '⏳ Buscando…'; await actualizarExternas(); }
       else if (accion === 'quitar-fuente') {
         if (!(await showConfirm('¿Dejar de seguir esta fuente? Se quitan también sus tendencias.'))) return;

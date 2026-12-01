@@ -87,6 +87,41 @@ export function deInstagram(bd: any, usuario: string, ahora = Date.now()): Tende
   });
 }
 
+/**
+ * top_media de un hashtag de Instagram (Hashtag Search, requiere la
+ * función "Instagram Public Content Access" de Meta). Meta no da el
+ * usuario del autor ni las visualizaciones; el engagement no se puede
+ * calcular (no hay seguidores ni vistas): queda sin valor.
+ */
+// deno-lint-ignore no-explicit-any
+export function deHashtag(media: any[], tag: string, ahora = Date.now()): Tendencia[] {
+  return (media ?? []).filter((m) => m?.timestamp && ahora - Date.parse(m.timestamp) <= 30 * 86_400_000).map((m) => {
+    const likes = n(m.like_count), comentarios = n(m.comments_count);
+    const metrics: Record<string, number> = {};
+    if (likes != null) metrics.likes = likes;
+    if (comentarios != null) metrics.comments = comentarios;
+    const img = m.media_type === 'VIDEO' ? null : m.media_url;
+    return {
+      platform: 'instagram' as const,
+      external_id: String(m.id),
+      author: `#${tag}`,
+      title: (m.caption ?? '').replace(/\s+/g, ' ').slice(0, 200) || null,
+      thumbnail_url: typeof img === 'string' && img.startsWith('https://') ? img : null,
+      url: typeof m.permalink === 'string' ? m.permalink : null,
+      published_at: m.timestamp,
+      metrics,
+      engagement: null,
+      per_day: likes != null || comentarios != null ? r1(((likes ?? 0) + (comentarios ?? 0)) / dias(m.timestamp, ahora)) : null,
+    };
+  });
+}
+
+/** "#Café León" → "cafeleon" (Instagram no admite espacios ni acentos en la búsqueda). */
+export function hashtagValido(texto: string): string | null {
+  const t = texto.trim().replace(/^#/, '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '');
+  return /^[a-z0-9_ñ]{2,60}$/.test(t) ? t : null;
+}
+
 /** "@cafe.local" o "https://instagram.com/cafe.local/" → "cafe.local"; null si no es válido. */
 export function usuarioInstagram(texto: string): string | null {
   const t = texto.trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/^@/, '').replace(/\/.*$/, '').toLowerCase();
