@@ -10,6 +10,11 @@
 
 ---
 
+## 2026-12-01 — Documentación: RFC-001 Predictive Calendar (propuesta)
+
+- **[Diseño]** `docs/RFC-001-PREDICTIVE-CALENDAR.md`: calendario predictivo semanal/quincenal/mensual con Predictive Score, confianza, "¿Por qué?", aprendizaje predicción → resultado y Predictive Accuracy. Sin código ni migraciones: pendiente de las decisiones D1–D9 del PO.
+- Basado en un diagnóstico verificado: ~150 piezas en 2 empresas (Reels es el único grupo con muestra útil), sin ciudad/estado ni vínculo actividad ↔ publicación (fase 0), sin API comercial de tendencias en TikTok y Google Trends en alfa cerrada. Por eso el MVP usa un modelo bayesiano explicable sobre datos propios (ADR-015) y la IA solo propone ideas y redacta; las cifras las calcula el código (ADR-014).
+
 ## 2026-12-01 — Producto: 💡 Inspiración — Lo Mejor de MAHP (v47, fases 1 y 2)
 
 - **[Decisiones del PO]**
