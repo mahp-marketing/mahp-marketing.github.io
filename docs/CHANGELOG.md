@@ -10,6 +10,16 @@
 
 ---
 
+## 2026-12-01 — Fix: "statement timeout" en Seguimiento de respuestas (v45)
+
+- **[Fix]** La tarjeta mostraba "No se pudo calcular: canceling statement due to statement timeout".
+  - **Causa:** el rol `authenticated` tiene un límite de ~8 s por consulta, y `message_response_stats` revisaba el RLS fila por fila y buscaba la respuesta de cada mensaje con una subconsulta aparte. La prueba anterior se hizo con el rol de administrador, que no tiene ese límite, y por eso no se detectó.
+  - **Cambios** (`supabase_schema_v45.sql`):
+    - la función es SECURITY DEFINER y revisa una sola vez, al inicio, que el usuario sea super_admin o miembro de esa empresa (`my_company_id()`); si no, responde "No autorizado";
+    - la primera respuesta de cada mensaje se calcula con una función de ventana en lugar de una subconsulta por mensaje;
+    - se agregaron los índices `messages(company_id, sent_at)` y `messages(conversation_id, sent_at)`.
+  - **Verificado como usuario normal con límite de 8 s:** 90 días en 0.06 s; los resultados son iguales a los de v44; pedir otra empresa responde "No autorizado".
+
 ## 2026-11-30 — Producto: seguimiento de respuestas en Social Hub (v43)
 
 - **[Feature]** Tarjeta **⏱️ Seguimiento de respuestas** en Social Hub (admin, director y colaborador), parecida al indicador de Instagram "Seguimiento de respuestas a mensajes". Muestra:
