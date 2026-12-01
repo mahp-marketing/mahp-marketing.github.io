@@ -10,6 +10,33 @@
 
 ---
 
+## 2026-12-01 — Producto: métricas conversacionales en Social Hub (v46)
+
+- **[Decisiones del PO, 2026-12-01]**
+  - Niveles medidos sobre el % respondido en menos de 1 h; el nivel Alto pide además más del 90% en menos de 10 min, como Instagram.
+  - La tarjeta principal muestra el **promedio** y, al lado, el **tiempo típico** (mediana).
+  - Respuestas de IA **por mensaje recibido y por conversación**.
+- **[Feature]** El panel **⏱️ Seguimiento de respuestas** se rediseña:
+  - **Nivel** Bajo, Medio, Bueno o Alto, con una escala de 4 escalones, la regla del siguiente nivel, una barra de avance y cuántas respuestas a tiempo faltaron.
+  - Tarjetas KPI, cada una con tendencia contra el periodo anterior:
+    - tiempo promedio de primera respuesta, con el tiempo típico al lado;
+    - % de mensajes respondidos y sin responder;
+    - respuestas de IA por mensaje y por conversación;
+    - **automatización**: % de IA contra el equipo, y el tiempo promedio de cada uno.
+  - **Gráficas de tendencia** por día, semana o mes: tiempo de respuesta, % respondido y % en menos de 1 h, automatización, respuestas de IA por mensaje.
+  - **Insights automáticos**: conversaciones pendientes por más de 24 h, cambio del tiempo promedio, fines de semana más lentos, horas lentas, nivel de automatización, siguiente nivel, promedio inflado.
+  - Filtros por red y por periodo de 7, 30 o 90 días. Se adapta al celular.
+- **[DB]** `supabase_schema_v46.sql`: `message_response_timeseries(company_id, días, granularidad, red)`, de solo lectura.
+  - Es SECURITY DEFINER con autorización explícita por empresa.
+  - Devuelve el periodo actual, el anterior, las series, la comparación entre semana y fin de semana, las horas y los pendientes por más de 24 h.
+  - Excluye las promociones masivas (v42) como respuesta.
+  - Una salida cuenta como respuesta solo **dentro de 24 h**, que es la ventana de Meta; sin esa regla, el promedio salía en ~9 h por salidas de días después.
+  - La tendencia solo se muestra si el periodo anterior tiene al menos 10 mensajes.
+- **[Código]**
+  - `js/shared/respuestasCalculo.js` (nuevo): niveles, tendencias e insights, con 7 pruebas en `respuestas_calculo_test.ts`.
+  - `js/shared/respuestas.js`: panel reescrito.
+- **[Docs]** `docs/MODULO-METRICAS-CONVERSACIONALES.md`.
+
 ## 2026-12-01 — Producto: la IA automática sigue contestando después de una transferencia
 
 - **Problema (reportado por el PO):** en modo automático la IA solo contestaba el primer mensaje; los siguientes quedaban sin respuesta aunque hubiera información publicada. Causa: cualquier transferencia (muy seguido por un simple saludo, que no cita fuentes) ponía `ai_paused` y la IA callaba en toda la conversación hasta marcarla resuelta. En La Casa del Centro, 28 de las últimas 60 respuestas se bloquearon solo por eso, varias con confianza 0.90+.

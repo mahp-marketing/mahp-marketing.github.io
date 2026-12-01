@@ -1,25 +1,36 @@
-// Tarjeta "⏱️ Seguimiento de respuestas" (Social Hub, v43).
+// Panel "⏱️ Seguimiento de respuestas" (Social Hub, v46).
 //
-// Parecida al indicador de Instagram ("Normalmente responde en menos de
-// una hora"; nivel alto = más del 90 % en menos de 10 min), pero
-// calculada por MAHP con los mensajes que guarda (función
-// message_response_stats, con el RLS del usuario). Puede diferir un
-// poco del número de Meta: Meta usa su propio cálculo y no lo publica
-// por API. Muestra además cuánto aporta la IA de MAHP.
+// Métricas conversacionales inspiradas en "Seguimiento de respuestas a
+// mensajes" de Instagram, calculadas por MAHP con los mensajes que guarda
+// (RPC message_response_timeseries: autorización por empresa en el
+// servidor). Los cálculos de nivel, tendencias e insights están en
+// respuestasCalculo.js (con pruebas).
+//   1. Tiempo promedio de primera respuesta (+ tiempo típico = mediana).
+//   2. % de mensajes respondidos / sin responder.
+//   3. Nivel: Bajo / Medio / Bueno / Alto y qué falta para el siguiente.
+//   4. Respuestas de IA por mensaje recibido y por conversación.
+//   5. Automatización: % de respuestas de la IA vs. del equipo.
+//   + series por día / semana / mes e insights automáticos.
 import { sHtml as s } from '../ui.js';
+import { insights, metricas, NIVELES, pct, textoMinutos } from './respuestasCalculo.js';
 
-const est = { supabase: null, companyId: null, cont: null, dias: 30, red: 'total', datos: null };
-const RED = { total: 'Todas', instagram: '📸 Instagram', facebook: '📘 Facebook' };
+const est = { supabase: null, companyId: null, cont: null, dias: 30, red: 'total', gran: 'dia', datos: null, cargando: false };
+const REDES = { total: 'Todas', instagram: '📸 Instagram', facebook: '📘 Facebook' };
+const GRAN = { dia: 'Día', semana: 'Semana', mes: 'Mes' };
 
 export async function renderSeguimientoRespuestas(supabase, companyId, idCont) {
   Object.assign(est, { supabase, companyId, cont: document.getElementById(idCont) });
   if (!est.cont) return;
   if (!est.cont.dataset.enlazado) {
     est.cont.addEventListener('click', async e => {
-      const b = e.target.closest('button[data-dias], button[data-red]');
-      if (!b) return;
-      if (b.dataset.dias) { est.dias = Number(b.dataset.dias); await cargar(); }
-      else { est.red = b.dataset.red; pintar(); }
+      const b = e.target.closest('button[data-rs]');
+      if (!b || est.cargando) return;
+      const [campo, valor] = b.dataset.rs.split(':');
+      if (campo === 'dias') est.dias = Number(valor);
+      else est[campo] = valor;
+      // Con 7 días la vista por mes no aporta: se baja a día.
+      if (est.dias <= 7 && est.gran === 'mes') est.gran = 'dia';
+      await cargar();
     });
     est.cont.dataset.enlazado = '1';
   }
@@ -27,90 +38,149 @@ export async function renderSeguimientoRespuestas(supabase, companyId, idCont) {
 }
 
 async function cargar() {
-  est.cont.innerHTML = '<div class="skeleton skeleton-line mid"></div>';
-  const { data, error } = await est.supabase.rpc('message_response_stats', { p_company_id: Number(est.companyId), p_days: est.dias });
-  if (error) { est.cont.innerHTML = `<p class="mi-vacio">No se pudo calcular: ${s(error.message)}</p>`; return; }
+  est.cargando = true;
+  est.cont.querySelector('.rs-cuerpo')?.classList.add('rs-cargando');
+  if (!est.datos) est.cont.innerHTML = '<div class="skeleton skeleton-line mid"></div><div class="skeleton skeleton-line"></div>';
+  const { data, error } = await est.supabase.rpc('message_response_timeseries', {
+    p_company_id: Number(est.companyId), p_days: est.dias, p_granularity: est.gran, p_channel: est.red === 'total' ? null : est.red,
+  });
+  est.cargando = false;
+  if (error) { est.cont.innerHTML = `${controles()}<p class="mi-vacio">No se pudo calcular: ${s(error.message)}</p>`; return; }
   est.datos = data;
   pintar();
 }
 
-const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
-function minutos(m) {
-  if (m == null) return '—';
-  if (m < 1) return 'menos de 1 min';
-  if (m < 60) return `${Math.round(m)} min`;
-  if (m < 1440) return `${(m / 60).toLocaleString('es-MX', { maximumFractionDigits: 1 })} h`;
-  return `${(m / 1440).toLocaleString('es-MX', { maximumFractionDigits: 1 })} días`;
+function seg(campo, opciones, actual, etiqueta) {
+  return `<div class="mi-seg-ctrl" role="group" aria-label="${etiqueta}">${Object.entries(opciones)
+    .map(([k, t]) => `<button data-rs="${campo}:${k}" aria-pressed="${String(actual) === k}">${t}</button>`).join('')}</div>`;
 }
 
-// Niveles al estilo Instagram.
-function nivel(r) {
-  const p10 = pct(r.en_10min, r.recibidos), p1h = pct(r.en_1h, r.recibidos), p24 = pct(r.en_24h, r.recibidos);
-  if (p10 >= 90) return { titulo: 'Nivel alto de respuesta', detalle: `Respondes el ${p10}% de los mensajes en menos de 10 minutos.`, color: '#0f7a3d', siguiente: null };
-  if (p1h >= 75) return { titulo: 'Normalmente respondes en menos de una hora', detalle: `Respondes el ${p1h}% de los mensajes en menos de una hora.`, color: '#2563eb',
-    siguiente: { nombre: 'Nivel alto de respuesta', regla: 'responder más del 90% de los mensajes en menos de 10 minutos', actual: p10, meta: 90, faltan: Math.max(0, Math.ceil(0.9 * r.recibidos) - r.en_10min) } };
-  if (p24 >= 75) return { titulo: 'Normalmente respondes en unas horas', detalle: `Respondes el ${p24}% de los mensajes el mismo día.`, color: '#b45309',
-    siguiente: { nombre: 'Responder en menos de una hora', regla: 'responder más del 75% de los mensajes en menos de una hora', actual: p1h, meta: 75, faltan: Math.max(0, Math.ceil(0.75 * r.recibidos) - r.en_1h) } };
-  return { titulo: 'Normalmente respondes en un día o más', detalle: `Respondes el ${p24 ?? 0}% de los mensajes el mismo día.`, color: '#c2410c',
-    siguiente: { nombre: 'Responder en unas horas', regla: 'responder más del 75% de los mensajes el mismo día', actual: p24, meta: 75, faltan: Math.max(0, Math.ceil(0.75 * r.recibidos) - r.en_24h) } };
+function controles() {
+  return `<div class="mi-filtros rs-controles">
+    ${seg('red', REDES, est.red, 'Red')}
+    ${seg('dias', { 7: '7 días', 30: '30 días', 90: '90 días' }, est.dias, 'Periodo')}
+    ${seg('gran', GRAN, est.gran, 'Ver por')}
+  </div>`;
 }
 
-function barra(valor, meta) {
-  return `<div class="rs-barra"><div class="rs-barra-valor" style="width:${Math.min(100, valor ?? 0)}%"></div><div class="rs-barra-meta" style="left:${meta}%" title="Meta: ${meta}%"></div></div>`;
+// Flecha de tendencia. `bueno`: 'baja' si bajar es bueno (tiempo), 'sube' si subir es bueno.
+function tendencia(valor, unidad, bueno) {
+  if (valor == null) return '<div class="mi-delta mi-delta-nd">sin periodo anterior para comparar</div>';
+  if (valor === 0) return `<div class="mi-delta" style="color:var(--text-secondary);">→ igual que el periodo anterior</div>`;
+  const mejor = bueno === 'baja' ? valor < 0 : valor > 0;
+  const color = mejor ? '#0f7a3d' : '#c2410c';
+  return `<div class="mi-delta" style="color:${color};"><span aria-hidden="true">${valor > 0 ? '↑' : '↓'}</span> ${Math.abs(valor).toLocaleString('es-MX')}${unidad} <span class="mi-delta-ref">vs. periodo anterior</span></div>`;
+}
+
+function barra(valor, meta, color = '#38bdf8') {
+  return `<div class="rs-barra" role="img" aria-label="${valor ?? 0}%${meta ? `, meta ${meta}%` : ''}">
+    <div class="rs-barra-valor" style="width:${Math.min(100, valor ?? 0)}%; background:${color};"></div>
+    ${meta ? `<div class="rs-barra-meta" style="left:${meta}%" title="Meta: ${meta}%"></div>` : ''}</div>`;
+}
+
+function kpi(titulo, valor, extra = '') {
+  return `<div class="mi-tile rs-kpi"><div class="mi-tile-titulo">${titulo}</div><div class="mi-tile-valor">${valor}</div>${extra}</div>`;
 }
 
 function pintar() {
   const d = est.datos;
-  const r = (d?.redes ?? []).find(x => x.red === est.red);
-  const redes = ['total', ...(d?.redes ?? []).map(x => x.red).filter(x => x !== 'total')];
-  const controles = `
-    <div class="mi-filtros" style="justify-content:space-between;">
-      <div class="mi-seg-ctrl" role="group" aria-label="Red">${redes.map(k => `<button data-red="${k}" aria-pressed="${est.red === k}">${RED[k] ?? k}</button>`).join('')}</div>
-      <div class="mi-seg-ctrl" role="group" aria-label="Periodo">${[7, 30, 90].map(n => `<button data-dias="${n}" aria-pressed="${est.dias === n}">${n} días</button>`).join('')}</div>
-    </div>`;
-  if (!r || !r.recibidos) {
-    est.cont.innerHTML = controles + `<p class="mi-rango">Aún no hay mensajes de clientes en los últimos ${est.dias} días para calcular.</p>`;
+  const x = metricas(d);
+  if (!x || !x.recibidos) {
+    est.cont.innerHTML = `${controles()}<p class="mi-rango">Aún no hay mensajes de clientes en los últimos ${est.dias} días para calcular.</p>`;
     return;
   }
-  const n = nivel(r);
-  const p10 = pct(r.en_10min, r.recibidos), p1h = pct(r.en_1h, r.recibidos);
-  const sinResp = r.recibidos - r.respondidos;
-  const pIA = pct(r.por_ia, r.respondidos);
-  const iaPorMensaje = r.mensajes_entrantes ? r.respuestas_ia / r.mensajes_entrantes : 0;
-  // Horas lentas (solo con suficientes mensajes): las 2 con menor % en < 10 min.
-  const lentas = (d.horas ?? []).filter(h => h.recibidos >= 3).map(h => ({ ...h, p: pct(h.en_10min, h.recibidos) }))
-    .sort((a, b) => a.p - b.p).slice(0, 2).filter(h => h.p < 90);
-
-  const consejos = [];
-  if (n.siguiente) consejos.push(`Para llegar a <strong>${s(n.siguiente.nombre)}</strong> necesitas ${s(n.siguiente.regla)}. Hoy vas en ${n.siguiente.actual ?? 0}%: con estos mismos mensajes, te faltaron <strong>${n.siguiente.faltan}</strong> respuestas a tiempo.`);
-  if (pIA === 0 || pIA == null) consejos.push('Activa el <strong>modo automático</strong> del asistente (Asistente de IA → Modo) para que la IA conteste al momento lo que ya sabe; tú atiendes solo lo que transfiere.');
-  consejos.push('Guarda tus respuestas frecuentes en <strong>Información para la IA → Pregunta frecuente</strong>: la IA las envía tal cual, con sus imágenes (es el equivalente a los "métodos abreviados" de Instagram).');
-  if (lentas.length) consejos.push(`Tus horas más lentas: ${lentas.map(h => `<strong>${h.hora}:00–${h.hora + 1}:00</strong> (${h.p}% en < 10 min)`).join(' y ')}. Refuerza quién atiende a esa hora o deja que la IA conteste.`);
-  if (sinResp) consejos.push(`${sinResp} mensaje(s) se quedaron <strong>sin respuesta</strong>. Revisa la bandeja: después de 24 h Meta ya no permite contestar.`);
-  if (d.conversaciones_sin_respuesta_registrada) consejos.push(`${d.conversaciones_sin_respuesta_registrada} conversación(es) no tienen <strong>ninguna respuesta registrada en MAHP</strong> (no cuentan en el cálculo): pudieron contestarse desde la app de Meta antes de que MAHP guardara esas respuestas, o no pedían respuesta. Revísalas en la bandeja.`);
-  consejos.push('En la app de Instagram, configura un <strong>mensaje de bienvenida</strong> y <strong>preguntas frecuentes</strong> al iniciar un chat (Configuración → Herramientas para empresas).');
+  const n = x.nivel;
+  const lista = insights(d);
+  const ICONO = { alerta: '⚠️', mejora: '💡', bien: '✅' };
 
   est.cont.innerHTML = `
-    ${controles}
-    <div class="rs-cabecera" style="border-left-color:${n.color};">
-      <div class="rs-titulo" style="color:${n.color};">${s(n.titulo)}</div>
-      <div class="mi-tile-nota">${s(n.detalle)} Calculado por MAHP con ${r.recibidos.toLocaleString('es-MX')} mensajes recibidos en ${est.dias} días${d.despedidas_sin_respuesta ? ` (sin contar ${d.despedidas_sin_respuesta} despedidas como "gracias" u "ok", que no piden respuesta)` : ''}; puede variar un poco del indicador de Instagram.</div>
-    </div>
-    <div class="mi-tiles" style="margin-top:10px;">
-      <div class="mi-tile"><div class="mi-tile-titulo">Respondidos en menos de 10 min</div><div class="mi-tile-valor">${p10}%</div>${barra(p10, 90)}<div class="mi-tile-nota">Meta de nivel alto: 90%</div></div>
-      <div class="mi-tile"><div class="mi-tile-titulo">Respondidos en menos de 1 hora</div><div class="mi-tile-valor">${p1h}%</div>${barra(p1h, 75)}<div class="mi-tile-nota">Meta "menos de una hora": 75%</div></div>
-      <div class="mi-tile"><div class="mi-tile-titulo">Tiempo típico de respuesta</div><div class="mi-tile-valor">${s(minutos(r.mediana_min))}</div><div class="mi-tile-nota">mediana · ${sinResp} sin respuesta</div></div>
-    </div>
-    <div class="mi-bloque">
-      <h3>🤖 Respuestas con la IA de MAHP</h3>
-      <div class="mi-tiles">
-        <div class="mi-tile"><div class="mi-tile-titulo">Mensajes que contestó la IA</div><div class="mi-tile-valor">${pIA ?? 0}%</div><div class="mi-tile-nota">${r.por_ia} de ${r.respondidos} respondidos · el equipo contestó ${r.por_equipo}</div></div>
-        <div class="mi-tile"><div class="mi-tile-titulo">Respuestas de IA por mensaje recibido</div><div class="mi-tile-valor">${iaPorMensaje.toLocaleString('es-MX', { maximumFractionDigits: 2 })}</div><div class="mi-tile-nota">${r.respuestas_ia} respuestas de IA / ${r.mensajes_entrantes} mensajes del cliente</div></div>
-        <div class="mi-tile"><div class="mi-tile-titulo">Tiempo típico: IA vs. equipo</div><div class="mi-tile-valor" style="font-size:18px;">${s(minutos(r.mediana_ia_min))} <span class="mi-sub">vs.</span> ${s(minutos(r.mediana_equipo_min))}</div><div class="mi-tile-nota">mediana de cada uno</div></div>
+    ${controles()}
+    <div class="rs-cuerpo">
+      <div class="rs-nivel" style="--rs-color:${n.color};">
+        <div class="rs-nivel-cab">
+          <div>
+            <div class="rs-titulo" style="color:${n.color};">${s(n.nombre)}</div>
+            <div class="mi-tile-nota">Respondes el <strong>${n.p1h}%</strong> de los mensajes en menos de 1 hora y el <strong>${n.p10}%</strong> en menos de 10 minutos.</div>
+          </div>
+        </div>
+        <div class="rs-escala" aria-label="Niveles de respuesta">
+          ${NIVELES.map((v, i) => `<div class="rs-escalon ${i <= n.indice ? 'rs-on' : ''}" style="${i <= n.indice ? `background:${n.color};` : ''}"><span>${v.nombre.replace('Nivel ', '')}</span></div>`).join('')}
+        </div>
+        ${n.siguiente ? `<div class="rs-siguiente">
+            <div><strong>Siguiente: ${s(n.siguiente.nombre)}</strong> — debes ${s(n.siguiente.regla)}.</div>
+            ${barra(n.siguiente.actual, n.siguiente.meta, n.color)}
+            <div class="mi-tile-nota">Vas en ${n.siguiente.actual ?? 0}% de ${n.siguiente.meta}%. Con los mensajes de este periodo te faltaron <strong>${n.siguiente.faltan}</strong> respuestas a tiempo.</div>
+          </div>` : '<div class="rs-siguiente"><strong>¡Estás en el nivel más alto!</strong> Mantén más del 90% de respuestas en menos de 10 minutos.</div>'}
       </div>
-    </div>
-    <div class="mi-bloque">
-      <h3>Cómo mejorar el nivel de respuesta</h3>
-      <ul class="cm-ul">${consejos.map(c => `<li>${c}</li>`).join('')}</ul>
+
+      <div class="mi-tiles rs-kpis">
+        ${kpi('⏱️ Tiempo promedio de primera respuesta', s(textoMinutos(x.promedio)),
+          `<div class="mi-tile-nota">Tiempo típico: <strong>${s(textoMinutos(x.mediana))}</strong></div>${barra(n.p1h, 75)}<div class="mi-tile-nota">${n.p1h}% en menos de 1 h</div>${tendencia(x.tendencia.promedio, '%', 'baja')}`)}
+        ${kpi('✅ Mensajes respondidos', `${x.pctRespondido}%`,
+          `${barra(x.pctRespondido, null, '#22c55e')}<div class="mi-tile-nota">${x.respondidos} de ${x.recibidos} · ${x.pctSinResponder}% sin responder</div>${tendencia(x.tendencia.pctRespondido, ' pts', 'sube')}`)}
+        ${kpi('🤖 Respuestas de IA por mensaje recibido', x.iaPorMensaje.toLocaleString('es-MX'),
+          `<div class="mi-tile-nota">${x.iaPorConversacion.toLocaleString('es-MX')} por conversación</div>${tendencia(x.tendencia.iaPorMensaje, '', 'sube')}`)}
+        ${kpi('⚙️ Automatización', `${x.automatizacion ?? 0}%`,
+          `<div class="rs-split" role="img" aria-label="IA ${x.automatizacion ?? 0}%, equipo ${x.manual ?? 0}%"><div style="width:${x.automatizacion ?? 0}%; background:#8b5cf6;"></div><div style="width:${x.manual ?? 0}%; background:#94a3b8;"></div></div>
+           <div class="mi-tile-nota"><span style="color:#8b5cf6;">●</span> IA ${x.automatizacion ?? 0}% · <span style="color:#94a3b8;">●</span> equipo ${x.manual ?? 0}%</div>
+           <div class="mi-tile-nota">Promedio IA ${s(textoMinutos(x.promedioIA))} · equipo ${s(textoMinutos(x.promedioEquipo))}</div>${tendencia(x.tendencia.automatizacion, ' pts', 'sube')}`)}
+      </div>
+
+      <div class="rs-graficas">
+        ${grafica('Tiempo de primera respuesta', d.serie, [
+          { nombre: 'Promedio', color: '#38bdf8', valor: p => p.promedio_min },
+          { nombre: 'Tiempo típico', color: '#0f766e', valor: p => p.mediana_min, punteada: true },
+        ], v => textoMinutos(v))}
+        ${grafica('Mensajes respondidos', d.serie, [
+          { nombre: '% respondido', color: '#22c55e', valor: p => pct(p.respondidos, p.recibidos) },
+          { nombre: '% en menos de 1 h', color: '#2563eb', valor: p => pct(p.en_1h, p.recibidos) },
+        ], v => `${Math.round(v)}%`, 100)}
+        ${grafica('Automatización con IA', d.serie, [
+          { nombre: '% respondido por IA', color: '#8b5cf6', valor: p => pct(p.por_ia, p.respondidos) },
+        ], v => `${Math.round(v)}%`, 100)}
+        ${grafica('Respuestas de IA por mensaje recibido', d.serie, [
+          { nombre: 'por mensaje', color: '#f59e0b', valor: p => (p.mensajes_entrantes ? p.respuestas_ia / p.mensajes_entrantes : null) },
+          { nombre: 'por conversación', color: '#eb6834', valor: p => (p.conversaciones ? p.respuestas_ia / p.conversaciones : null), punteada: true },
+        ], v => (Math.round(v * 100) / 100).toLocaleString('es-MX'))}
+      </div>
+
+      ${lista.length ? `<div class="mi-bloque">
+        <h3>Insights y recomendaciones</h3>
+        <div class="rs-insights">${lista.map(i => `<div class="rs-insight rs-${i.tipo}"><span aria-hidden="true">${ICONO[i.tipo]}</span><span>${s(i.texto)}</span></div>`).join('')}</div>
+      </div>` : ''}
+      <p class="mi-tile-nota" style="margin-top:8px;">Calculado por MAHP con ${x.recibidos.toLocaleString('es-MX')} mensajes recibidos (últimos ${est.dias} días). Los mensajes seguidos del cliente cuentan como uno; no cuentan las despedidas sin contestar ("gracias", "ok"), las conversaciones sin ninguna respuesta registrada ni las promociones masivas. Puede variar un poco del indicador de Instagram.</p>
     </div>`;
+}
+
+// Gráfica de líneas en SVG propio (sin librerías), una o dos series.
+function grafica(titulo, serie, lineas, formato, maxFijo = null) {
+  const puntos = serie ?? [];
+  if (puntos.length < 2) return `<div class="rs-grafica"><div class="mi-tile-titulo">${s(titulo)}</div><p class="mi-tile-nota">Se necesitan al menos 2 ${est.gran === 'dia' ? 'días' : est.gran === 'semana' ? 'semanas' : 'meses'} con datos.</p></div>`;
+  const W = 340, H = 150, izq = 40, der = 8, arr = 10, abj = 22;
+  const valores = lineas.map(l => puntos.map(p => { const v = l.valor(p); return v == null || Number.isNaN(v) ? null : Number(v); }));
+  const max = maxFijo ?? Math.max(1, ...valores.flat().filter(v => v != null)) * 1.1;
+  const X = i => izq + (i / (puntos.length - 1)) * (W - izq - der);
+  const Y = v => arr + (1 - v / max) * (H - arr - abj);
+  const etiqueta = f => {
+    const d = new Date(`${f}T12:00`);
+    return est.gran === 'mes' ? d.toLocaleDateString('es-MX', { month: 'short' }) : d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
+  };
+  const camino = vs => {
+    let dd = '', abierto = false;
+    vs.forEach((v, i) => { if (v == null) { abierto = false; return; } dd += `${abierto ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)} `; abierto = true; });
+    return dd;
+  };
+  const ultimo = valores[0].filter(v => v != null).at(-1);
+  return `<div class="rs-grafica">
+    <div class="mi-tile-titulo">${s(titulo)}${ultimo != null ? ` · <strong>${s(formato(ultimo))}</strong> el último ${s(GRAN[est.gran].toLowerCase())}` : ''}</div>
+    <svg viewBox="0 0 ${W} ${H}" class="rs-svg" role="img" aria-label="${s(titulo)} por ${s(GRAN[est.gran].toLowerCase())}">
+      ${[0, 0.5, 1].map(f => `<line x1="${izq}" x2="${W - der}" y1="${Y(max * f)}" y2="${Y(max * f)}" stroke="var(--border)" stroke-width="0.5"/>
+        <text x="${izq - 4}" y="${Y(max * f) + 3}" text-anchor="end" font-size="9" fill="currentColor">${s(formato(max * f))}</text>`).join('')}
+      ${valores.map((vs, k) => `<path d="${camino(vs)}" fill="none" stroke="${lineas[k].color}" stroke-width="2" ${lineas[k].punteada ? 'stroke-dasharray="4 3"' : ''} stroke-linejoin="round" stroke-linecap="round"/>`).join('')}
+      ${valores[0].map((v, i) => (v == null ? '' : `<circle cx="${X(i)}" cy="${Y(v)}" r="2.2" fill="${lineas[0].color}"><title>${s(etiqueta(puntos[i].periodo))}: ${s(formato(v))}</title></circle>`)).join('')}
+      <text x="${izq}" y="${H - 6}" font-size="9" fill="currentColor">${s(etiqueta(puntos[0].periodo))}</text>
+      <text x="${W - der}" y="${H - 6}" font-size="9" text-anchor="end" fill="currentColor">${s(etiqueta(puntos.at(-1).periodo))}</text>
+    </svg>
+    <div class="mi-tile-nota">${lineas.map(l => `<span style="color:${l.color};">${l.punteada ? '┄' : '●'}</span> ${s(l.nombre)}`).join(' · ')}</div>
+  </div>`;
 }
