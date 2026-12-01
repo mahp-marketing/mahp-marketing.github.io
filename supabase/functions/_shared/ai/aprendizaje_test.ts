@@ -21,11 +21,13 @@ Deno.test('Arma el par pregunta del cliente → respuesta del equipo', () => {
 Deno.test('Une varios mensajes seguidos del cliente y del equipo', () => {
   const pares = armarPares([
     m(2, 'inbound', 'cliente', 'Hola buenas', 0),
+    m(2, 'inbound', 'cliente', 'una pregunta', 1),
     m(2, 'inbound', 'cliente', '¿aceptan mascotas?', 1),
     m(2, 'outbound', 'agente', '¡Claro!', 3),
     m(2, 'outbound', 'agente', 'En la terraza', 4),
   ]);
-  assertEquals(pares[0].pregunta, 'Hola buenas ¿aceptan mascotas?');
+  // El saludo solo ("Hola buenas") ya es trivial y no entra en la pregunta (2026-12-01).
+  assertEquals(pares[0].pregunta, 'una pregunta ¿aceptan mascotas?');
   assertEquals(pares[0].respuesta, '¡Claro!\nEn la terraza');
 });
 

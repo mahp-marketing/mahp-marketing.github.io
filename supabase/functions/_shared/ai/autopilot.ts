@@ -8,17 +8,26 @@
 //                empresa (texto fijo, no generado) y pausar la IA en la
 //                conversación hasta que una persona la resuelva.
 //   nada       → no mandar nada; queda como propuesta en la bandeja.
+//   avisar_equipo → no mandar nada y dejar la conversación como no leída:
+//                la transferencia ya se envió antes en esta conversación
+//                y no se repite (PO, 2026-12-01).
 import type { Analisis } from './validate.ts';
 import type { Desenlace } from './engine.ts';
 
-export type Accion = 'enviar' | 'transferir' | 'nada';
+export type Accion = 'enviar' | 'transferir' | 'avisar_equipo' | 'nada';
 
 export interface ContextoEnvio {
   modo: 'manual' | 'asistido' | 'automatico';
   /** Interruptor global de plataforma (secreto AI_AUTO_SEND_ENABLED). */
   interruptorGlobal: boolean;
   pausaEmpresa: boolean;
-  pausaConversacion: boolean;
+  /**
+   * Ya se mandó el mensaje de transferencia en esta conversación
+   * (conversations.ai_paused, se limpia al marcarla resuelta). Desde el
+   * 2026-12-01 NO calla a la IA: sigue contestando lo que sabe; solo
+   * evita repetir la transferencia (PO).
+   */
+  yaTransferida: boolean;
   desenlace: Desenlace;
   analisis?: Analisis;
   minConfianza: number;
@@ -45,16 +54,17 @@ export function decidirEnvio(c: ContextoEnvio): Decision {
   if (c.modo !== 'automatico') return { accion: 'nada', motivo: `modo ${c.modo}` };
   if (!c.interruptorGlobal) return { accion: 'nada', motivo: 'envío automático apagado en la plataforma' };
   if (c.pausaEmpresa) return { accion: 'nada', motivo: 'automático en pausa para la empresa' };
-  if (c.pausaConversacion) return { accion: 'nada', motivo: 'la IA está pausada en esta conversación (transferida a una persona)' };
   if (c.hayMensajeMasNuevo) return { accion: 'nada', motivo: 'el cliente siguió escribiendo; se contesta al mensaje más reciente' };
   if (!c.dentroDeVentana) return { accion: 'nada', motivo: 'fuera de la ventana de 24 h de Meta' };
 
   // Mensajes triviales (gracias, ok, emoji): no ameritan respuesta.
   if (c.desenlace === 'omitido') return { accion: 'nada', motivo: 'mensaje trivial' };
 
-  const transferir = (motivo: string): Decision => c.hayMensajeTransferencia
-    ? { accion: 'transferir', motivo }
-    : { accion: 'nada', motivo: `${motivo} (sin mensaje de transferencia configurado)` };
+  const transferir = (motivo: string): Decision => c.yaTransferida
+    ? { accion: 'avisar_equipo', motivo: `${motivo} (ya se transfirió antes: no se repite; queda como no leída para el equipo)` }
+    : c.hayMensajeTransferencia
+      ? { accion: 'transferir', motivo }
+      : { accion: 'nada', motivo: `${motivo} (sin mensaje de transferencia configurado)` };
 
   // Sin respuesta utilizable (presupuesto, error, bloqueo por validación).
   if (c.desenlace !== 'propuesta' || !c.analisis) return transferir(`sin respuesta segura: ${c.desenlace}`);

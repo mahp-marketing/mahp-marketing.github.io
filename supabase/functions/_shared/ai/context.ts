@@ -9,6 +9,12 @@ const TRIVIALES = new Set([
   'jaja', 'jajaja', 'jajajaja', 'jeje', 'xd', 'hola', 'buenas',
 ]);
 
+// Palabras de un saludo, con las letras repetidas ya reducidas ("holaaa" → "hola").
+const PALABRAS_SALUDO = new Set([
+  'hola', 'ola', 'holi', 'holis', 'buen', 'buena', 'buenas', 'bueno', 'buenos',
+  'dia', 'dias', 'tarde', 'tardes', 'noche', 'noches', 'que', 'tal', 'saludos', 'hey', 'hi', 'helo',
+]);
+
 export function normalizar(texto: string): string {
   return texto
     .toLowerCase()
@@ -31,6 +37,11 @@ export function esTrivial(texto: string): boolean {
   // "jajajajaja", "okkk", "siii"
   if (/^(ja|je|ji)+$/.test(n.replace(/\s/g, ''))) return true;
   if (/^(o+k+|s+i+|n+o+|v+a+)$/.test(n)) return true;
+  // Saludo solo, aunque estire letras: "Holaaa buenos días", "Buen día",
+  // "Hola buenas noches". Antes llegaban al modelo, no citaban fuentes y
+  // se transferían a una persona (PO, 2026-12-01).
+  const palabras = n.replace(/(\p{L})\1+/gu, '$1').split(' ');
+  if (palabras.every((p) => PALABRAS_SALUDO.has(p))) return true;
   return false;
 }
 

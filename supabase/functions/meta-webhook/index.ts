@@ -194,8 +194,10 @@ async function resolverConversacion(companyId: number, customerId: number, chann
 //   asistido   → borrador para que una persona lo apruebe (como antes);
 //   automatico → se envía solo si pasa todas las salvaguardas de
 //                ADR-022 (_shared/ai/autopilot.ts); si no, se manda el
-//                mensaje de transferencia y la IA se pausa en esa
-//                conversación hasta que una persona la resuelva.
+//                mensaje de transferencia UNA vez por conversación. Después
+//                la IA sigue atenta: contesta lo que sabe y, lo que no, lo
+//                deja como no leído sin repetir la transferencia (PO,
+//                2026-12-01). Al resolver la conversación se reinicia.
 const ESPERA_RAFAGA_MS = 8_000;
 const VENTANA_META_MS = 24 * 3600_000;
 
@@ -313,7 +315,7 @@ async function analizarConIA(
         modo,
         interruptorGlobal: AUTO_ENVIO_GLOBAL,
         pausaEmpresa: !!asistente?.auto_paused_at,
-        pausaConversacion: !!conv?.ai_paused,
+        yaTransferida: !!conv?.ai_paused,
         desenlace: r.desenlace,
         analisis: ia,
         minConfianza: Number(asistente?.min_confidence ?? 0.8),
@@ -357,6 +359,12 @@ async function analizarConIA(
       if (respuestaId) await ledger.link(r.usageIds, respuestaId);
     }
 
+    if (decision.accion === 'avisar_equipo') {
+      // Ya se transfirió antes y la IA no tiene la respuesta: no se repite
+      // la transferencia; la conversación queda como no leída (PO, 2026-12-01).
+      await supabase.from('conversations').update({ status: 'nuevo' }).eq('id', convId).neq('status', 'resuelto');
+      return;
+    }
     if (decision.accion === 'nada') return;
     // Sin fila guardada no hay registro de lo enviado (ADR-022 #20): no se envía.
     if (decision.accion === 'enviar' && !respuestaId) return;
@@ -395,8 +403,9 @@ async function analizarConIA(
       }
       await registrarAuditoria(companyId, 'ai_respuesta_enviada_auto', convId, { ai_response_id: respuestaId, motivo: decision.motivo });
     } else {
-      // Transferencia: la IA no vuelve a contestar en esta conversación
-      // hasta que una persona la marque como resuelta (trigger de v31).
+      // Transferencia: queda marcada (ai_paused) para no repetir el mensaje
+      // de transferencia; se limpia al marcarla resuelta (trigger de v31).
+      // La IA sigue contestando lo que sí sabe (PO, 2026-12-01).
       await supabase.from('conversations')
         .update({ ai_paused: true, ai_paused_reason: decision.motivo.slice(0, 300) })
         .eq('id', convId);

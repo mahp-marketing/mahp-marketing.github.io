@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-01 — Producto: la IA automática sigue contestando después de una transferencia
+
+- **Problema (reportado por el PO):** en modo automático la IA solo contestaba el primer mensaje; los siguientes quedaban sin respuesta aunque hubiera información publicada. Causa: cualquier transferencia (muy seguido por un simple saludo, que no cita fuentes) ponía `ai_paused` y la IA callaba en toda la conversación hasta marcarla resuelta. En La Casa del Centro, 28 de las últimas 60 respuestas se bloquearon solo por eso, varias con confianza 0.90+.
+- **[Decisión PO]** Después de transferir, la IA sigue atenta: contesta lo que sabe; lo que no, no repite la transferencia y deja la conversación como no leída para el equipo. ADR-022 regla 16 actualizada.
+- `_shared/ai/autopilot.ts`: `pausaConversacion` → `yaTransferida` (ya no detiene el envío); nueva acción `avisar_equipo`. `meta-webhook` la aplica con `status = 'nuevo'` (salvo conversaciones resueltas).
+- `_shared/ai/context.ts` (`esTrivial`): saludos solos aunque estiren letras ("Holaaa buenos días", "Buen día", "Hola buenas noches") son triviales: no se transfieren ni entran como "pregunta" en el aprendizaje.
+- Pruebas: 87/87 (`deno test _shared/ai/`), con casos nuevos para transferida-sabe / transferida-no-sabe / saludos. Desplegado `meta-webhook` (`--no-verify-jwt`) y `asistente-probar`.
+
 ## 2026-12-01 — Fix: "statement timeout" en Seguimiento de respuestas (v45)
 
 - **[Fix]** La tarjeta mostraba "No se pudo calcular: canceling statement due to statement timeout".

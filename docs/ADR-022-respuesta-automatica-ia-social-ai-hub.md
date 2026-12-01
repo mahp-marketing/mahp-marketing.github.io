@@ -57,7 +57,7 @@ Fuera de esta excepción, la regla Human in the Loop sigue intacta en todo MAHP.
 **E. Control humano en todo momento**
 
 15. **Pausa de emergencia por empresa** (`ai_assistants.auto_paused_at`). Pueden pausar el `company_admin` y el `director`; reanudar es solo del `company_admin`. Se vuelve a leer **justo antes de cada envío a Meta**, así que detiene incluso respuestas ya generadas o en cola.
-16. **Pausa por conversación** (`conversations.ai_paused`) y **bloqueo por transferencia**: mientras haya un escalamiento abierto, la IA no envía en esa conversación.
+16. **Transferencia una sola vez por conversación** (`conversations.ai_paused`, se limpia al marcarla resuelta). *Cambio del PO, 2026-12-01* — antes la transferencia callaba a la IA en toda la conversación, y como un simple saludo sin fuentes ya transfería, la IA dejaba de contestar el 2.º, 3.º… mensaje aunque tuviera la respuesta (28 de 60 respuestas recientes de una empresa se bloquearon así). Ahora, tras transferir, la IA sigue atenta: si el mensaje nuevo pasa las demás salvaguardas, lo contesta; si no, **no repite** el mensaje de transferencia y deja la conversación como no leída (`status = 'nuevo'`) para el equipo. Los saludos solos ("Holaaa buenos días") cuentan como triviales y no se transfieren.
 17. **Interruptor global de plataforma** (secreto de Edge Function, operado por quien administra MAHP) que apaga el envío automático en todas las empresas sin desplegar código. Sirve para incidentes con el proveedor de IA o con Meta.
 18. **Cambio de modo inmediato.** Pasar a `manual` o `asistido` cancela los trabajos automáticos pendientes de esa empresa.
 

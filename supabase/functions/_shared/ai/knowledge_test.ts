@@ -79,7 +79,7 @@ const analisisOk = parsearAnalisis(analisisJson({
 
 function ctx(over: Partial<ContextoEnvio> = {}): ContextoEnvio {
   return {
-    modo: 'automatico', interruptorGlobal: true, pausaEmpresa: false, pausaConversacion: false,
+    modo: 'automatico', interruptorGlobal: true, pausaEmpresa: false, yaTransferida: false,
     desenlace: 'propuesta', analisis: analisisOk, minConfianza: 0.8, dentroDeVentana: true,
     respuestasAutoUltimaHora: 0, maxAutoPorHora: 3, hayMensajeMasNuevo: false, hayMensajeTransferencia: true,
     ...over,
@@ -95,7 +95,6 @@ for (const [nombre, over] of [
   ['modo manual', { modo: 'manual' }],
   ['interruptor global apagado', { interruptorGlobal: false }],
   ['pausa de emergencia de la empresa', { pausaEmpresa: true }],
-  ['conversación transferida a humano', { pausaConversacion: true }],
   ['ráfaga: hay un mensaje más nuevo', { hayMensajeMasNuevo: true }],
   ['fuera de la ventana de 24 h', { dentroDeVentana: false }],
   ['mensaje trivial', { desenlace: 'omitido' }],
@@ -124,6 +123,20 @@ for (const [nombre, over] of [
 
 Deno.test('Automático: "¿cómo reservo?" con la información de la app se contesta solo', () => {
   assertEquals(decidirEnvio(ctx({ analisis: { ...analisisOk, intencion: 'reserva' } })).accion, 'enviar');
+});
+
+// PO 2026-12-01: después de una transferencia la IA sigue atenta.
+Deno.test('Automático: conversación ya transferida, si sabe la respuesta la envía', () => {
+  assertEquals(decidirEnvio(ctx({ yaTransferida: true })).accion, 'enviar');
+});
+
+Deno.test('Automático: conversación ya transferida, si no sabe no repite la transferencia', () => {
+  const d = decidirEnvio(ctx({ yaTransferida: true, analisis: { ...analisisOk, fuentes_usadas: [] } }));
+  assertEquals(d.accion, 'avisar_equipo');
+});
+
+Deno.test('Automático: conversación ya transferida y saludo trivial, no hace nada', () => {
+  assertEquals(decidirEnvio(ctx({ yaTransferida: true, desenlace: 'omitido' })).accion, 'nada');
 });
 
 Deno.test('Automático: sin mensaje de transferencia, no envía nada', () => {

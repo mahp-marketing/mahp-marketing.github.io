@@ -86,7 +86,7 @@ Deno.serve(async (req) => {
     if (guardada) r.borrador = guardada;
 
     const decision = decidirEnvio({
-      modo: 'automatico', interruptorGlobal: true, pausaEmpresa: false, pausaConversacion: false,
+      modo: 'automatico', interruptorGlobal: true, pausaEmpresa: false, yaTransferida: false,
       desenlace: r.desenlace, analisis: r.analisis,
       minConfianza: Number(asistente?.min_confidence ?? 0.8), dentroDeVentana: true,
       respuestasAutoUltimaHora: 0, maxAutoPorHora: 99, hayMensajeMasNuevo: false,

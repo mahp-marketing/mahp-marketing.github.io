@@ -198,6 +198,8 @@ Deno.test('JSON con forma inválida: error, sin borrador', async () => {
 Deno.test('Mensajes triviales no llaman al modelo', async () => {
   for (const m of ['ok', 'Gracias!!', '👍', 'jajajaja', 'siii', '  ', 'Hola']) assert(esTrivial(m), m);
   for (const m of ['¿Tienen mesas para 5?', 'hola, ¿abren hoy?', 'gracias, ¿y el precio?']) assert(!esTrivial(m), m);
+  for (const m of ['Holaaa buenos días', 'Buen día', 'Hola buenas noches', 'Buenos tardes', 'Holaaaa!', 'Hola, ¿qué tal?']) assert(esTrivial(m), m);
+  for (const m of ['Hola buenas noches, ¿tienen terraza?', 'Buenos días, quiero reservar']) assert(!esTrivial(m), m);
   const provider = new FakeProvider([]);
   const r = await sugerirRespuesta(solicitud({ mensaje: '👍' }), { provider, ledger: new MemoryLedger({ 1: limitesDePrueba() }) });
   assertEquals(r.desenlace, 'omitido');
