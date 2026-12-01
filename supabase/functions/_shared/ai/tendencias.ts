@@ -100,7 +100,10 @@ export function deHashtag(media: any[], tag: string, ahora = Date.now()): Tenden
     const metrics: Record<string, number> = {};
     if (likes != null) metrics.likes = likes;
     if (comentarios != null) metrics.comments = comentarios;
-    const img = m.media_type === 'VIDEO' ? null : m.media_url;
+    // Miniatura: la imagen si es foto; en un carrusel, su primera foto
+    // (children); los videos/reels por hashtag no traen portada.
+    const primeraFoto = (m.children?.data ?? []).find((c: any) => c?.media_type === 'IMAGE' && c?.media_url)?.media_url;
+    const img = m.media_type === 'IMAGE' ? m.media_url : m.media_type === 'CAROUSEL_ALBUM' ? (m.media_url ?? primeraFoto) : null;
     return {
       platform: 'instagram' as const,
       external_id: String(m.id),

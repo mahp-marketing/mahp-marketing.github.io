@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-01 — Fix: miniaturas de tendencias por hashtag
+
+- **[Fix]** Las publicaciones por hashtag salían sin miniatura.
+  - Ahora se pide `children{media_type,media_url}`, y un carrusel muestra su primera foto.
+  - Los videos y reels por hashtag no traen portada en la API de Meta: muestran "🎬 Video · Instagram no da su portada" en lugar de un cuadro gris.
+  - El mensaje "Pendiente de aprobación de Meta" ahora incluye el texto original de Meta, para diagnosticar.
+- **[Verificado]** La búsqueda por hashtag funciona en modo de prueba (Instagram Public Content Access en "Listo para la prueba"): #restaurante trajo publicaciones con hasta 6,864 me gusta.
+
 ## 2026-12-01 — Producto: tendencias por hashtag de Instagram (v50)
 
 - **[Decisión del PO]** Ver lo que está en tendencia en los buscadores de cada red, según el giro.

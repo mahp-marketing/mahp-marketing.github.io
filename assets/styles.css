@@ -2988,3 +2988,4 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #4f46e5); out
 .insp-fuentes { display: flex; flex-wrap: wrap; gap: 6px; }
 .insp-fuente { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--surface-2); border: 0.5px solid var(--border); }
 .insp-fuente-error { border-color: #c2410c; }
+.insp-sin-img { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 13px; color: var(--text-muted); text-align: center; padding: 6px; }

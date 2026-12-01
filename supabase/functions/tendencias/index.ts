@@ -97,13 +97,14 @@ async function deHashtagInstagram(svc: SupabaseClient, companyId: number, tag: s
     if (!id) return [];
     const top = await getJson(`${GRAPH}/${id}/top_media?${new URLSearchParams({
       user_id: ig.page_id, limit: '30', access_token: ig.page_access_token,
-      fields: 'id,caption,media_type,comments_count,like_count,permalink,timestamp,media_url',
+      fields: 'id,caption,media_type,comments_count,like_count,permalink,timestamp,media_url,children{media_type,media_url}',
     })}`);
     return deHashtag(top.data ?? [], tag);
   } catch (e) {
     const code = (e as any).code;
     if (code === 10 || code === 200 || code === 3 || /permission|Public Content/i.test((e as Error).message)) {
-      throw new Error('Pendiente de aprobación de Meta (Instagram Public Content Access)');
+      // Se conserva el mensaje original de Meta (sin la llave) para diagnosticar.
+      throw new Error(`Pendiente de aprobación de Meta (Instagram Public Content Access) — Meta: ${String((e as Error).message).slice(0, 200)}`);
     }
     throw e;
   }

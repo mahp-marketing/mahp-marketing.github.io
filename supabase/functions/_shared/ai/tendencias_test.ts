@@ -90,3 +90,12 @@ Deno.test('Hashtag: top media sin engagement inventado y solo últimos 30 días'
   assertEquals(t[0].engagement, null);
   assertEquals(t[0].per_day, 330);
 });
+
+Deno.test('Hashtag: miniatura de foto y de la primera foto de un carrusel; video sin portada', () => {
+  const t = deHashtag([
+    { id: 'c1', media_type: 'CAROUSEL_ALBUM', timestamp: '2026-11-30T12:00:00Z', children: { data: [{ media_type: 'VIDEO', media_url: 'https://v/1.mp4' }, { media_type: 'IMAGE', media_url: 'https://scontent/c1.jpg' }] } },
+    { id: 'v1', media_type: 'VIDEO', media_url: 'https://v/2.mp4', timestamp: '2026-11-30T12:00:00Z' },
+  ], 'cafeteria', ahora);
+  assertEquals(t[0].thumbnail_url, 'https://scontent/c1.jpg');
+  assertEquals(t[1].thumbnail_url, null);
+});

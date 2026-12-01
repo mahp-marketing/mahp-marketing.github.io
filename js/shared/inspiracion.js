@@ -214,7 +214,7 @@ function tarjetaExterna(t) {
   const [nivel, clase] = nivelTendencia(t.score);
   const a = t.analysis;
   return `<article class="insp-card">
-    <div class="mi-post-img insp-img" data-src="${s(t.thumbnail_url ?? '')}"><span class="insp-score" style="background:${t.score >= 80 ? '#0f7a3d' : t.score >= 50 ? '#b45309' : '#c2410c'};">${t.score ?? '—'}</span></div>
+    <div class="mi-post-img insp-img" data-src="${s(t.thumbnail_url ?? '')}">${t.thumbnail_url ? '' : `<span class="insp-sin-img">🎬 Video<br><small>Instagram no da su portada</small></span>`}<span class="insp-score" style="background:${t.score >= 80 ? '#0f7a3d' : t.score >= 50 ? '#b45309' : '#c2410c'};">${t.score ?? '—'}</span></div>
     <div class="insp-cuerpo">
       <div class="cm-badges"><span class="badge badge-slate">${t.platform === 'youtube' ? '▶ YouTube Shorts' : '📸 Instagram'}</span><span class="badge ${clase}">${nivel}</span></div>
       <div style="font-weight:600; font-size:13px;">${s((t.title ?? '').slice(0, 120) || '(sin texto)')}</div>
