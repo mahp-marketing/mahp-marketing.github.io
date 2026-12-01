@@ -19,6 +19,7 @@ import { renderPanelMetaInsights } from './shared/metaInsights.js';
 import { renderPanelMetaAds } from './shared/metaAds.js';
 import { renderContactos } from './shared/contactos.js';
 import { renderSocialHub } from './shared/socialHub.js';
+import { renderSeguimientoRespuestas } from './shared/respuestas.js';
 import { renderAsistenteIA } from './shared/asistenteIA.js';
 import { cargarTablaAvances } from './shared/avances.js';
 
@@ -139,6 +140,7 @@ window.editarCampania = (campaignId) => editarCampania(supabaseClient, campaignI
     if (nombre === 'social-hub' && !hubInicializado) {
       hubInicializado = true;
       renderSocialHub(supabaseClient, companyId, resultado.profile, 'socialHubContenedor');
+      renderSeguimientoRespuestas(supabaseClient, companyId, 'seguimientoRespuestas');
       renderAsistenteIA(supabaseClient, companyId, resultado.profile, 'asistenteIAContenedor');
     }
   };

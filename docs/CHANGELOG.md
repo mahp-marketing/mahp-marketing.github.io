@@ -10,6 +10,25 @@
 
 ---
 
+## 2026-11-30 — Producto: seguimiento de respuestas en Social Hub (v43)
+
+- **[Feature]** Tarjeta **⏱️ Seguimiento de respuestas** en Social Hub (admin, director y colaborador), parecida al indicador de Instagram "Seguimiento de respuestas a mensajes". Muestra:
+  - **Nivel** al estilo de Instagram: "Nivel alto" si responde más del 90% en menos de 10 min; "menos de una hora" si responde más del 75% en menos de 1 h; luego "unas horas" y "un día o más".
+  - % de mensajes respondidos en menos de 10 min y en menos de 1 h, con una barra que marca la meta, el tiempo típico (mediana) y los mensajes sin respuesta.
+  - **Qué falta para el siguiente nivel**: cuántas respuestas a tiempo faltaron con los mismos mensajes, las horas más lentas del día y consejos que apuntan a herramientas de MAHP (modo automático, preguntas frecuentes) y de Instagram (bienvenida, preguntas al iniciar un chat).
+  - **🤖 Respuestas con la IA de MAHP**: % de mensajes que contestó la IA y cuántos el equipo, respuestas de IA por cada mensaje recibido, y tiempo típico de la IA contra el del equipo.
+  - Filtros por red (todas, Instagram, Facebook) y periodo (7, 30 o 90 días).
+- **[Cálculo]** `message_response_stats(company_id, días)` (`supabase_schema_v43.sql`, SECURITY INVOKER: usa el RLS del usuario):
+  - Un "mensaje recibido" es el primer mensaje del cliente después de una respuesta del negocio; los mensajes seguidos cuentan como uno.
+  - Su respuesta es el primer mensaje saliente siguiente, ya sea del equipo (desde MAHP o desde la app de Meta) o de la IA.
+  - Los mensajes sin respuesta de menos de 1 h todavía no cuentan.
+  - Meta no publica por API su indicador, así que el de MAHP puede variar un poco del de Instagram.
+- **[Ajuste v44]** `supabase_schema_v44.sql` cambia qué cuenta como "sin respuesta":
+  - Las despedidas cortas sin contestar ("gracias", "ok", "perfecto") ya no cuentan, porque no piden respuesta.
+  - Tampoco cuentan las conversaciones sin **ninguna** respuesta registrada en MAHP. En La Casa del Centro eran 192 de 217, casi todas del 2 al 22 de noviembre; pudieron contestarse fuera de MAHP antes de que se guardaran esas respuestas.
+  - Ambas cifras se muestran aparte en la tarjeta.
+  - Resultado en La Casa del Centro (Instagram, 30 días): pasa de 43% a **67% en menos de 1 h**, y 93% el mismo día. Instagram indica "más del 75%".
+
 ## 2026-11-30 — Producto: celular — barra de pestañas completa y conversación a pantalla completa en Social Hub
 
 - **Barra de abajo:** las 7 pestañas de Empresa caben a lo ancho (texto en 2 renglones si hace falta, 9 px). Antes medían 64 px cada una y "Social Hub" quedaba fuera de la pantalla; deslizar la barra no era evidente (reportado en iPhone).

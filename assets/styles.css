@@ -2941,3 +2941,9 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #4f46e5); out
   .gi-capa, .gi-dedo { transition: none; }
   .gi-dedo.toca, .gi-inicio.on .gi-icono-mahp { animation: none; }
 }
+/* Seguimiento de respuestas (v43) */
+.rs-cabecera { border-left: 4px solid; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); margin-top: 8px; }
+.rs-titulo { font-size: 17px; font-weight: 700; }
+.rs-barra { position: relative; height: 6px; border-radius: 3px; background: var(--surface-2); margin: 6px 0 2px; overflow: visible; }
+.rs-barra-valor { height: 100%; border-radius: 3px; background: #38bdf8; }
+.rs-barra-meta { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text-muted); }

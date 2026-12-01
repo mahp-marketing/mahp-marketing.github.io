@@ -21,6 +21,7 @@ import { renderizarGridKpis, cargarSeguidoresParaKpis } from './shared/kpis.js';
 import { renderizarAvanceColaboradores } from './shared/colaboradores.js';
 import { mostrarFichaActividad } from './shared/fichaActividad.js';
 import { renderSocialHub } from './shared/socialHub.js';
+import { renderSeguimientoRespuestas } from './shared/respuestas.js';
 import { renderConsumoEmpresa } from './shared/consumoIA.js';
 import { renderAsistenteIA } from './shared/asistenteIA.js';
 import { renderConexionesSociales } from './shared/conexionesSociales.js';
@@ -480,6 +481,7 @@ window.toggleSeccionIA = function() {
       hubInicializado = true;
       renderConexionesSociales(supabaseClient, companyId, miPerfil, 'conexionesSocialesContenedor');
       renderSocialHub(supabaseClient, companyId, miPerfil, 'socialHubContenedor');
+      renderSeguimientoRespuestas(supabaseClient, companyId, 'seguimientoRespuestas');
       renderAsistenteIA(supabaseClient, companyId, miPerfil, 'asistenteIAContenedor');
     }
     // El consumo se relee cada vez que se abre la pestaña (cambia con cada sugerencia).
