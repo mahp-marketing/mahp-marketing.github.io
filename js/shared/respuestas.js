@@ -14,7 +14,7 @@
 import { sHtml as s } from '../ui.js';
 import { insights, metricas, NIVELES, pct, textoMinutos } from './respuestasCalculo.js';
 
-const est = { supabase: null, companyId: null, cont: null, dias: 30, red: 'total', gran: 'dia', datos: null, cargando: false };
+const est = { supabase: null, companyId: null, cont: null, dias: 30, red: 'total', gran: 'semana', datos: null, cargando: false };
 const REDES = { total: 'Todas', instagram: '📸 Instagram', facebook: '📘 Facebook' };
 const GRAN = { dia: 'Día', semana: 'Semana', mes: 'Mes' };
 

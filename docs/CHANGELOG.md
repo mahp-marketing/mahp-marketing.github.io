@@ -25,7 +25,7 @@
     - **automatización**: % de IA contra el equipo, y el tiempo promedio de cada uno.
   - **Gráficas de tendencia** por día, semana o mes: tiempo de respuesta, % respondido y % en menos de 1 h, automatización, respuestas de IA por mensaje.
   - **Insights automáticos**: conversaciones pendientes por más de 24 h, cambio del tiempo promedio, fines de semana más lentos, horas lentas, nivel de automatización, siguiente nivel, promedio inflado.
-  - Filtros por red y por periodo de 7, 30 o 90 días. Se adapta al celular.
+  - Filtros por red y por periodo de 7, 30 o 90 días; la vista inicial es por semana, porque por día las gráficas se veían muy accidentadas. Se adapta al celular.
 - **[DB]** `supabase_schema_v46.sql`: `message_response_timeseries(company_id, días, granularidad, red)`, de solo lectura.
   - Es SECURITY DEFINER con autorización explícita por empresa.
   - Devuelve el periodo actual, el anterior, las series, la comparación entre semana y fin de semana, las horas y los pendientes por más de 24 h.
