@@ -89,6 +89,8 @@ const ETIQUETAS_EVENTO = {
   ai_respuesta_enviada_auto: 'Respuesta automática enviada',
   ai_escalada: 'Conversación transferida a una persona',
   terminos_aceptados: 'Términos de la comunidad aceptados',
+  terminos_publicados: 'Términos de la comunidad publicados',
+  comunidad_abandonada: 'Empresa dejó la comunidad MAHP',
   promocion_enviada: 'Promoción enviada (24 h)',
   contenido_guardado: 'Contenido guardado en la biblioteca',
   contenido_quitado: 'Contenido quitado de la biblioteca',

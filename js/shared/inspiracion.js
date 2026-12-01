@@ -7,7 +7,7 @@
 // su "patrón detectado" (IA) y el botón "✨ Generar versión adaptada".
 // Columna derecha — 🔥 Tendencias externas: fase 3 (YouTube Shorts y
 // cuentas de Instagram elegidas).
-import { sHtml as s, showToast } from '../ui.js';
+import { sHtml as s, showToast, showConfirm } from '../ui.js';
 
 const GIROS = {
   restaurante: 'Restaurante', cafeteria: 'Cafetería', retail: 'Retail', belleza: 'Belleza', servicios: 'Servicios',
@@ -82,6 +82,11 @@ function avisos() {
       ? `<div class="mi-aviso" style="margin:0 0 8px;">Tu empresa aún no participa en la comunidad MAHP: su contenido no se comparte. Para participar, lee y acepta los términos.
           <button class="mi-actualizar" data-accion="ver-terminos" style="margin-left:6px;">Leer términos</button></div>`
       : '<p class="mi-tile-nota" style="margin:0 0 8px;">Tu empresa aún no participa en la comunidad: el administrador debe aceptar los términos.</p>');
+  } else {
+    // Punto 9 de los términos: salir en cualquier momento (v48).
+    partes.push(`<p class="mi-tile-nota" style="margin:0 0 8px;">✅ Tu empresa participa en la comunidad MAHP (términos versión ${s(est.terminos.version)}).
+      <button class="cm-link" style="color:var(--indigo,#4f46e5);" data-accion="ver-terminos">Ver términos</button>
+      ${esAdmin() ? '<button class="cm-link" data-accion="salir">Dejar de participar</button>' : ''}</p>`);
   }
   return partes.join('');
 }
@@ -170,8 +175,8 @@ function abrirTerminos() {
     <div class="mi-tile-nota">Versión ${s(t.version)} · publicada el ${s(new Date(t.published_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' }))}</div>
     <div class="insp-terminos">${s(t.body)}</div>
     <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:10px;">
-      <button class="mi-actualizar" data-cerrar>Ahora no</button>
-      <button class="btn-auto" style="width:auto; margin:0;" data-aceptar>Acepto los términos</button>
+      <button class="mi-actualizar" data-cerrar>${est.aceptados || !esAdmin() ? 'Cerrar' : 'Ahora no'}</button>
+      ${est.aceptados || !esAdmin() ? '' : '<button class="btn-auto" style="width:auto; margin:0;" data-aceptar>Acepto los términos</button>'}
     </div></div>`;
   document.body.appendChild(ov);
   ov.addEventListener('click', async e => {
@@ -206,6 +211,14 @@ async function manejarClic(e) {
   const { accion } = b.dataset;
   if (accion === 'dias') { est.dias = Number(b.dataset.dias); await cargarItems(); return; }
   if (accion === 'ver-terminos') { abrirTerminos(); return; }
+  if (accion === 'salir') {
+    if (!(await showConfirm('¿Dejar de participar en la comunidad MAHP? El contenido de tu empresa deja de mostrarse a las demás de inmediato. Puedes volver a participar aceptando los términos.'))) return;
+    const { error } = await est.supabase.rpc('leave_platform_terms');
+    if (error) { showToast(error.message, 'error'); return; }
+    showToast('Tu empresa dejó de participar en la comunidad');
+    await cargar();
+    return;
+  }
   if (accion === 'copiar') {
     try { await navigator.clipboard.writeText(b.dataset.texto); showToast('Copiado'); } catch { showToast('No se pudo copiar', 'error'); }
     return;

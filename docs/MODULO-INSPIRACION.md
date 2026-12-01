@@ -77,4 +77,5 @@
 
 - **Fase 3:** YouTube Shorts (requiere una clave de YouTube Data API) y cuentas de Instagram de referencia.
 - **Fase 4:** 🚀 Oportunidades detectadas, motor 40/40/20, Top 10 diarios e Índice de Inspiración (0–100).
-- **Texto legal:** lo debe aportar MAHP.
+- **Texto legal:** se publicó la versión 2026-12 el 2026-12-01, aprobada por el PO. Los datos entre [corchetes] se llenan al iniciar la fase de comercialización, con una versión nueva que las empresas deberán aceptar otra vez.
+- **Dejar de participar:** `leave_platform_terms()` (v48), con efecto inmediato.

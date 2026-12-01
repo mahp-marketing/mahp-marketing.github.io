@@ -10,6 +10,17 @@
 
 ---
 
+## 2026-12-01 — Producto: términos de la comunidad publicados (2026-12) y "Dejar de participar" (v48)
+
+- **[Legal]** El PO aprobó el borrador de los **Términos de la comunidad de inspiración MAHP** y lo publiqué en `platform_terms` como versión **2026-12**, con 3,404 caracteres; queda registrado en `audit_log` como `terminos_publicados`.
+  - El borrador se armó revisando cláusulas comparables de Sprout Social, Later, Hootsuite y Metricool, y la LFPDPPP de 2025.
+  - **Fase de prueba:** los datos entre [corchetes] (razón social, ciudad, correo de contacto, fecha y mecanismo de salida) se dejan sin llenar a propósito. Se completarán, con una versión nueva, cuando el PO inicie la fase de comercialización. Se recomienda revisión de un abogado antes de esa fase.
+- **[Feature]** **Dejar de participar** (punto 9 de los términos), con `leave_platform_terms()` en `supabase_schema_v48.sql`, solo para company_admin.
+  - Borra la aceptación de la empresa, quita **de inmediato** su contenido del ranking (`inspiration_items`) y lo registra como `comunidad_abandonada`.
+  - En Inspiración, una empresa que participa ve "✅ participa" con **Ver términos** y **Dejar de participar**.
+  - El modal de términos solo ofrece "Acepto" a un admin cuya empresa aún no los ha aceptado.
+- **[Admin]** Etiquetas legibles en la actividad: `terminos_publicados` y `comunidad_abandonada`.
+
 ## 2026-12-01 — Documentación: RFC-001 Predictive Calendar (propuesta)
 
 - **[Diseño]** `docs/RFC-001-PREDICTIVE-CALENDAR.md`: calendario predictivo semanal/quincenal/mensual con Predictive Score, confianza, "¿Por qué?", aprendizaje predicción → resultado y Predictive Accuracy. Sin código ni migraciones: pendiente de las decisiones D1–D9 del PO.
