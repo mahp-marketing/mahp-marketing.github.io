@@ -381,6 +381,8 @@ async function abrirConversacion(supabase, convId, companyId, perfil, { sinSincr
 
   const right = document.getElementById(`hub-right-${companyId}`);
   if (!right) return;
+  // En celular la conversación abierta reemplaza a la lista (CSS .conv-abierta).
+  right.closest('.hub-wrapper')?.classList.add('conv-abierta');
   right.innerHTML = '<div class="hub-empty"><p>Cargando…</p></div>';
 
   const { data: conv, error } = await supabase
@@ -628,6 +630,9 @@ window.guardarComoRespuesta = async function (msgId, convId) {
 
 window.abrirConversacion = function (convId, companyId) {
   abrirConversacion(window._supabaseHub, convId, companyId, window._perfilActual);
+  // Clic del usuario en celular: llevar la conversación a la vista completa.
+  const wrapper = document.getElementById(`hub-right-${companyId}`)?.closest('.hub-wrapper');
+  if (wrapper && window.matchMedia('(max-width: 700px)').matches) wrapper.scrollIntoView({ block: 'start' });
 };
 
 // Selector real de colaborador: reemplaza el botón "Asignar" por un
@@ -750,6 +755,7 @@ export async function renderSocialHub(supabase, companyId, perfil, idContenedor)
         </div>
         <div class="conv-list" id="conv-list-${companyId}">cargando...</div>
       </div>
+      <button type="button" class="hub-volver" onclick="this.closest('.hub-wrapper').classList.remove('conv-abierta')">← Conversaciones</button>
       <div class="hub-right" id="hub-right-${companyId}">
         <div class="hub-empty">
           <div style="font-size:32px;">💬</div>

@@ -10,6 +10,11 @@
 
 ---
 
+## 2026-11-30 — Producto: celular — barra de pestañas completa y conversación a pantalla completa en Social Hub
+
+- **Barra de abajo:** las 7 pestañas de Empresa caben a lo ancho (texto en 2 renglones si hace falta, 9 px). Antes medían 64 px cada una y "Social Hub" quedaba fuera de la pantalla; deslizar la barra no era evidente (reportado en iPhone).
+- **Social Hub (≤ 700 px, `js/shared/socialHub.js` + `.conv-abierta`):** antes lista (300 px) y conversación (400 px) se apilaban y el chat quedaba de unos pocos renglones debajo de la cabecera, el análisis de IA y el aviso de 24 h. Ahora la lista ocupa la pantalla; al tocar una conversación, esta la reemplaza a casi toda la altura (lleva la vista hasta ella) y **← Conversaciones** regresa a la lista. Botones Historial/Asignar/Resolver en un renglón bajo el nombre; el panel de análisis y sugerencia de IA se limita a ~1/3 y se desplaza por dentro. En escritorio no cambia nada.
+
 ## 2026-11-30 — Producto: guía animada "Cómo instalar MAHP" en el inicio de sesión
 
 - `login.html`: botón **📲 ¿Cómo instalar MAHP en tu celular? Ver simulación ▶** debajo de la tarjeta de inicio de sesión (se oculta si ya se abrió como app).
