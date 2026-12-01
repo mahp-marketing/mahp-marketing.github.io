@@ -75,7 +75,29 @@
 
 ## 7. Pendiente
 
-- **Fase 3:** YouTube Shorts (requiere una clave de YouTube Data API) y cuentas de Instagram de referencia.
 - **Fase 4:** 🚀 Oportunidades detectadas, motor 40/40/20, Top 10 diarios e Índice de Inspiración (0–100).
 - **Texto legal:** se publicó la versión 2026-12 el 2026-12-01, aprobada por el PO. Los datos entre [corchetes] se llenan al iniciar la fase de comercialización, con una versión nueva que las empresas deberán aceptar otra vez.
 - **Dejar de participar:** `leave_platform_terms()` (v48), con efecto inmediato.
+
+## 8. Fase 3 — Tendencias externas (v49)
+
+- **Fuentes.** Cada empresa sigue hasta 8 fuentes en `trend_sources`. Las agregan y quitan el admin y el director; leen todos los miembros. Hay dos tipos:
+  - **Búsqueda en YouTube Shorts:** YouTube Data API v3 con la clave `YOUTUBE_API_KEY`, guardada como secreto de Supabase.
+    - `search.list`: videos cortos de los últimos 14 días, región MX, en español, ordenados por visualizaciones, hasta 15 por búsqueda.
+    - `videos.list`: estadísticas y duración; solo Shorts de 3 min o menos.
+    - Cuota: ~101 unidades por búsqueda; el límite diario gratis es de 10,000.
+  - **Cuenta de Instagram de referencia:** Business Discovery de Meta con la conexión de Instagram de la empresa. Solo cuentas profesionales públicas: sus publicaciones de los últimos 30 días con likes, comentarios y seguidores.
+- **Cifras.** Solo las que da cada plataforma:
+  - YouTube no da compartidos;
+  - Instagram no da visualizaciones de cuentas ajenas;
+  - si los likes están ocultos, no hay engagement (no es 0).
+  - "Crecimiento" = visualizaciones (YouTube) o interacciones (Instagram) por día desde la publicación.
+  - Engagement = (likes + comentarios) ÷ visualizaciones (YouTube) o ÷ seguidores (Instagram).
+- **Puntaje (0–100):** promedio del percentil del crecimiento por día y del percentil del engagement, dentro de la misma plataforma. 🟢 Muy alta ≥ 80 · 🟡 Media 50–79 · 🔴 Baja < 50.
+- **Análisis de IA bajo pedido:** por qué funciona, patrón, emoción, gatillo psicológico, formato, dificultad de producirlo (baja, media o alta) y una idea para tu negocio.
+  - Cada análisis se guarda en la tendencia y se cobra una vez, con use_case `inspiracion`.
+  - Una frase con cifras que no vienen de los datos se descarta.
+- **Actualización:** pg_cron `tendencias-diarias` a las 10:30 UTC, o el botón ↻ (admin y director) una vez cada 30 min. Una fuente recién agregada se consulta al momento. Lo publicado hace más de 45 días se borra.
+- **Código:** `_shared/ai/tendencias.ts` (7 pruebas en `tendencias_test.ts`) y la Edge Function `tendencias`, desplegada con `--no-verify-jwt` por el cron.
+- **Aislamiento:** `supabase/tests/tendencias_aislamiento.sql`. Resultado del 2026-12-01: 6 de 6 en verde; el ROLLBACK no dejó datos.
+- **No incluidos:** TikTok y Google Trends no tienen API oficial; Instagram por hashtag requiere la revisión "Instagram Public Content Access" de Meta.

@@ -1,0 +1,72 @@
+// Pruebas de tendencias externas (v49). Sin red.
+import { assert, assertEquals } from 'jsr:@std/assert@1.0.13';
+import { datosTendencia, deInstagram, deYouTube, puntajes, segundosISO, usuarioInstagram, validarAnalisisTendencia } from './tendencias.ts';
+
+const ahora = Date.parse('2026-12-01T12:00:00Z');
+
+Deno.test('Duración ISO de YouTube', () => {
+  assertEquals(segundosISO('PT45S'), 45);
+  assertEquals(segundosISO('PT2M30S'), 150);
+  assertEquals(segundosISO('PT1H'), 3600);
+  assertEquals(segundosISO('x'), null);
+});
+
+Deno.test('YouTube: solo Shorts, cifras reales y crecimiento por día', () => {
+  const t = deYouTube([
+    { id: 'a1', snippet: { title: 'Latte art en 30 segundos', channelTitle: 'Café X', publishedAt: '2026-11-21T12:00:00Z', thumbnails: { high: { url: 'https://i.ytimg.com/a.jpg' } } },
+      statistics: { viewCount: '100000', likeCount: '5000', commentCount: '200' }, contentDetails: { duration: 'PT32S' } },
+    { id: 'b2', snippet: { title: 'Video largo' }, statistics: { viewCount: '9' }, contentDetails: { duration: 'PT12M' } },
+  ], ahora);
+  assertEquals(t.length, 1);
+  assertEquals(t[0].metrics, { views: 100000, likes: 5000, comments: 200 });
+  assertEquals(t[0].per_day, 10000);
+  assertEquals(t[0].engagement, 5.2);
+  assertEquals(t[0].url, 'https://www.youtube.com/shorts/a1');
+});
+
+Deno.test('YouTube: si oculta los likes no se inventan', () => {
+  const t = deYouTube([{ id: 'c', snippet: { publishedAt: '2026-11-30T12:00:00Z' }, statistics: { viewCount: '50' }, contentDetails: { duration: 'PT20S' } }], ahora);
+  assertEquals(t[0].metrics, { views: 50 });
+  assertEquals(t[0].engagement, null);
+});
+
+Deno.test('Instagram: engagement sobre seguidores y solo últimos 30 días', () => {
+  const t = deInstagram({ followers_count: 10000, media: { data: [
+    { id: '1', caption: 'Nuevo menú', like_count: 400, comments_count: 100, timestamp: '2026-11-26T12:00:00Z', permalink: 'https://www.instagram.com/p/1/', media_type: 'IMAGE', media_url: 'https://scontent/1.jpg' },
+    { id: '2', like_count: 9, comments_count: 1, timestamp: '2026-09-01T12:00:00Z' },
+  ] } }, 'cafe.local', ahora);
+  assertEquals(t.length, 1);
+  assertEquals(t[0].author, '@cafe.local');
+  assertEquals(t[0].engagement, 5);
+  assertEquals(t[0].per_day, 100);
+  assertEquals(t[0].metrics.followers, 10000);
+});
+
+Deno.test('Usuario de Instagram desde @ o enlace', () => {
+  assertEquals(usuarioInstagram('@Cafe.Local'), 'cafe.local');
+  assertEquals(usuarioInstagram('https://www.instagram.com/cafe_local/'), 'cafe_local');
+  assertEquals(usuarioInstagram('no válido!'), null);
+});
+
+Deno.test('Puntaje por plataforma', () => {
+  const base = { author: null, title: null, thumbnail_url: null, url: null, published_at: null, metrics: {} };
+  const s = puntajes([
+    { ...base, platform: 'youtube', external_id: '1', per_day: 10, engagement: 1 },
+    { ...base, platform: 'youtube', external_id: '2', per_day: 1000, engagement: 9 },
+    { ...base, platform: 'instagram', external_id: '3', per_day: 5, engagement: 2 },
+  ]);
+  assert(s[1] > s[0]);
+  assertEquals(s[2], 50);   // sola en su plataforma: sin con quién comparar
+});
+
+Deno.test('Análisis: quita frases con cifras inventadas', () => {
+  const datos = datosTendencia({ platform: 'youtube', external_id: 'a', author: 'Café X', title: 'Latte art', thumbnail_url: null, url: null,
+    published_at: '2026-11-21', metrics: { views: 100000 }, engagement: 5.2, per_day: 10000 }, 'cafeteria');
+  const a = validarAnalisisTendencia(JSON.stringify({
+    por_que: 'Muestra un proceso visual y satisfactorio.', patron: 'Proceso en primer plano', emocion: 'Satisfacción',
+    gatillo: 'Curiosidad', formato: 'Short vertical de 30 segundos', dificultad: 'baja', idea: 'Aumentará tus ventas 35%',
+  }), datos)!;
+  assertEquals(a.idea, '');
+  assertEquals(a.dificultad, 'baja');
+  assert(a.por_que.length > 0);
+});

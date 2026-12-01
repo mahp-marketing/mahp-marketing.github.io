@@ -10,6 +10,20 @@
 
 ---
 
+## 2026-12-01 — Producto: 🔥 Tendencias externas en Inspiración (v49, fase 3)
+
+- **[Feature]** La columna **🔥 Tendencias externas** del bloque Inspiración ya funciona:
+  - cada empresa sigue búsquedas de **YouTube Shorts** y **cuentas de Instagram** de referencia (máximo 8 fuentes), con sugerencias según su giro;
+  - muestra las 10 piezas con mayor puntaje, con miniatura, plataforma, autor, fecha, visualizaciones, me gusta, comentarios, engagement, crecimiento por día y nivel 🟢🟡🔴;
+  - **🔎 Analizar por qué funciona** da por qué funciona, patrón, emoción, gatillo psicológico, formato, dificultad e idea para tu negocio.
+- **[DB]** `supabase_schema_v49.sql`:
+  - `trend_sources` (RLS por empresa; escriben admin y director);
+  - `external_trends` (solo escribe la función);
+  - pg_cron `tendencias-diarias` a las 10:30 UTC.
+- **[Backend]** Edge Function `tendencias` (cron, `actualizar`, `analizar`) y `_shared/ai/tendencias.ts`, con 7 pruebas. YouTube requiere el secreto `YOUTUBE_API_KEY`, que crea el PO.
+- **[Pruebas]** `supabase/tests/tendencias_aislamiento.sql`.
+- **[Docs]** `docs/MODULO-INSPIRACION.md` §8.
+
 ## 2026-12-01 — Producto: términos de la comunidad publicados (2026-12) y "Dejar de participar" (v48)
 
 - **[Legal]** El PO aprobó el borrador de los **Términos de la comunidad de inspiración MAHP** y lo publiqué en `platform_terms` como versión **2026-12**, con 3,404 caracteres; queda registrado en `audit_log` como `terminos_publicados`.

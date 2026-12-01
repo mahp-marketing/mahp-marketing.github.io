@@ -2984,3 +2984,7 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #4f46e5); out
 .insp-terminos { white-space: pre-wrap; font-size: 13px; max-height: 55vh; overflow-y: auto; margin-top: 10px; padding: 10px; border-radius: 8px; background: var(--surface-2); }
 @media (max-width: 800px) { .insp-cols { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .insp-card { grid-template-columns: 1fr; } }
+/* Tendencias externas (v49) */
+.insp-fuentes { display: flex; flex-wrap: wrap; gap: 6px; }
+.insp-fuente { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--surface-2); border: 0.5px solid var(--border); }
+.insp-fuente-error { border-color: #c2410c; }

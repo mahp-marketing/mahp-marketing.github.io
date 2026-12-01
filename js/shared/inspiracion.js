@@ -19,8 +19,24 @@ const METRICAS = [['reach', 'Alcance'], ['views', 'Visualizaciones'], ['likes', 
 const est = {
   supabase: null, companyId: null, cont: null, rol: null, industria: null,
   terminos: null, aceptados: false, dias: 30, giro: '', items: [], adaptaciones: {}, pidiendoPatrones: false,
+  fuentes: [], tendencias: [],
 };
 const esAdmin = () => ['company_admin', 'super_admin'].includes(est.rol);
+const editaFuentes = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
+
+// Búsquedas de YouTube sugeridas por giro (el admin puede cambiarlas).
+const SUGERENCIAS = {
+  restaurante: ['restaurante comida mexicana', 'receta rápida restaurante'],
+  cafeteria: ['cafetería latte art', 'café de especialidad'],
+  retail: ['tienda unboxing', 'tienda de ropa outfit'],
+  belleza: ['salón de belleza transformación', 'tutorial maquillaje'],
+  servicios: ['pequeño negocio detrás de cámaras', 'tips de negocio'],
+  salud: ['consultorio consejos de salud', 'nutrición tips'],
+  educacion: ['tips de estudio', 'escuela actividades'],
+  inmobiliaria: ['recorrido casa en venta', 'tips inmobiliarios'],
+  automotriz: ['taller mecánico tips', 'autos detallado'],
+  otro: ['pequeño negocio detrás de cámaras'],
+};
 const fmt = n => (n == null ? '—' : Number(n).toLocaleString('es-MX', { maximumFractionDigits: 1 }));
 
 export async function renderInspiracion(supabase, companyId, idCont) {
@@ -46,7 +62,20 @@ async function cargar() {
   est.industria = empresa?.industry ?? null;
   est.terminos = terminos ?? null;
   est.aceptados = Boolean(terminos && (aceptacion ?? []).some(a => a.terms_id === terminos.id));
+  await cargarExternas();
   await cargarItems();
+}
+
+// Tendencias externas (fase 3, v49).
+async function cargarExternas() {
+  const sb = est.supabase;
+  const [{ data: fuentes }, { data: tendencias }] = await Promise.all([
+    sb.from('trend_sources').select('id, kind, value, active, last_error, last_run_at').eq('company_id', est.companyId).order('created_at'),
+    sb.from('external_trends').select('id, platform, author, title, thumbnail_url, url, published_at, metrics, engagement, per_day, score, analysis')
+      .eq('company_id', est.companyId).order('score', { ascending: false }).limit(10),
+  ]);
+  est.fuentes = fuentes ?? [];
+  est.tendencias = tendencias ?? [];
 }
 
 async function cargarItems() {
@@ -110,12 +139,7 @@ function pintar() {
         <p class="mi-tile-nota">Ranking diario con el <strong>Score MAHP</strong> (0–100): visualizaciones, me gusta, comentarios, compartidos y guardados, comparado con piezas del mismo formato. Solo de empresas que aceptaron compartir; nunca se muestra quién lo publicó ni su texto.</p>
       </section>
       <section class="insp-col">
-        <div class="insp-col-cab"><h3>🔥 Tendencias externas</h3></div>
-        <div class="insp-proximo">
-          <p><strong>Próximamente.</strong> Aquí verás lo que funciona fuera de MAHP para tu giro:</p>
-          <ul class="cm-ul"><li>YouTube Shorts con más visualizaciones de tu tema.</li><li>Las publicaciones con más interacción de las cuentas de Instagram que elijas como referencia.</li></ul>
-          <p class="mi-tile-nota">TikTok y Google Trends no ofrecen un acceso oficial a sus tendencias, por eso no se incluyen.</p>
-        </div>
+        ${columnaExterna()}
       </section>
     </div>`;
   est.cont.querySelectorAll('[data-src]').forEach(div => {
@@ -150,6 +174,90 @@ function tarjeta(it) {
       ${ad ? vistaAdaptacion(ad) : ''}
     </div>
   </article>`;
+}
+
+// ── 🔥 Tendencias externas (fase 3) ──────────────────────────────
+function nivelTendencia(score) {
+  if (score == null) return ['Sin comparar', 'badge-slate'];
+  if (score >= 80) return ['🟢 Muy alta', 'badge-green'];
+  if (score >= 50) return ['🟡 Media', 'badge-amber'];
+  return ['🔴 Baja', 'badge-red'];
+}
+
+function columnaExterna() {
+  const fuentes = est.fuentes;
+  const sugeridas = (SUGERENCIAS[est.industria] ?? SUGERENCIAS.otro)
+    .filter(q => !fuentes.some(f => f.kind === 'youtube_busqueda' && f.value.toLowerCase() === q));
+  const chip = f => `<span class="insp-fuente ${f.last_error ? 'insp-fuente-error' : ''}" title="${s(f.last_error ?? (f.last_run_at ? `Actualizada ${new Date(f.last_run_at).toLocaleString('es-MX')}` : 'Aún sin consultar'))}">
+      ${f.kind === 'youtube_busqueda' ? '▶ YouTube' : '📸'} ${s(f.value)}${f.last_error ? ' ⚠️' : ''}
+      ${editaFuentes() ? `<button class="cm-link" data-accion="quitar-fuente" data-id="${f.id}" aria-label="Quitar fuente">✕</button>` : ''}</span>`;
+  const errores = fuentes.filter(f => f.last_error);
+  return `
+    <div class="insp-col-cab"><h3>🔥 Tendencias externas</h3>
+      ${editaFuentes() && fuentes.length ? '<button class="mi-actualizar" data-accion="actualizar-externas">↻ Actualizar</button>' : ''}</div>
+    <div class="insp-fuentes">${fuentes.map(chip).join('') || '<span class="mi-tile-nota">Aún no sigues ninguna fuente.</span>'}</div>
+    ${errores.length ? `<p class="mi-tile-nota" style="color:#c2410c;">⚠️ ${errores.map(f => `${s(f.value)}: ${s(f.last_error)}`).join(' · ')}</p>` : ''}
+    ${editaFuentes() ? `<div class="mi-filtros" style="margin:6px 0;">
+        <select id="insp-tipo-fuente" style="margin:0; width:auto;"><option value="youtube_busqueda">▶ Búsqueda en YouTube Shorts</option><option value="instagram_cuenta">📸 Cuenta de Instagram</option></select>
+        <input type="text" id="insp-valor-fuente" maxlength="80" placeholder="p. ej. café de especialidad o @cuenta" style="margin:0; width:auto; min-width:180px;">
+        <button class="mi-actualizar" data-accion="agregar-fuente">Agregar</button>
+      </div>
+      ${sugeridas.length && fuentes.length < 8 ? `<div class="mi-tile-nota">Sugerencias: ${sugeridas.map(q => `<button class="cm-link" style="color:var(--indigo,#4f46e5);" data-accion="sugerencia" data-q="${s(q)}">+ ${s(q)}</button>`).join(' ')}</div>` : ''}` : ''}
+    ${est.tendencias.length ? `<div class="insp-lista" style="margin-top:8px;">${est.tendencias.map(tarjetaExterna).join('')}</div>`
+      : `<p class="mi-rango">${fuentes.length ? 'Sin resultados todavía: pulsa ↻ Actualizar o espera la actualización diaria.' : 'Agrega búsquedas de YouTube o cuentas de Instagram de referencia para ver qué está funcionando.'}</p>`}
+    <p class="mi-tile-nota">Contenido público de YouTube Shorts (últimos 14 días) y de las cuentas de Instagram que elijas (últimos 30 días). Instagram no da las visualizaciones de cuentas ajenas ni YouTube los compartidos. TikTok y Google Trends no tienen acceso oficial.</p>`;
+}
+
+function tarjetaExterna(t) {
+  const m = t.metrics ?? {};
+  const [nivel, clase] = nivelTendencia(t.score);
+  const a = t.analysis;
+  return `<article class="insp-card">
+    <div class="mi-post-img insp-img" data-src="${s(t.thumbnail_url ?? '')}"><span class="insp-score" style="background:${t.score >= 80 ? '#0f7a3d' : t.score >= 50 ? '#b45309' : '#c2410c'};">${t.score ?? '—'}</span></div>
+    <div class="insp-cuerpo">
+      <div class="cm-badges"><span class="badge badge-slate">${t.platform === 'youtube' ? '▶ YouTube Shorts' : '📸 Instagram'}</span><span class="badge ${clase}">${nivel}</span></div>
+      <div style="font-weight:600; font-size:13px;">${s((t.title ?? '').slice(0, 120) || '(sin texto)')}</div>
+      <div class="mi-tile-nota">${s(t.author ?? '')}${t.published_at ? ` · ${s(new Date(t.published_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}` : ''}</div>
+      <div class="cm-mets">
+        <div class="cm-met"><span>Visualizaciones</span><strong ${m.views == null ? 'title="La plataforma no lo da"' : ''}>${fmt(m.views)}</strong></div>
+        <div class="cm-met"><span>Me gusta</span><strong>${fmt(m.likes)}</strong></div>
+        <div class="cm-met"><span>Comentarios</span><strong>${fmt(m.comments)}</strong></div>
+        <div class="cm-met"><span>Engagement</span><strong>${t.engagement == null ? '—' : `${fmt(t.engagement)}%`}</strong></div>
+        <div class="cm-met"><span>${t.platform === 'youtube' ? 'Visualizaciones/día' : 'Interacciones/día'}</span><strong>${fmt(t.per_day)}</strong></div>
+      </div>
+      <div class="cm-acciones" style="margin-top:0;">
+        ${a ? '' : `<button class="btn-auto insp-btn" data-accion="analizar-externa" data-id="${t.id}">🔎 Analizar por qué funciona</button>`}
+        ${t.url ? `<a class="mi-actualizar" href="${s(t.url)}" target="_blank" rel="noopener noreferrer">Ver ${t.platform === 'youtube' ? 'en YouTube' : 'en Instagram'} ↗</a>` : ''}
+      </div>
+      ${a ? `<div class="insp-adaptacion">
+        ${[['Por qué funciona', a.por_que], ['Patrón', a.patron], ['Emoción', a.emocion], ['Gatillo psicológico', a.gatillo], ['Formato', a.formato], ['Dificultad de producir', a.dificultad], ['Idea para tu negocio', a.idea]]
+          .filter(([, v]) => v).map(([k, v]) => `<div class="insp-campo"><div class="mi-tile-titulo">${k}</div><div>${s(v)}</div></div>`).join('')}
+      </div>` : ''}
+    </div>
+  </article>`;
+}
+
+async function agregarFuente(tipo, valor) {
+  const v = (valor ?? '').trim();
+  if (v.length < 2) { showToast('Escribe una búsqueda o una cuenta', 'error'); return; }
+  if (tipo === 'instagram_cuenta' && !/^@?[a-zA-Z0-9._]{1,30}$/.test(v.replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/\/.*$/, ''))) {
+    showToast('Escribe la cuenta como @usuario', 'error'); return;
+  }
+  const { error } = await est.supabase.from('trend_sources').insert({ company_id: est.companyId, kind: tipo, value: v.slice(0, 80) });
+  if (error) { showToast(error.code === '23505' ? 'Esa fuente ya está agregada' : error.message, 'error'); return; }
+  showToast('Fuente agregada: buscando tendencias…');
+  await actualizarExternas(true);
+}
+
+async function actualizarExternas(silencioso = false) {
+  const { data, error } = await est.supabase.functions.invoke('tendencias', { body: { action: 'actualizar', company_id: est.companyId } });
+  if (error) {
+    let msg = error.message;
+    try { const r = await error.context?.json?.(); if (r?.error) msg = r.error; } catch { /* sin cuerpo */ }
+    if (!silencioso) showToast(msg, 'error');
+  } else if (!silencioso) showToast(`Tendencias actualizadas (${data?.tendencias ?? 0})`);
+  await cargarExternas();
+  pintar();
 }
 
 function vistaAdaptacion(a) {
@@ -211,6 +319,34 @@ async function manejarClic(e) {
   const { accion } = b.dataset;
   if (accion === 'dias') { est.dias = Number(b.dataset.dias); await cargarItems(); return; }
   if (accion === 'ver-terminos') { abrirTerminos(); return; }
+  if (['agregar-fuente', 'sugerencia', 'quitar-fuente', 'actualizar-externas', 'analizar-externa'].includes(accion)) {
+    b.disabled = true;
+    try {
+      if (accion === 'agregar-fuente') await agregarFuente(est.cont.querySelector('#insp-tipo-fuente')?.value, est.cont.querySelector('#insp-valor-fuente')?.value);
+      else if (accion === 'sugerencia') await agregarFuente('youtube_busqueda', b.dataset.q);
+      else if (accion === 'actualizar-externas') { b.textContent = '⏳ Buscando…'; await actualizarExternas(); }
+      else if (accion === 'quitar-fuente') {
+        if (!(await showConfirm('¿Dejar de seguir esta fuente? Se quitan también sus tendencias.'))) return;
+        const { error } = await est.supabase.from('trend_sources').delete().eq('id', Number(b.dataset.id)).eq('company_id', est.companyId);
+        if (error) { showToast(error.message, 'error'); return; }
+        await cargarExternas();
+        pintar();
+      } else if (accion === 'analizar-externa') {
+        b.textContent = '⏳ Analizando…';
+        const { error } = await est.supabase.functions.invoke('tendencias', { body: { action: 'analizar', trend_id: Number(b.dataset.id), company_id: est.companyId } });
+        if (error) {
+          let msg = error.message;
+          try { const r = await error.context?.json?.(); if (r?.error) msg = r.error; } catch { /* sin cuerpo */ }
+          showToast(msg, 'error');
+        }
+        await cargarExternas();
+        pintar();
+      }
+    } finally {
+      if (b.isConnected) b.disabled = false;
+    }
+    return;
+  }
   if (accion === 'salir') {
     if (!(await showConfirm('¿Dejar de participar en la comunidad MAHP? El contenido de tu empresa deja de mostrarse a las demás de inmediato. Puedes volver a participar aceptando los términos.'))) return;
     const { error } = await est.supabase.rpc('leave_platform_terms');
