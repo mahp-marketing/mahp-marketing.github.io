@@ -2966,3 +2966,21 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #4f46e5); out
 .rs-mejora { border-left: 3px solid #f59e0b; }
 .rs-bien { border-left: 3px solid #22c55e; }
 @media (max-width: 600px) { .rs-escalon { font-size: 10px; } .rs-graficas { grid-template-columns: 1fr; } }
+
+/* Inspiración (v47) */
+#calendar + .card { margin-top: 16px; }
+.insp-cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; }
+.insp-col-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.insp-col-cab h3 { margin: 0; font-size: 15px; }
+.insp-lista { display: grid; gap: 10px; }
+.insp-card { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 12px; padding: 10px; border: 0.5px solid var(--border); border-radius: 12px; background: var(--surface); }
+.insp-img { position: relative; aspect-ratio: 4 / 5; border-radius: 8px; overflow: hidden; }
+.insp-score { position: absolute; top: 6px; right: 6px; color: #fff; font-weight: 700; font-size: 13px; padding: 2px 8px; border-radius: 999px; }
+.insp-cuerpo { display: grid; gap: 6px; align-content: start; }
+.insp-patron { font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); border-left: 3px solid #8b5cf6; }
+.insp-btn { width: auto !important; margin: 0 !important; justify-self: start; }
+.insp-adaptacion { margin-top: 4px; padding: 10px; border-radius: 10px; background: var(--surface-2); display: grid; gap: 6px; font-size: 13px; }
+.insp-proximo { padding: 14px; border: 0.5px dashed var(--border); border-radius: 12px; font-size: 13px; color: var(--text-secondary); }
+.insp-terminos { white-space: pre-wrap; font-size: 13px; max-height: 55vh; overflow-y: auto; margin-top: 10px; padding: 10px; border-radius: 8px; background: var(--surface-2); }
+@media (max-width: 800px) { .insp-cols { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .insp-card { grid-template-columns: 1fr; } }

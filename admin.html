@@ -55,6 +55,19 @@
           <tbody id="tablaEmpresas"></tbody>
         </table>
       </div>
+
+      <div class="card">
+        <h2>📜 Términos de la comunidad MAHP</h2>
+        <p style="font-size:0.85em; color:var(--text-muted); margin-top:-8px; margin-bottom:12px;">
+          Texto que cada empresa acepta para compartir su contenido en "Lo Mejor de MAHP". Pega aquí el texto legal aprobado. Una versión publicada no se edita: para cambiarla publica una nueva (las empresas deberán aceptarla de nuevo).
+        </p>
+        <div id="terminosActuales">Cargando...</div>
+        <input type="text" id="terminosVersion" placeholder="Versión (p. ej. 2026-12)" maxlength="40">
+        <input type="text" id="terminosTitulo" placeholder="Título (p. ej. Términos de la comunidad MAHP)" maxlength="200">
+        <textarea id="terminosTexto" rows="8" placeholder="Texto completo de los términos, aprobado por el área legal"></textarea>
+        <button onclick="publicarTerminos()"><i class="fa-solid fa-file-signature"></i> Publicar versión</button>
+        <p id="mensajeTerminos"></p>
+      </div>
     </div>
 
     <div id="tab-invitaciones" class="tab-panel">

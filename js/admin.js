@@ -88,6 +88,7 @@ const ETIQUETAS_EVENTO = {
   ai_reanudado: 'Respuestas automáticas reanudadas',
   ai_respuesta_enviada_auto: 'Respuesta automática enviada',
   ai_escalada: 'Conversación transferida a una persona',
+  terminos_aceptados: 'Términos de la comunidad aceptados',
   promocion_enviada: 'Promoción enviada (24 h)',
   contenido_guardado: 'Contenido guardado en la biblioteca',
   contenido_quitado: 'Contenido quitado de la biblioteca',
@@ -163,10 +164,40 @@ window.invitarAdminEmpresa = async function() {
   await Promise.all([cargarInvites(), cargarUsuarios()]);
 };
 
+// ── Términos de la comunidad (v47) ───────────────────────────────
+// El texto legal lo aporta MAHP; aquí solo se publica. Cada versión es
+// inmutable: publicar otra obliga a las empresas a aceptarla de nuevo.
+async function cargarTerminos() {
+  const cont = document.getElementById('terminosActuales');
+  if (!cont) return;
+  const [{ data: t }, { data: acept }] = await Promise.all([
+    supabaseClient.from('platform_terms').select('id, version, title, published_at').order('published_at', { ascending: false }).limit(1).maybeSingle(),
+    supabaseClient.from('company_terms_acceptance').select('company_id, terms_id'),
+  ]);
+  cont.innerHTML = t
+    ? `<p>Vigente: <strong>${sHtml(t.title)}</strong> · versión ${sHtml(t.version)} · publicada ${new Date(t.published_at).toLocaleDateString('es-MX')} · aceptada por <strong>${(acept ?? []).filter(a => a.terms_id === t.id).length}</strong> empresa(s).</p>`
+    : '<p class="mi-aviso">Aún no hay términos publicados: ninguna empresa comparte contenido.</p>';
+}
+
+window.publicarTerminos = async function() {
+  const version = document.getElementById('terminosVersion').value.trim();
+  const title = document.getElementById('terminosTitulo').value.trim();
+  const body = document.getElementById('terminosTexto').value.trim();
+  const msg = document.getElementById('mensajeTerminos');
+  if (!version || !title || body.length < 20) { msg.textContent = 'Completa versión, título y el texto.'; return; }
+  const { data: { user } } = await supabaseClient.auth.getUser();
+  const { error } = await supabaseClient.from('platform_terms').insert({ version, title, body, created_by: user?.id ?? null });
+  if (error) { msg.textContent = 'Error: ' + error.message; return; }
+  ['terminosVersion', 'terminosTitulo', 'terminosTexto'].forEach(id => { document.getElementById(id).value = ''; });
+  msg.textContent = '✅ Términos publicados. Los administradores de cada empresa verán el aviso para aceptarlos.';
+  await cargarTerminos();
+};
+
 (async function() {
   let resultado = await requireSession(['super_admin']);
   if (!resultado) return;
   await cargarEmpresas();
+  cargarTerminos();
   await cargarInvites();
   await cargarUsuarios();
   await cargarAuditoria();

@@ -8,6 +8,7 @@
     import { renderSocialHub } from './shared/socialHub.js';
     import { renderSeguimientoRespuestas } from './shared/respuestas.js';
     import { renderAsistenteIA } from './shared/asistenteIA.js';
+    import { renderInspiracion } from './shared/inspiracion.js';
 
     window.cerrarSesion = logout;
     configurarTabs();
@@ -291,6 +292,7 @@
       await Promise.all([
         cargarTareas(),
         cargarEstrategias(supabaseClient, miPerfil.company_id, 'listaEstrategias'),
-        configurarNotificaciones(supabaseClient, miPerfil.id)
+        configurarNotificaciones(supabaseClient, miPerfil.id),
+        renderInspiracion(supabaseClient, miPerfil.company_id, 'inspiracionPanel')
       ]);
     })();

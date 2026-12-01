@@ -13,6 +13,7 @@ import { renderFormMetas, cargarListaMetas } from './shared/metasSeguidores.js';
 import { renderPanelMetaInsights } from './shared/metaInsights.js';
 import { renderPanelMetaAds } from './shared/metaAds.js';
 import { renderContactos } from './shared/contactos.js';
+import { renderInspiracion } from './shared/inspiracion.js';
 import { cargarTablaAvances } from './shared/avances.js';
 import { renderFormIA } from './shared/ia.js';
 import { renderHistorialTareas } from './shared/historialTareas.js';
@@ -504,6 +505,7 @@ window.toggleSeccionIA = function() {
     renderPanelMetaInsights(supabaseClient, companyId, 'metaInsightsPanel'),
     renderPanelMetaAds(supabaseClient, companyId, miPerfil, 'metaAdsPanel'),
     renderContactos(supabaseClient, companyId, 'contactosPanel'),
+    renderInspiracion(supabaseClient, companyId, 'inspiracionPanel'),
     renderFormIA(supabaseClient, companyId, showToast),
     cargarKpis(),
     renderizarAvanceColaboradores(supabaseClient, companyId, 'avanceColaboradores', miPerfil),

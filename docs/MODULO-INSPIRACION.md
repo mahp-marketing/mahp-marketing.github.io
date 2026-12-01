@@ -1,0 +1,80 @@
+# Inspiración — Lo Mejor de MAHP
+
+> Bloque **💡 Inspiración** de la pestaña **Calendario** (`empresa.html`, `directivo.html`, `colaborador.html`).
+> v47 cubre las fases 1 y 2: base y Lo Mejor de MAHP. La fase 3 (tendencias externas) y la fase 4 (oportunidades e Índice de Inspiración) están pendientes.
+
+## 1. Auditoría y decisiones (PO, 2026-12-01)
+
+| Tema | Hallazgo | Decisión |
+|---|---|---|
+| Ubicación | No existía un "Calendario de Contenido" en Social Hub; el calendario es una pestaña aparte | El bloque va en la pestaña Calendario, debajo del calendario |
+| Giro | `companies` no tenía industria | Nueva columna `companies.industry`; la elige el company_admin |
+| Privacidad | Compartir contenido entre empresas rompe el aislamiento acordado; la imagen identifica al negocio | La autorización viene de aceptar los **términos de la comunidad** (para crecer como comunidad). Se comparte imagen, formato, red, giro, fecha y cifras; **nunca** el nombre de la empresa ni el texto. |
+| Texto legal | Ninguno aceptado hoy | **No se redacta aquí.** El super_admin lo pega y publica en Administración → "Términos de la comunidad MAHP". Sin términos publicados no se comparte nada. |
+| Fuentes externas | TikTok y Google Trends no tienen API oficial; Instagram por hashtag requiere revisión de Meta | Fase 3: YouTube Shorts (API oficial) y cuentas de Instagram elegidas por cada empresa (Business Discovery) |
+
+## 2. Modelo de datos (`supabase_schema_v47.sql`)
+
+- **`companies.industry`**: restaurante, cafetería, retail, belleza, servicios, salud, educación, inmobiliaria, automotriz u otro. Se cambia con `set_company_industry()`, solo company_admin o super_admin.
+- **`platform_terms`**: versiones publicadas de los términos.
+  - Todos los usuarios con sesión las leen; solo el super_admin publica.
+  - Una versión no se edita: para cambiarla se publica otra.
+- **`company_terms_acceptance`**: qué empresa aceptó qué versión, quién y cuándo.
+  - Se acepta con `accept_platform_terms()`, solo el company_admin y solo la versión vigente.
+  - La aceptación queda en `audit_log` como `terminos_aceptados`.
+- **`inspiration_items`**: caché diaria del ranking.
+  - El navegador no puede leer la tabla. Guarda `source_company`, `media_id` y `caption` solo para el cálculo y la IA.
+- **`get_mahp_inspiration(días, giro, límite)`**: la única lectura para el navegador.
+  - Devuelve formato, red, giro, fecha, miniatura, cifras, engagement, score, patrón y `es_mia`.
+  - Nunca devuelve la empresa, el `media_id` ni el texto.
+- **`inspiration_adaptations`**: versiones adaptadas, privadas de cada empresa.
+- **`ai_usage.use_case`** admite `inspiracion`.
+
+## 3. Ranking y anonimización
+
+- **Quiénes participan:** solo las empresas activas que aceptaron la **versión vigente** de los términos (`sharing_companies()`). Si se publica una versión nueva, nadie comparte hasta que la acepte.
+- **Qué piezas entran:** publicaciones y reels de los últimos 7, 30 o 90 días con cifras y que sigan disponibles. Las historias no entran, porque no tienen me gusta ni comentarios.
+- **Score MAHP:**
+  - puntos = visualizaciones × 0.1 + likes × 1 + comentarios × 3 + compartidos × 5 + guardados × 5;
+  - el score (0–100) es el percentil de esos puntos dentro del mismo formato (reel o publicación) y periodo.
+- **Engagement** = (likes + comentarios + compartidos + guardados) ÷ alcance × 100.
+- **Caché:** `refresh_mahp_inspiration()` corre con pg_cron `inspiracion-diaria` a las 11:00 UTC, después de `meta-insights`. Guarda 7 días y reutiliza el patrón ya detectado para una misma pieza.
+
+## 4. Inteligencia artificial (Edge Function `inspiracion`)
+
+- **`patrones`:** una llamada por lote de hasta 10 piezas sin patrón, comparadas entre sí.
+  - Se cobra a la empresa que abrió la vista; el resultado queda en la caché del día para todas.
+  - Cada pieza se intenta una vez por día.
+  - Se descarta el patrón si trae cifras que no vienen de los datos o si copia 7 o más palabras seguidas del texto original.
+- **`adaptar`:** produce idea, gancho, guion, copy, CTA, hashtags y formato para el negocio del usuario.
+  - Usa el giro y la información que el negocio publicó en "Información para la IA".
+  - Precios, horarios y productos solo salen de ahí; si faltan, la IA usa `[dato]`.
+  - Se rechaza y se reintenta una vez si trae cifras sin fuente o si copia la referencia.
+  - Se guarda en `inspiration_adaptations`.
+- **Lógica pura y validaciones:** `_shared/ai/inspiracion.ts`, con pruebas en `inspiracion_test.ts` (5).
+
+## 5. Interfaz
+
+`js/shared/inspiracion.js`, un bloque desplegable como los demás:
+- **Avisos:** elegir el giro (admin), términos sin publicar, o "Leer términos" para aceptarlos (admin).
+- **Columna 🏆 Lo Mejor de MAHP:** filtros de 7, 30 o 90 días y por giro. Cada tarjeta muestra la miniatura con el score, formato, red, giro, fecha, alcance, visualizaciones, likes, comentarios, compartidos, guardados, engagement, el patrón detectado y **✨ Generar versión adaptada** (con "Copiar copy y hashtags").
+- **Columna 🔥 Tendencias externas:** marcada como "próximamente" (fase 3).
+- **Administración:** tarjeta "📜 Términos de la comunidad MAHP" para publicar versiones y ver cuántas empresas aceptaron.
+
+## 6. Pruebas
+
+- **Unitarias:** `inspiracion_test.ts` (5).
+- **Privacidad:** `supabase/tests/inspiracion_privacidad.sql`, dentro de una transacción con ROLLBACK, como el admin de una empresa con el límite de 8 s. Comprueba que:
+  - ve la pieza de otra empresa sin la empresa, el `media_id` ni el texto;
+  - no lee la caché ni las aceptaciones de otros;
+  - no publica términos ni los acepta por otra empresa;
+  - no cambia el giro de otra empresa;
+  - no ve versiones adaptadas ajenas;
+  - una empresa que no aceptó no aparece.
+- **Resultado del 2026-12-01:** 9 de 9 en verde. Se verificó que el ROLLBACK no dejó términos, aceptaciones, piezas ni giros de prueba.
+
+## 7. Pendiente
+
+- **Fase 3:** YouTube Shorts (requiere una clave de YouTube Data API) y cuentas de Instagram de referencia.
+- **Fase 4:** 🚀 Oportunidades detectadas, motor 40/40/20, Top 10 diarios e Índice de Inspiración (0–100).
+- **Texto legal:** lo debe aportar MAHP.

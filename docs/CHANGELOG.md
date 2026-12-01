@@ -10,6 +10,27 @@
 
 ---
 
+## 2026-12-01 — Producto: 💡 Inspiración — Lo Mejor de MAHP (v47, fases 1 y 2)
+
+- **[Decisiones del PO]**
+  - El bloque va en la pestaña **Calendario**.
+  - Compartir el contenido entre empresas se autoriza aceptando los **términos de la comunidad**. MAHP aporta el texto legal y el super_admin lo publica; sin términos publicados no se comparte nada.
+  - Se comparte la imagen, el formato, la red, el giro, la fecha y las cifras, nunca la empresa ni el texto.
+  - Las fuentes externas (YouTube Shorts y cuentas de Instagram elegidas) quedan para la fase 3.
+- **[Feature]** **🏆 Lo Mejor de MAHP**: ranking diario por **Score MAHP** (0–100), con filtros de 7, 30 o 90 días y por giro.
+  - Cada tarjeta muestra la miniatura, formato, red, giro, fecha, alcance, visualizaciones, me gusta, comentarios, compartidos, guardados y engagement.
+  - Incluye el **patrón detectado** por la IA y el botón **✨ Generar versión adaptada** (idea, gancho, guion, copy, CTA y hashtags), que usa solo los datos que el negocio publicó.
+- **[Feature]** El giro de cada empresa lo elige el admin. Los términos se aceptan desde el aviso del bloque, también en las empresas que ya existen. En el panel de administración hay una tarjeta nueva, **📜 Términos de la comunidad MAHP**, para publicar versiones.
+- **[DB]** `supabase_schema_v47.sql`:
+  - `companies.industry`, `platform_terms` y `company_terms_acceptance`;
+  - `inspiration_items`, una caché diaria cerrada al navegador que se lee con `get_mahp_inspiration`, función que no devuelve empresa ni texto;
+  - `inspiration_adaptations`, el use_case `inspiracion` y el pg_cron `inspiracion-diaria` a las 11:00 UTC.
+- **[IA]** Edge Function `inspiracion` (`patrones`, `adaptar`), con `_shared/ai/inspiracion.ts`:
+  - descarta cifras sin fuente y texto copiado de la referencia (7 o más palabras seguidas);
+  - 5 pruebas.
+- **[Pruebas]** `supabase/tests/inspiracion_privacidad.sql`.
+- **[Docs]** `docs/MODULO-INSPIRACION.md`.
+
 ## 2026-12-01 — Producto: Seguimiento de respuestas desplegable
 
 - **[UX]** La tarjeta **⏱️ Seguimiento de respuestas** de Social Hub ahora se despliega igual que las demás secciones: empieza contraída y se abre o se cierra con el botón **Mostrar ▾ / Ocultar ▴** de su título. Aplica en `empresa.html`, `directivo.html` y `colaborador.html`. Los datos se siguen calculando al abrir la pestaña, así que al desplegarla ya están listos.
