@@ -10,6 +10,10 @@
 
 ---
 
+## 2026-12-01 — Producto: Seguimiento de respuestas desplegable
+
+- **[UX]** La tarjeta **⏱️ Seguimiento de respuestas** de Social Hub ahora se despliega igual que las demás secciones: empieza contraída y se abre o se cierra con el botón **Mostrar ▾ / Ocultar ▴** de su título. Aplica en `empresa.html`, `directivo.html` y `colaborador.html`. Los datos se siguen calculando al abrir la pestaña, así que al desplegarla ya están listos.
+
 ## 2026-12-01 — Producto: métricas conversacionales en Social Hub (v46)
 
 - **[Decisiones del PO, 2026-12-01]**
