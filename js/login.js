@@ -35,8 +35,25 @@ async function irADashboard(userId) {
   window.location.href = roleHome(perfil.role);
 }
 
+// Un correo copiado de un enlace trae "mailto:" o espacios; se limpian.
+function correoLimpio() {
+  const el = document.getElementById('email');
+  el.value = el.value.trim().replace(/^mailto:/i, '').trim().toLowerCase();
+  return el.value;
+}
+
+// Mensajes de Supabase Auth más comunes, en español.
+function errorAuth(msg) {
+  if (/only request this after (\d+)/i.test(msg)) return `Espera ${msg.match(/after (\d+)/i)[1]} segundos antes de intentarlo otra vez.`;
+  if (/invalid format|unable to validate email/i.test(msg)) return 'El correo no tiene un formato válido.';
+  if (/invalid login credentials/i.test(msg)) return 'Correo o contraseña incorrectos.';
+  if (/email not confirmed/i.test(msg)) return 'Primero confirma tu correo con el enlace que te enviamos.';
+  if (/already registered/i.test(msg)) return 'Ese correo ya tiene cuenta. Inicia sesión.';
+  return msg;
+}
+
 window.iniciarSesion = async function() {
-  let email = document.getElementById('email').value;
+  let email = correoLimpio();
   let password = document.getElementById('password').value;
 
   if (!email || !password) {
@@ -46,7 +63,7 @@ window.iniciarSesion = async function() {
 
   let { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
   if (error) {
-    mostrarMensaje('No se pudo iniciar sesión: ' + error.message, true);
+    mostrarMensaje('No se pudo iniciar sesión: ' + errorAuth(error.message), true);
     return;
   }
 
@@ -54,7 +71,7 @@ window.iniciarSesion = async function() {
 };
 
 window.crearCuenta = async function() {
-  let email = document.getElementById('email').value;
+  let email = correoLimpio();
   let password = document.getElementById('password').value;
 
   if (!email || !password) {
@@ -64,7 +81,7 @@ window.crearCuenta = async function() {
 
   let { data, error } = await supabaseClient.auth.signUp({ email, password });
   if (error) {
-    mostrarMensaje('No se pudo crear la cuenta: ' + error.message, true);
+    mostrarMensaje('No se pudo crear la cuenta: ' + errorAuth(error.message), true);
     return;
   }
 

@@ -10,6 +10,11 @@
 
 ---
 
+## 2026-12-02 — Fix: inicio de sesión con correo pegado
+
+- `js/login.js`: el correo se limpia antes de enviarlo (quita "mailto:", espacios y mayúsculas). Un correo copiado de un enlace fallaba con "invalid format".
+- Los errores más comunes de Supabase Auth (espera entre intentos, formato inválido, credenciales incorrectas, correo sin confirmar, correo ya registrado) se muestran en español.
+
 ## 2026-12-02 — Legal: aviso de privacidad actualizado para la revisión de Meta
 
 - `privacidad.html`: el proveedor de IA es Anthropic (Claude), ya no Groq; se agrega Google (YouTube Data API) sin datos personales.
