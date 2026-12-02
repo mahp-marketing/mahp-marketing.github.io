@@ -10,6 +10,13 @@
 - [x] **Aviso de privacidad actualizado (2026-12-02):** Anthropic en lugar de Groq, los 13 permisos, comunidad de inspiración, tendencias de Instagram y YouTube, retención de 45 días.
 - [ ] **Cuenta de prueba para revisores:** un usuario de MAHP (empresa de prueba) con Facebook/Instagram de prueba conectados. La contraseña la crea el PO; nunca va en el repositorio.
 - [ ] **Videos:** uno por permiso, o uno largo que recorra varios y se suba en cada permiso.
+- [x] **Textos de los 12 permisos pegados en el formulario (2026-12-02)**, guardados como borrador. ads_read usa la opción "datos de rendimiento de los anuncios para paneles personalizados". pages_messaging ya tiene los pasos para reproducirlo. public_profile solo pide la casilla.
+- [ ] **Casillas "Confirmo que… se usará de acuerdo con el uso permitido"** en cada permiso: las marca el PO (es un compromiso legal).
+- [ ] **Marketing API Access Tier: 71 de 500 llamadas de prueba** (con 85 % de éxito). Sin eso no se puede enviar ese permiso. Opciones: esperar a que el cron de anuncios acumule llamadas (lento), hacer llamadas de prueba desde Herramientas → Explorador de la API Graph, o quitar ese permiso de esta solicitud y pedirlo después (ads_read funciona en acceso estándar mientras tanto).
+- [ ] **pages_messaging:** Meta pide que el revisor use una **cuenta real de Facebook con rol de "Evaluador"** en Roles de la app (no un usuario de prueba) y que se elija la página de prueba en el formulario.
+- [x] **Tratamiento de datos:** encargados Supabase, Inc. y Anthropic, PBC (servicios de TI, Estados Unidos; Supabase está en us-west-2). Solicitudes de seguridad nacional en 12 meses: "No".
+- [ ] **Responsable de los datos y país** (pregunta responsible-1/2) y **políticas ante solicitudes de autoridades** (requests-4): decisión del PO.
+- [ ] URL de condiciones del servicio en Configuración básica: vacía. Es opcional; no se redacta texto legal sin el PO.
 
 ## 1. Texto de cada permiso ("Describe how your app uses this permission")
 
