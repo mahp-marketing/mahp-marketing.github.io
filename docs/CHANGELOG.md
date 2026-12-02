@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-02 — Legal: aviso de privacidad actualizado para la revisión de Meta
+
+- `privacidad.html`: el proveedor de IA es Anthropic (Claude), ya no Groq; se agrega Google (YouTube Data API) sin datos personales.
+- Tabla de permisos de Meta con los 13 de la solicitud (estadísticas, anuncios solo lectura, business_management, acceso a contenido público de Instagram, public_profile).
+- Nueva sección 6, Comunidad de inspiración y contenido público: qué se comparte entre empresas que aceptan los términos, tendencias por hashtag sin usuario del autor, borrado a los 45 días. Las secciones siguientes se renumeran (eliminación de datos pasa a la 10; el ancla `#eliminar-datos` no cambia).
+- Datos de empresas conectadas (estadísticas, historias archivadas, campañas) y su conservación; perfil del contacto y ventana de 24 h.
+- `docs/META-REVISION-APP.md`: los textos de mensajería dicen que una persona revisa cada sugerencia (el envío automático sigue apagado); se quita la afirmación no verificada de que Anthropic no entrena con los datos.
+
 ## 2026-12-01 — Fix: miniaturas de tendencias por hashtag
 
 - **[Fix]** Las publicaciones por hashtag salían sin miniatura.
