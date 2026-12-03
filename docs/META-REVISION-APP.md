@@ -8,12 +8,17 @@
 ## 0. Antes de enviar (bloqueantes)
 
 - [x] **Aviso de privacidad actualizado (2026-12-02):** Anthropic en lugar de Groq, los 13 permisos, comunidad de inspiración, tendencias de Instagram y YouTube, retención de 45 días.
-- [ ] **Cuenta de prueba para revisores:** un usuario de MAHP (empresa de prueba) con Facebook/Instagram de prueba conectados. La contraseña la crea el PO; nunca va en el repositorio.
-- [ ] **Videos:** uno por permiso, o uno largo que recorra varios y se suba en cada permiso.
+- [x] **Empresa de prueba "MAHP Demo"** (2026-12-02): página de Facebook "MAHP Demo" (Cafetería, id 1447196021812445) conectada; asistente en modo Asistido con 3 entradas ficticias (información general, horario, menú). Usuario administrador: la cuenta de prueba del PO; la contraseña nunca va en el repositorio.
+- [ ] **Instrucciones para revisores:** falta escribir el usuario y la contraseña de prueba (los escribe el PO, o se pegan solo en el formulario de Meta). Antes se agregó la plataforma "Sitio web" (https://mahp-marketing.github.io/), requisito de Meta para esta sección.
+- [x] **Videos (2026-12-03), 11 de 12 subidos.** Grabados con capturas continuas del navegador (incluye la ventana emergente de Facebook) y convertidos a WebM con el ffmpeg de Playwright; Meta acepta WebM. Subtítulos en inglés.
+  - Conexión con Facebook Login for Business (MAHP Demo): pages_show_list, business_management, pages_manage_metadata.
+  - Messenger con la evaluadora Kimberly Hernandez Padilla → sugerencia de IA → envío → captura del Messenger del cliente: pages_messaging.
+  - Con La Casa del Centro (empresa real, autorizada por el PO; solo cifras, sin mensajes ni contactos): read_insights, ads_read, pages_read_engagement, instagram_manage_insights e instagram_basic (mismo video), Instagram Public Content Access (#restaurante + análisis de IA).
+- [ ] **instagram_manage_messages:** falta su video (necesita un DM de Instagram de prueba).
 - [x] **Textos de los 12 permisos pegados en el formulario (2026-12-02)**, guardados como borrador. ads_read usa la opción "datos de rendimiento de los anuncios para paneles personalizados". pages_messaging ya tiene los pasos para reproducirlo. public_profile solo pide la casilla.
-- [ ] **Casillas "Confirmo que… se usará de acuerdo con el uso permitido"** en cada permiso: las marca el PO (es un compromiso legal).
+- [x] **Casillas "Confirmo que… se usará de acuerdo con el uso permitido"** marcadas en los 12 permisos con autorización explícita del PO (2026-12-02).
 - [x] **Marketing API Access Tier quitado de esta solicitud** (71 de 500 llamadas de prueba). Se pedirá después; ads_read funciona con acceso estándar. Quedan 12 permisos.
-- [ ] **pages_messaging:** Meta pide que el revisor use una **cuenta real de Facebook con rol de "Evaluador"** en Roles de la app (no un usuario de prueba) y que se elija la página de prueba en el formulario.
+- [x] **pages_messaging:** página de prueba "MAHP Demo" elegida en el formulario; evaluadora con cuenta real: Kimberly Hernandez Padilla (rol Evaluador en Roles de la app).
 - [x] **Tratamiento de datos:** encargados Supabase, Inc. y Anthropic, PBC (servicios de TI, Estados Unidos; Supabase está en us-west-2). Solicitudes de seguridad nacional en 12 meses: "No".
 - [x] **Responsable de los datos:** Miguel Ángel Hernández Padilla, México (decisión del PO, 2026-12-02). Solicitudes de autoridades: política de minimización de datos (también en el aviso de privacidad, sección 7).
 - [ ] URL de condiciones del servicio en Configuración básica: vacía. Es opcional; no se redacta texto legal sin el PO.
