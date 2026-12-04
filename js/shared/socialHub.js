@@ -210,13 +210,13 @@ function mensajeHtml(m) {
   const icono = clase === 'cliente' ? '🧑' : clase === 'ia-msg' ? '✨' : '🧑‍💼';
   const adjunto = adjuntoHtml(m);
   return `
-    <div class="msg ${clase}" data-msg-id="${Number(m.id) || ''}">
+    <div class="msg ${clase}" data-msg-id="${Number(m.id) || ''}" data-dia="${claveDia(m.sent_at)}">
       <div class="msg-avatar">${icono}</div>
-      <div class="${adjunto ? 'msg-media-wrap' : ''}">
-        ${clase === 'ia-msg' ? '<div class="msg-ia-badge">✨ IA</div>' : ''}
+      <div class="msg-cuerpo ${adjunto ? 'msg-media-wrap' : ''}">
+        ${clase === 'ia-msg' ? '<div class="msg-ia-badge">✨ Respondió la IA</div>' : ''}
         ${adjunto}
         ${m.content ? `<div class="msg-burbuja">${textoConEnlaces(m.content)}</div>${vistasDeEnlaces(m.content)}` : ''}
-        <div class="msg-hora">${fechaHora(m.sent_at)}${clase === 'agente' && m.content && Number(m.id)
+        <div class="msg-hora">${horaCorta(m.sent_at)}${clase === 'agente' && m.content && Number(m.id)
           ? ` · <button class="msg-guardar" onclick="window.guardarComoRespuesta(${Number(m.id)}, ${Number(m.conversation_id)})" title="Guardar como respuesta para que la IA la use con otros clientes">💾 Guardar como respuesta</button>`
           : ''}</div>
       </div>
@@ -271,12 +271,37 @@ function fechaHora(iso) {
   return `${diaRelativo(iso)} ${horaCorta(iso)}`;
 }
 
+// ── Separadores de día en el chat (2026-12-03) ────────────────────
+// Cada burbuja muestra solo la hora; el día va en una píldora centrada
+// ("Hoy", "Ayer", "23 nov") cuando cambia, como en WhatsApp.
+function claveDia(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+
+const separadorDia = (iso) => `<div class="msg-dia"><span>${s(diaRelativo(iso))}</span></div>`;
+
+function mensajesConDias(mensajes) {
+  let dia = '';
+  return mensajes.map((m) => {
+    const k = claveDia(m.sent_at);
+    const sep = k && k !== dia ? separadorDia(m.sent_at) : '';
+    if (k) dia = k;
+    return sep + mensajeHtml(m);
+  }).join('');
+}
+
 function agregarMensajeAlChat(mensaje) {
   const cont = document.getElementById(`mensajes-${mensaje.conversation_id}`);
   if (!cont) return;
   if (mensaje.legacy_ai_suggestion) return;
   // Llega tarde por Realtime algo que ya se pintó (p. ej. tras importar historial).
   if (cont.querySelector(`[data-msg-id="${Number(mensaje.id)}"]`)) return;
+  const ultimo = [...cont.querySelectorAll('.msg[data-dia]')].pop();
+  if (mensaje.sent_at && ultimo?.dataset.dia !== claveDia(mensaje.sent_at)) {
+    cont.insertAdjacentHTML('beforeend', separadorDia(mensaje.sent_at));
+  }
   cont.insertAdjacentHTML('beforeend', mensajeHtml(mensaje));
   // El cliente volvió a escribir: se reabre la ventana de 24 h.
   if (mensaje.direction === 'inbound') {
@@ -491,7 +516,7 @@ async function abrirConversacion(supabase, convId, companyId, perfil, { sinSincr
     </div>` : ''}
     ${tagsHtml(conv, companyId, convId)}
     <div class="mensajes" id="mensajes-${convId}">
-      ${mensajes.map(mensajeHtml).join('')}
+      ${mensajesConDias(mensajes)}
     </div>
     ${(() => {
       // Meta solo deja responder dentro de 24 h desde el último mensaje del
@@ -504,11 +529,23 @@ async function abrirConversacion(supabase, convId, companyId, perfil, { sinSincr
       ⏰ Pasaron más de 24 horas desde el último mensaje del cliente (${fechaHora(ultimoCliente.sent_at)}). Meta no permite responder hasta que vuelva a escribir. Si es urgente, contéstale desde la app de Facebook o Instagram.
     </div>` : ''}
     <div class="resp-adjuntos" id="adj-${convId}"></div>
+    <div class="resp-grabando" id="grabando-${convId}" hidden></div>
     <div class="resp-box">
-      <input type="file" id="archivo-${convId}" multiple accept="image/*,video/*,audio/*,application/pdf" hidden
+      <input type="file" id="imagen-${convId}" multiple accept="image/*,video/*" hidden
              onchange="window.agregarAdjuntosHub('${convId}', this.files); this.value='';">
-      <button type="button" class="btn-adjuntar" id="adjuntar-${convId}" title="Adjuntar imágenes o archivos (también puedes pegar una imagen)"
-              onclick="document.getElementById('archivo-${convId}').click()" ${cerrada ? 'disabled' : ''}>📎</button>
+      <input type="file" id="archivo-${convId}" multiple hidden
+             accept="application/pdf,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,audio/*"
+             onchange="window.agregarAdjuntosHub('${convId}', this.files); this.value='';">
+      <div class="resp-mas">
+        <button type="button" class="btn-adjuntar" id="adjuntar-${convId}" aria-haspopup="menu" aria-expanded="false"
+                title="Adjuntar: imagen, archivo o audio (también puedes pegar una imagen)"
+                onclick="window.menuAdjuntarHub(event, '${convId}')" ${cerrada ? 'disabled' : ''}>＋</button>
+        <div class="resp-menu" id="menu-adj-${convId}" role="menu" hidden>
+          <button type="button" role="menuitem" onclick="window.elegirAdjuntoHub('${convId}', 'imagen')"><span class="resp-menu-ico ico-imagen">🖼️</span>Subir imagen o video</button>
+          <button type="button" role="menuitem" onclick="window.elegirAdjuntoHub('${convId}', 'archivo')"><span class="resp-menu-ico ico-archivo">📄</span>Subir archivo</button>
+          <button type="button" role="menuitem" onclick="window.elegirAdjuntoHub('${convId}', 'audio')"><span class="resp-menu-ico ico-audio">🎤</span>Grabar audio</button>
+        </div>
+      </div>
       <textarea class="resp-input" id="resp-${convId}" placeholder="${cerrada ? 'Esperando a que el cliente vuelva a escribir…' : 'Escribe una respuesta...'}" ${cerrada ? 'disabled' : ''}
                 onpaste="window.pegarAdjuntoHub(event, '${convId}')"></textarea>
       <button class="btn-enviar" id="enviar-${convId}" onclick="window.enviarRespuesta('${convId}','${companyId}')" ${cerrada ? 'disabled' : ''}>Enviar →</button>
@@ -771,7 +808,7 @@ window.usarSugerenciaIA = function (convId, aiResponseId) {
 };
 
 // ── Archivos en el cuadro de respuesta (2026-12-03) ───────────────
-// Se eligen con 📎 o se pegan (Ctrl+V). Al enviar, cada uno se sube a
+// Se eligen con el menú ＋ o se pegan (Ctrl+V). Al enviar, cada uno se sube a
 // la carpeta privada de la conversación con un permiso temporal que da
 // meta-send-message, y luego la función los manda a Meta.
 const MAX_ADJUNTOS = 5;
@@ -785,13 +822,15 @@ function pintarAdjuntos(convId) {
   const cont = document.getElementById(`adj-${convId}`);
   if (!cont) return;
   const lista = _adjuntosHub.get(String(convId)) ?? [];
-  cont.querySelectorAll('img[data-blob]').forEach((im) => URL.revokeObjectURL(im.src));
+  cont.querySelectorAll('[data-blob]').forEach((im) => URL.revokeObjectURL(im.src));
   cont.innerHTML = lista.map((f, i) => `
     <div class="resp-adj">
       ${tipoDeArchivo(f) === 'image'
         ? `<img data-blob src="${URL.createObjectURL(f)}" alt="">`
         : `<span class="resp-adj-ico">${tipoDeArchivo(f) === 'video' ? '🎬' : tipoDeArchivo(f) === 'audio' ? '🎤' : '📄'}</span>`}
-      <span class="resp-adj-nombre" title="${s(f.name)}">${s(f.name)}</span>
+      ${tipoDeArchivo(f) === 'audio' && f._grabado
+        ? `<audio data-blob controls preload="metadata" src="${URL.createObjectURL(f)}"></audio>`
+        : `<span class="resp-adj-nombre" title="${s(f.name)}">${s(f.name)}</span>`}
       <button type="button" class="resp-adj-quitar" aria-label="Quitar ${s(f.name)}" onclick="window.quitarAdjuntoHub('${convId}', ${i})">✕</button>
     </div>`).join('');
 }
@@ -819,6 +858,138 @@ window.pegarAdjuntoHub = function (ev, convId) {
   ev.preventDefault();
   window.agregarAdjuntosHub(convId, archivos);
 };
+
+// ── Menú "＋" del cuadro de respuesta (2026-12-03) ────────────────
+function cerrarMenusAdjuntar() {
+  document.querySelectorAll('.resp-menu:not([hidden])').forEach((m) => {
+    m.hidden = true;
+    m.previousElementSibling?.setAttribute('aria-expanded', 'false');
+  });
+}
+
+window.menuAdjuntarHub = function (ev, convId) {
+  ev.stopPropagation();
+  const menu = document.getElementById(`menu-adj-${convId}`);
+  if (!menu) return;
+  const abrir = menu.hidden;
+  cerrarMenusAdjuntar();
+  if (!abrir) return;
+  menu.hidden = false;
+  ev.currentTarget.setAttribute('aria-expanded', 'true');
+  menu.querySelector('button')?.focus();
+};
+
+document.addEventListener('click', (e) => { if (!e.target.closest?.('.resp-mas')) cerrarMenusAdjuntar(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarMenusAdjuntar(); });
+
+window.elegirAdjuntoHub = function (convId, tipo) {
+  cerrarMenusAdjuntar();
+  if (tipo === 'audio') { iniciarGrabacion(convId); return; }
+  document.getElementById(`${tipo === 'imagen' ? 'imagen' : 'archivo'}-${convId}`)?.click();
+};
+
+// ── Grabar audio ──────────────────────────────────────────────────
+// El navegador graba en webm/ogg/mp4 según el equipo, y Messenger e
+// Instagram no aceptan todos esos formatos; se convierte a WAV mono de
+// 16 kHz (voz clara, ~2 MB por minuto). Máximo 5 minutos.
+const MAX_SEG_AUDIO = 300;
+let _grabacion = null;   // { convId, recorder, stream, partes, inicio, timer, cancelada }
+
+async function iniciarGrabacion(convId) {
+  if (_grabacion) { showToast('Ya hay una grabación en curso', 'error'); return; }
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    showToast('Este navegador no permite grabar audio', 'error'); return;
+  }
+  if ((_adjuntosHub.get(String(convId)) ?? []).length >= MAX_ADJUNTOS) {
+    showToast(`Máximo ${MAX_ADJUNTOS} archivos por mensaje`, 'error'); return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    showToast(err?.name === 'NotAllowedError'
+      ? 'Permite el uso del micrófono en tu navegador para grabar audio'
+      : 'No se encontró un micrófono', 'error');
+    return;
+  }
+  const recorder = new MediaRecorder(stream);
+  _grabacion = { convId: String(convId), recorder, stream, partes: [], inicio: Date.now(), timer: null, cancelada: false };
+  recorder.ondataavailable = (e) => { if (e.data?.size) _grabacion?.partes.push(e.data); };
+  recorder.onstop = terminarGrabacion;
+  recorder.start();
+
+  const barra = document.getElementById(`grabando-${convId}`);
+  if (barra) {
+    barra.hidden = false;
+    barra.innerHTML = `
+      <span class="grab-punto" aria-hidden="true"></span>
+      <span class="grab-texto">Grabando audio…</span>
+      <span class="grab-tiempo" id="grab-tiempo-${convId}">0:00</span>
+      <button type="button" class="grab-cancelar" onclick="window.detenerGrabacionHub(true)">✕ Cancelar</button>
+      <button type="button" class="grab-listo" onclick="window.detenerGrabacionHub(false)">■ Detener y adjuntar</button>`;
+  }
+  _grabacion.timer = setInterval(() => {
+    const seg = Math.floor((Date.now() - (_grabacion?.inicio ?? Date.now())) / 1000);
+    const el = document.getElementById(`grab-tiempo-${convId}`);
+    if (el) el.textContent = `${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, '0')}`;
+    if (seg >= MAX_SEG_AUDIO) window.detenerGrabacionHub(false);
+  }, 250);
+}
+
+window.detenerGrabacionHub = function (cancelar) {
+  if (!_grabacion) return;
+  _grabacion.cancelada = !!cancelar;
+  if (_grabacion.recorder.state !== 'inactive') _grabacion.recorder.stop();
+};
+
+async function terminarGrabacion() {
+  const g = _grabacion;
+  _grabacion = null;
+  if (!g) return;
+  clearInterval(g.timer);
+  g.stream.getTracks().forEach((t) => t.stop());
+  const barra = document.getElementById(`grabando-${g.convId}`);
+  if (g.cancelada || !g.partes.length) { if (barra) { barra.hidden = true; barra.innerHTML = ''; } return; }
+  if (barra) barra.innerHTML = '<span class="grab-texto">Preparando audio…</span>';
+  try {
+    const original = new Blob(g.partes, { type: g.recorder.mimeType || 'audio/webm' });
+    const wav = await aWav16k(original);
+    const hora = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }).replace(/\W/g, '');
+    const archivo = new File([wav], `audio-${hora}.wav`, { type: 'audio/wav' });
+    archivo._grabado = true;
+    window.agregarAdjuntosHub(g.convId, [archivo]);
+  } catch {
+    showToast('No se pudo procesar el audio grabado', 'error');
+  } finally {
+    if (barra) { barra.hidden = true; barra.innerHTML = ''; }
+  }
+}
+
+async function aWav16k(blob) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC();
+  let audio;
+  try { audio = await ctx.decodeAudioData(await blob.arrayBuffer()); } finally { ctx.close?.(); }
+  const tasa = 16000;
+  const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(audio.duration * tasa)), tasa);
+  const fuente = offline.createBufferSource();
+  fuente.buffer = audio;
+  fuente.connect(offline.destination);
+  fuente.start();
+  const pcm = (await offline.startRendering()).getChannelData(0);
+  const buf = new ArrayBuffer(44 + pcm.length * 2);
+  const v = new DataView(buf);
+  const txt = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  txt(0, 'RIFF'); v.setUint32(4, 36 + pcm.length * 2, true); txt(8, 'WAVE');
+  txt(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, tasa, true); v.setUint32(28, tasa * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  txt(36, 'data'); v.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) {
+    const x = Math.max(-1, Math.min(1, pcm[i]));
+    v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
 
 async function subirAdjuntos(supabase, convId, archivos) {
   const rutas = [];
