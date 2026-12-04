@@ -2,6 +2,7 @@
 
 > App **Marketing Activity Hub Pro** (`1011783041707142`), portafolio Dunihub.
 > Solicitud `1011783088373804`. Fecha de preparación: 2026-12-01.
+> **Enviada a revisión el 2026-12-03** con 11 permisos. Estado en Meta: "Revisión en curso" (Meta indica que la mayoría se revisan en 20 días).
 > Estado: la app ya es **proveedor de tecnología** (decisión del PO, irreversible). Quedan 13 permisos en la solicitud; los otros 7, que MAHP no usa, se quitaron.
 > El texto para Meta va en **inglés**. Cada sección dice qué video grabar (1–2 min, con la pantalla de MAHP y la ventana de Meta cuando aplique).
 
