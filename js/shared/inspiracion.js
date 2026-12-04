@@ -72,11 +72,31 @@ async function cargarExternas() {
   const sb = est.supabase;
   const [{ data: fuentes }, { data: tendencias }] = await Promise.all([
     sb.from('trend_sources').select('id, kind, value, active, last_error, last_run_at').eq('company_id', est.companyId).order('created_at'),
-    sb.from('external_trends').select('id, platform, author, title, thumbnail_url, url, published_at, metrics, engagement, per_day, score, analysis')
-      .eq('company_id', est.companyId).order('score', { ascending: false }).limit(10),
+    sb.from('external_trends').select('id, platform, author, title, title_es, thumbnail_url, url, published_at, metrics, engagement, per_day, score, analysis')
+      .eq('company_id', est.companyId).is('hidden_at', null).order('score', { ascending: false }).limit(10),
   ]);
   est.fuentes = fuentes ?? [];
   est.tendencias = tendencias ?? [];
+  traducirSiFalta();
+}
+
+// Títulos en otro idioma (v51): si alguna de las visibles aún no tiene
+// traducción, se pide a la función (una vez por sesión si falla) y se
+// vuelve a pintar.
+let _traduccionPedida = false;
+async function traducirSiFalta() {
+  if (_traduccionPedida || !est.tendencias.some(t => t.title?.trim() && !t.title_es)) return;
+  _traduccionPedida = true;
+  const { data, error } = await est.supabase.functions.invoke('tendencias', { body: { action: 'traducir', company_id: est.companyId } });
+  if (error || !data?.traducidas) return;
+  const { data: filas } = await est.supabase.from('external_trends').select('id, title_es')
+    .in('id', est.tendencias.map(t => t.id));
+  const porId = new Map((filas ?? []).map(f => [f.id, f.title_es]));
+  est.tendencias.forEach(t => { if (porId.get(t.id)) t.title_es = porId.get(t.id); });
+  // Si después de quitar o actualizar aparecen nuevas sin traducir, se vuelve a pedir.
+  _traduccionPedida = false;
+  if (est.tendencias.some(t => t.title?.trim() && !t.title_es)) _traduccionPedida = true;
+  pintar();
 }
 
 async function cargarItems() {
@@ -217,7 +237,9 @@ function tarjetaExterna(t) {
     <div class="mi-post-img insp-img" data-src="${s(t.thumbnail_url ?? '')}">${t.thumbnail_url ? '' : `<span class="insp-sin-img">🎬 Video<br><small>Instagram no da su portada</small></span>`}<span class="insp-score" style="background:${t.score >= 80 ? '#0f7a3d' : t.score >= 50 ? '#b45309' : '#c2410c'};">${t.score ?? '—'}</span></div>
     <div class="insp-cuerpo">
       <div class="cm-badges"><span class="badge badge-slate">${t.platform === 'youtube' ? '▶ YouTube Shorts' : '📸 Instagram'}</span><span class="badge ${clase}">${nivel}</span></div>
-      <div style="font-weight:600; font-size:13px;">${s((t.title ?? '').slice(0, 120) || '(sin texto)')}</div>
+      <div style="font-weight:600; font-size:13px;">${s((t.title_es || t.title || '').slice(0, 160) || '(sin texto)')}</div>
+      ${t.title_es && t.title && t.title_es.trim() !== t.title.trim()
+        ? `<details class="mi-tile-nota insp-original"><summary>Ver texto original</summary>${s(t.title.slice(0, 300))}</details>` : ''}
       <div class="mi-tile-nota">${s(t.author ?? '')}${t.published_at ? ` · ${s(new Date(t.published_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}` : ''}</div>
       <div class="cm-mets">
         <div class="cm-met"><span>Visualizaciones</span><strong ${m.views == null ? 'title="La plataforma no lo da"' : ''}>${fmt(m.views)}</strong></div>
@@ -229,6 +251,7 @@ function tarjetaExterna(t) {
       <div class="cm-acciones" style="margin-top:0;">
         ${a ? '' : `<button class="btn-auto insp-btn" data-accion="analizar-externa" data-id="${t.id}">🔎 Analizar por qué funciona</button>`}
         ${t.url ? `<a class="mi-actualizar" href="${s(t.url)}" target="_blank" rel="noopener noreferrer">Ver ${t.platform === 'youtube' ? 'en YouTube' : 'en Instagram'} ↗</a>` : ''}
+        ${editaFuentes() ? `<button class="mi-actualizar insp-quitar" data-accion="ocultar-externa" data-id="${t.id}" title="Quitar de la lista: no tiene que ver con lo que buscamos">🗑️ Quitar</button>` : ''}
       </div>
       ${a ? `<div class="insp-adaptacion">
         ${[['Por qué funciona', a.por_que], ['Patrón', a.patron], ['Emoción', a.emocion], ['Gatillo psicológico', a.gatillo], ['Formato', a.formato], ['Dificultad de producir', a.dificultad], ['Idea para tu negocio', a.idea]]
@@ -321,7 +344,7 @@ async function manejarClic(e) {
   const { accion } = b.dataset;
   if (accion === 'dias') { est.dias = Number(b.dataset.dias); await cargarItems(); return; }
   if (accion === 'ver-terminos') { abrirTerminos(); return; }
-  if (['agregar-fuente', 'sugerencia', 'quitar-fuente', 'actualizar-externas', 'analizar-externa'].includes(accion)) {
+  if (['agregar-fuente', 'sugerencia', 'quitar-fuente', 'actualizar-externas', 'analizar-externa', 'ocultar-externa'].includes(accion)) {
     b.disabled = true;
     try {
       if (accion === 'agregar-fuente') await agregarFuente(est.cont.querySelector('#insp-tipo-fuente')?.value, est.cont.querySelector('#insp-valor-fuente')?.value);
@@ -331,6 +354,18 @@ async function manejarClic(e) {
         if (!(await showConfirm('¿Dejar de seguir esta fuente? Se quitan también sus tendencias.'))) return;
         const { error } = await est.supabase.from('trend_sources').delete().eq('id', Number(b.dataset.id)).eq('company_id', est.companyId);
         if (error) { showToast(error.message, 'error'); return; }
+        await cargarExternas();
+        pintar();
+      } else if (accion === 'ocultar-externa') {
+        if (!(await showConfirm('¿Quitar esta tendencia de la lista? No volverá a aparecer para tu empresa.'))) return;
+        const { error } = await est.supabase.functions.invoke('tendencias', { body: { action: 'ocultar', trend_id: Number(b.dataset.id), company_id: est.companyId } });
+        if (error) {
+          let msg = error.message;
+          try { const r = await error.context?.json?.(); if (r?.error) msg = r.error; } catch { /* sin cuerpo */ }
+          showToast(msg, 'error');
+          return;
+        }
+        showToast('Tendencia quitada');
         await cargarExternas();
         pintar();
       } else if (accion === 'analizar-externa') {

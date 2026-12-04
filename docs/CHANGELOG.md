@@ -10,6 +10,13 @@
 
 ---
 
+## 2026-12-03 — Producto: quitar tendencias y títulos en español (v51)
+
+- **Contexto:** los hashtags de Instagram son mundiales; en La Casa del Centro el top traía publicaciones en hindi, árabe, portugués e inglés y otras sin relación con el giro (hashtags genéricos como `#virals`).
+- **[DB]** `supabase_schema_v51.sql`: `external_trends.hidden_at`, `hidden_by`, `title_es` e índice de visibles. Se **oculta** en vez de borrar: borrada, la actualización diaria la volvería a traer mientras siga en el hashtag. El navegador sigue sin escritura en la tabla.
+- **Edge Function `tendencias`:** acción `ocultar` (administrador o director) y `traducir` (cualquier miembro; solo las que aún no tienen traducción). Al actualizar (cron diario o ↻) traduce en lote hasta 40 títulos pendientes, una sola vez por tendencia, cobrado a la IA de la empresa (caso `inspiracion`). `_shared/ai/tendencias.ts`: `SISTEMA_TRADUCCION`, `ESQUEMA_TRADUCCION`, `entradaTraduccion` (texto como dato, etiquetas escapadas), `validarTraducciones` (solo ids pedidos, sin vacíos ni duplicados, tamaño acotado). Pruebas 125/125.
+- **UI (`js/shared/inspiracion.js`):** botón **🗑️ Quitar** en cada tendencia (con confirmación; solo administrador o director); el título se muestra en español con "Ver texto original"; la lista excluye las ocultas y al abrir se traducen las que falten.
+
 ## 2026-12-03 — UX: chat de Social Hub más visual y menú ＋ (imagen, archivo, audio)
 
 - **Chat:** fondo con textura suave, burbujas con sombra y esquina de "cola", el texto conserva saltos de línea, píldoras de día ("Hoy", "Ayer", "23 nov") entre mensajes de días distintos y solo la hora en cada burbuja; las respuestas de la IA llevan la etiqueta "✨ Respondió la IA". En celular se ocultan los avatares para dar más ancho.

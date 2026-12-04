@@ -6,6 +6,10 @@
 //   * Con la sesión del usuario: { company_id?, action }
 //       - 'actualizar' → actualiza las fuentes de su empresa ahora (admin
 //         o director; una vez cada 30 min).
+//       - 'traducir' → traduce al español los títulos pendientes (cualquier
+//         miembro; solo los que aún no tienen traducción, v51).
+//       - 'ocultar' { trend_id } → la quita de la lista de la empresa (admin
+//         o director); no vuelve aunque siga en el hashtag (v51).
 //       - 'analizar' { trend_id } → la IA explica por qué funciona, el
 //         patrón, emoción, gatillo, formato, dificultad y una idea para el
 //         negocio (cualquier miembro; se cobra a la IA de la empresa).
@@ -22,8 +26,8 @@ import { SupabaseLedger } from '../_shared/ai/ledger.ts';
 import { costoMaximoUsd } from '../_shared/ai/models.ts';
 import { escaparDatos, estimarTokens } from '../_shared/ai/context.ts';
 import {
-  datosTendencia, deHashtag, deInstagram, deYouTube, ESQUEMA_ANALISIS_TENDENCIA, hashtagValido, puntajes, SISTEMA_TENDENCIA, type Tendencia,
-  usuarioInstagram, validarAnalisisTendencia,
+  datosTendencia, deHashtag, deInstagram, deYouTube, entradaTraduccion, ESQUEMA_ANALISIS_TENDENCIA, ESQUEMA_TRADUCCION, hashtagValido,
+  MAX_TRADUCCIONES, puntajes, SISTEMA_TENDENCIA, SISTEMA_TRADUCCION, type Tendencia, usuarioInstagram, validarAnalisisTendencia, validarTraducciones,
 } from '../_shared/ai/tendencias.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -145,7 +149,47 @@ async function actualizarEmpresa(svc: SupabaseClient, companyId: number) {
   const { data: todas } = await svc.from('external_trends').select('id, platform, external_id, per_day, engagement, metrics, author, title, thumbnail_url, url, published_at').eq('company_id', companyId);
   const s = puntajes((todas ?? []) as any);
   for (let i = 0; i < (todas ?? []).length; i++) await svc.from('external_trends').update({ score: s[i] }).eq('id', todas![i].id);
-  return { company_id: companyId, fuentes: fuentes?.length ?? 0, tendencias: total };
+  const traducidas = await traducirPendientes(svc, companyId, null).catch((e) => {
+    console.warn('[tendencias] traducir', companyId, (e as Error).message);
+    return 0;
+  });
+  return { company_id: companyId, fuentes: fuentes?.length ?? 0, tendencias: total, traducidas };
+}
+
+// Títulos al español (v51): las de mayor puntaje primero, una sola vez por
+// tendencia. Se cobra a la IA de la empresa (caso de uso "inspiracion").
+async function traducirPendientes(svc: SupabaseClient, companyId: number, userId: string | null): Promise<number> {
+  if (!ANTHROPIC_KEY) return 0;
+  const { data: pendientes } = await svc.from('external_trends').select('id, title')
+    .eq('company_id', companyId).is('hidden_at', null).is('title_es', null).not('title', 'is', null)
+    .order('score', { ascending: false, nullsFirst: false }).limit(MAX_TRADUCCIONES);
+  const filas = (pendientes ?? []).filter((f: any) => String(f.title).trim()) as { id: number; title: string }[];
+  if (!filas.length) return 0;
+  const contenido = entradaTraduccion(filas);
+  const ledger = new SupabaseLedger(svc);
+  const limites = await ledger.limits(companyId);
+  if (!limites || limites.suspended) return 0;
+  const modelo = limites.defaultModel;
+  const maxSalida = Math.min(8000, 300 + estimarTokens(contenido) * 2);
+  const reserva = await ledger.reserve({
+    companyId, useCase: 'inspiracion', modelId: modelo.modelId, userId,
+    estCostUsd: costoMaximoUsd(modelo, estimarTokens(SISTEMA_TRADUCCION + contenido), maxSalida + modelo.reasoningAllowance),
+  });
+  if (reserva.usageId === null) return 0;
+  const res = await new AnthropicProvider(ANTHROPIC_KEY, { timeoutMs: 90_000, maxRetries: 1 }).complete({
+    model: modelo, system: SISTEMA_TRADUCCION, messages: [{ role: 'user', content: contenido }],
+    maxOutputTokens: maxSalida, jsonSchema: ESQUEMA_TRADUCCION as unknown as Record<string, unknown>,
+  });
+  await ledger.settle({
+    usageId: reserva.usageId, inputTokens: res.inputTokens, outputTokens: res.outputTokens,
+    latencyMs: res.latencyMs, status: res.ok ? 'liquidada' : 'fallida', errorKind: res.error?.kind ?? null,
+  });
+  if (!res.ok) return 0;
+  const traducciones = validarTraducciones(res.text, filas);
+  for (const [id, es] of traducciones) {
+    await svc.from('external_trends').update({ title_es: es }).eq('id', id).eq('company_id', companyId);
+  }
+  return traducciones.size;
 }
 
 async function analizar(svc: SupabaseClient, companyId: number, userId: string, body: any) {
@@ -224,6 +268,18 @@ Deno.serve(async (req) => {
         return json({ error: 'Las tendencias se actualizaron hace menos de 30 minutos.' }, 429);
       }
       return json({ ok: true, ...(await actualizarEmpresa(svc, companyId)) });
+    }
+    if (body.action === 'traducir') {
+      return json({ ok: true, traducidas: await traducirPendientes(svc, companyId, user.id) });
+    }
+    if (body.action === 'ocultar') {
+      if (!['company_admin', 'director', 'super_admin'].includes(rol)) return json({ error: 'Solo el administrador o el director pueden quitar tendencias.' }, 403);
+      const { data: oculta, error } = await svc.from('external_trends')
+        .update({ hidden_at: new Date().toISOString(), hidden_by: user.id })
+        .eq('id', Number(body.trend_id)).eq('company_id', companyId).select('id').maybeSingle();
+      if (error) throw error;
+      if (!oculta) return json({ error: 'No se encontró esa tendencia.' }, 404);
+      return json({ ok: true });
     }
     if (body.action === 'analizar') {
       if (!ANTHROPIC_KEY) return json({ error: 'La IA no está configurada' }, 503);

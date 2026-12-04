@@ -3154,3 +3154,8 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #4f46e5); out
 }
 .btn-microfono:hover:not(:disabled) { background: #fecaca; }
 .btn-microfono:disabled { opacity: .5; cursor: default; }
+/* Inspiración: quitar tendencia y texto original (v51, 2026-12-03) */
+.insp-quitar { color: #b91c1c; }
+.insp-quitar:hover { background: #fef2f2; color: #991b1b; }
+.insp-original summary { cursor: pointer; color: var(--indigo-dark); }
+.insp-original { margin: 2px 0 4px; overflow-wrap: anywhere; }

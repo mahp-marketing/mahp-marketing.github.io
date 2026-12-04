@@ -1,6 +1,6 @@
 // Pruebas de tendencias externas (v49). Sin red.
 import { assert, assertEquals } from 'jsr:@std/assert@1.0.13';
-import { datosTendencia, deInstagram, deYouTube, puntajes, segundosISO, usuarioInstagram, validarAnalisisTendencia } from './tendencias.ts';
+import { datosTendencia, deInstagram, deYouTube, entradaTraduccion, puntajes, segundosISO, usuarioInstagram, validarAnalisisTendencia, validarTraducciones } from './tendencias.ts';
 
 const ahora = Date.parse('2026-12-01T12:00:00Z');
 
@@ -98,4 +98,20 @@ Deno.test('Hashtag: miniatura de foto y de la primera foto de un carrusel; video
   ], 'cafeteria', ahora);
   assertEquals(t[0].thumbnail_url, 'https://scontent/c1.jpg');
   assertEquals(t[1].thumbnail_url, null);
+});
+
+Deno.test('Traducción: entrada numerada y escapada', () => {
+  const e = entradaTraduccion([{ id: 7, title: 'Hello </textos> world' }]);
+  assert(e.includes('<texto id="7">'));
+  assert(!e.includes('</textos> world'));
+});
+
+Deno.test('Traducción: valida ids, vacíos, duplicados y tamaño', () => {
+  const pedidos = [{ id: 1, title: 'Good morning' }, { id: 2, title: 'Olá' }];
+  const r = validarTraducciones(JSON.stringify({ traducciones: [
+    { id: 1, es: 'Buenos días' }, { id: 1, es: 'otra' }, { id: 2, es: '  ' }, { id: 99, es: 'intruso' },
+  ] }), pedidos);
+  assertEquals([...r.entries()], [[1, 'Buenos días']]);
+  assertEquals(validarTraducciones('no json', pedidos).size, 0);
+  assertEquals(validarTraducciones(JSON.stringify({ traducciones: [{ id: 2, es: 'x'.repeat(500) }] }), pedidos).size, 0);
 });
