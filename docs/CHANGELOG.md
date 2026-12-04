@@ -14,7 +14,7 @@
 
 - **Chat:** fondo con textura suave, burbujas con sombra y esquina de "cola", el texto conserva saltos de línea, píldoras de día ("Hoy", "Ayer", "23 nov") entre mensajes de días distintos y solo la hora en cada burbuja; las respuestas de la IA llevan la etiqueta "✨ Respondió la IA". En celular se ocultan los avatares para dar más ancho.
 - **Menú ＋** (reemplaza al 📎): *Subir imagen o video*, *Subir archivo* (PDF, Office, texto, audio) y *Grabar audio*. Pegar una imagen con Ctrl+V sigue funcionando.
-- **Botón 🎤 visible** junto a *Enviar* para grabar audio sin abrir el menú (la usuaria no encontró el audio dentro del ＋).
+- **Botón 🎤 visible** junto a *Enviar* para grabar audio sin abrir el menú (dentro del ＋ no se encontraba fácilmente).
 - **Grabar audio:** barra roja con tiempo, *Cancelar* y *Detener y adjuntar* (máx. 5 min). Se convierte en el navegador a WAV mono de 16 kHz (Messenger e Instagram no aceptan el webm que graba Chrome) y se adjunta con reproductor de vista previa; se envía por el mismo flujo de archivos (sin cambios en funciones ni base de datos). Probado con Chromium: webm/opus → WAV válido.
 
 ## 2026-12-03 — Producto: la IA contesta ráfagas completas; archivos y enlaces visuales en Social Hub
