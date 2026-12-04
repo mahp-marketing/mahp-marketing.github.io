@@ -53,6 +53,9 @@ Deno.test('Promoción con porcentaje inventado se bloquea', async () => {
 Deno.test('Horario inventado se bloquea', () => {
   assertEquals(cifrasSinFuente('Abrimos a las 9 am y cerramos 22:00', []), ['22:00', '9 am']);
   assertEquals(cifrasSinFuente('Abrimos a las 9 am', ['Horario: 9 am a 10 pm']), []);
+  // El cliente dio la fecha y la hora: repetirlas no es inventar (2026-12-03).
+  assertEquals(cifrasSinFuente('Anotado: 19 de diciembre a las 8:00 pm, 15 personas',
+    ['Roxana 4495803731 19 de diciembre 8:00 pm 15 personas']), []);
 });
 
 // ---------- Sin respuesta / atención humana ----------

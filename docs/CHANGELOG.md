@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-03 — Producto: la IA contesta ráfagas completas; archivos y enlaces visuales en Social Hub
+
+- **Diagnóstico (30 h de La Casa del Centro, `ai_responses.decision_reason`):** la IA ya contesta varios mensajes seguidos cuando hay información. Lo que seguía sin respuesta tenía tres causas: (1) el validador de cifras bloqueaba respuestas que repetían los datos del propio cliente ("19 de diciembre 8:00"); (2) en una ráfaga solo se analizaba el último mensaje ("Para 15 personas porfi") y se perdía la pregunta real; (3) falta información en el Asistente (tolerancia, precios de talleres, paquetes grandes, ciudad) y varios precios solo están en imágenes, que la IA no lee.
+- `_shared/ai/engine.ts`: las cifras que aparecen en mensajes del **cliente** se aceptan (nunca las del negocio).
+- `_shared/ai/context.ts` `armarPregunta()` + `meta-webhook`: la pregunta es la unión de los mensajes del cliente sin respuesta (máx. 5, últimas 6 h); lo anterior va como historial. Pruebas `pregunta_test.ts`; total 123/123.
+- **Archivos al responder:** botón 📎 (o pegar con Ctrl+V) en el cuadro de respuesta; hasta 5 archivos de 25 MB (imágenes, video, audio, PDF) con vista previa y ✕. `meta-send-message` da un permiso de subida temporal a `social-media/<empresa>/enviados/<conversación>/` (sin migración: bucket y lectura de v27) y envía a Meta solo rutas de esa carpeta; se guardan como mensajes con `media_url` y se ven en el chat. Funciona con o sin texto, también fuera de 24 h con HUMAN_AGENT como el texto.
+- **Enlaces visuales:** en las burbujas los enlaces son clicables; debajo, un enlace a imagen se ve como miniatura y los demás como tarjeta con ícono del sitio, dominio y ruta.
+
 ## 2026-12-02 — Fix: inicio de sesión con correo pegado
 
 - `js/login.js`: el correo se limpia antes de enviarlo (quita "mailto:", espacios y mayúsculas). Un correo copiado de un enlace fallaba con "invalid format".

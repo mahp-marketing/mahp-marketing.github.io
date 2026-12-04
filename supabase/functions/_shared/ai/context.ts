@@ -89,6 +89,37 @@ export function estimarTokens(texto: string): number {
 export interface Turno { autor: 'cliente' | 'negocio'; texto: string }
 
 export const MAX_TURNOS = 6;
+
+/** Mensaje con texto de la conversación (más viejo primero). */
+export interface MensajeCtx { direction: string; content: string | null; sent_at: string }
+
+export const MAX_PENDIENTES = 5;
+export const MAX_CARACTERES_PREGUNTA = 1500;
+const VENTANA_PENDIENTES_MS = 6 * 3600_000;
+
+/**
+ * Pregunta a contestar = TODOS los mensajes del cliente que siguen sin
+ * respuesta del negocio (máx. 5, de las últimas 6 h), no solo el último.
+ * Antes, en "Quisiera reservar una posada" + "Para 15 personas porfi"
+ * la IA solo veía el segundo (PO, 2026-12-03). El resto va de historial.
+ * `anteriores` NO incluye el mensaje actual.
+ */
+export function armarPregunta(anteriores: MensajeCtx[], actual: MensajeCtx): { pregunta: string; historial: Turno[] } {
+  const tActual = Date.parse(actual.sent_at);
+  let i = anteriores.length;
+  while (
+    i > 0 && anteriores[i - 1].direction === 'inbound' && (anteriores.length - i) < MAX_PENDIENTES - 1
+    && !(tActual - Date.parse(anteriores[i - 1].sent_at) > VENTANA_PENDIENTES_MS)
+  ) i--;
+  const partes = [...anteriores.slice(i), actual].map((m) => (m.content ?? '').trim()).filter(Boolean);
+  let pregunta = partes.join('\n');
+  if (pregunta.length > MAX_CARACTERES_PREGUNTA) pregunta = pregunta.slice(-MAX_CARACTERES_PREGUNTA);
+  const historial: Turno[] = anteriores.slice(0, i).slice(-MAX_TURNOS).map((m) => ({
+    autor: m.direction === 'inbound' ? 'cliente' : 'negocio',
+    texto: m.content ?? '',
+  }));
+  return { pregunta, historial };
+}
 export const MAX_CARACTERES_TURNO = 300;
 
 /** Últimos N turnos, cada uno recortado. El más reciente va al final. */

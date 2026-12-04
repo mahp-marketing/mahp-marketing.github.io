@@ -215,12 +215,53 @@ function mensajeHtml(m) {
       <div class="${adjunto ? 'msg-media-wrap' : ''}">
         ${clase === 'ia-msg' ? '<div class="msg-ia-badge">✨ IA</div>' : ''}
         ${adjunto}
-        ${m.content ? `<div class="msg-burbuja">${s(m.content)}</div>` : ''}
+        ${m.content ? `<div class="msg-burbuja">${textoConEnlaces(m.content)}</div>${vistasDeEnlaces(m.content)}` : ''}
         <div class="msg-hora">${fechaHora(m.sent_at)}${clase === 'agente' && m.content && Number(m.id)
           ? ` · <button class="msg-guardar" onclick="window.guardarComoRespuesta(${Number(m.id)}, ${Number(m.conversation_id)})" title="Guardar como respuesta para que la IA la use con otros clientes">💾 Guardar como respuesta</button>`
           : ''}</div>
       </div>
     </div>`;
+}
+
+// ── Enlaces visuales (2026-12-03) ─────────────────────────────────
+// Los enlaces del texto son clicables; debajo de la burbuja, un enlace a
+// imagen se ve como miniatura y los demás como tarjeta con el sitio.
+const RE_URL = /https?:\/\/[^\s<>"']+/g;
+const RE_IMAGEN = /\.(jpe?g|png|gif|webp)(\?|#|$)/i;
+const limpiarUrl = (u) => u.replace(/[),.!?;:]+$/, '');
+
+function urlsDe(texto) {
+  return [...new Set((String(texto).match(RE_URL) ?? []).map(limpiarUrl))]
+    .filter((u) => { try { return ['http:', 'https:'].includes(new URL(u).protocol); } catch { return false; } });
+}
+
+function textoConEnlaces(texto) {
+  const t = String(texto);
+  let html = '', i = 0;
+  for (const m of t.matchAll(RE_URL)) {
+    const url = limpiarUrl(m[0]);
+    html += s(t.slice(i, m.index));
+    html += `<a class="msg-enlace" href="${s(url)}" target="_blank" rel="noopener noreferrer">${s(url)}</a>`;
+    i = m.index + url.length;
+  }
+  return html + s(t.slice(i));
+}
+
+function vistasDeEnlaces(texto) {
+  const urls = urlsDe(texto).slice(0, 3);
+  if (!urls.length) return '';
+  return `<div class="msg-vistas">${urls.map((u) => {
+    const url = new URL(u);
+    if (RE_IMAGEN.test(url.pathname)) {
+      return `<a class="msg-vista-img" href="${s(u)}" target="_blank" rel="noopener noreferrer">
+        <img src="${s(u)}" alt="Imagen del enlace" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest('a').classList.add('rota')"></a>`;
+    }
+    const ruta = (url.pathname + url.search).replace(/\/$/, '');
+    return `<a class="msg-vista-tarjeta" href="${s(u)}" target="_blank" rel="noopener noreferrer">
+      <img class="msg-vista-ico" src="${s(url.origin)}/favicon.ico" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'msg-vista-ico',textContent:'🔗'}))">
+      <span class="msg-vista-txt"><b>${s(url.hostname.replace(/^www\./, ''))}</b><small>${s(ruta.length > 48 ? ruta.slice(0, 47) + '…' : ruta || '/')}</small></span>
+      <span class="msg-vista-ir">Abrir ↗</span></a>`;
+  }).join('')}</div>`;
 }
 
 // Burbujas del chat: siempre día + hora ("Hoy 12:46 p.m.", "Ayer …",
@@ -244,6 +285,8 @@ function agregarMensajeAlChat(mensaje) {
     const bt = document.getElementById(`enviar-${mensaje.conversation_id}`);
     if (ta) { ta.disabled = false; ta.placeholder = 'Escribe una respuesta...'; }
     if (bt) bt.disabled = false;
+    const ba = document.getElementById(`adjuntar-${mensaje.conversation_id}`);
+    if (ba) ba.disabled = false;
   }
   cont.scrollTop = cont.scrollHeight;
   hidratarMedios(window._supabaseHub, cont);
@@ -460,8 +503,14 @@ async function abrirConversacion(supabase, convId, companyId, perfil, { sinSincr
     ${cerrada ? `<div class="resp-ventana-cerrada" id="ventana-${convId}" role="status" style="margin:6px 12px 0; padding:8px 10px; border-radius:8px; background:var(--amber-light); color:#92400E; font-size:12px;">
       ⏰ Pasaron más de 24 horas desde el último mensaje del cliente (${fechaHora(ultimoCliente.sent_at)}). Meta no permite responder hasta que vuelva a escribir. Si es urgente, contéstale desde la app de Facebook o Instagram.
     </div>` : ''}
+    <div class="resp-adjuntos" id="adj-${convId}"></div>
     <div class="resp-box">
-      <textarea class="resp-input" id="resp-${convId}" placeholder="${cerrada ? 'Esperando a que el cliente vuelva a escribir…' : 'Escribe una respuesta...'}" ${cerrada ? 'disabled' : ''}></textarea>
+      <input type="file" id="archivo-${convId}" multiple accept="image/*,video/*,audio/*,application/pdf" hidden
+             onchange="window.agregarAdjuntosHub('${convId}', this.files); this.value='';">
+      <button type="button" class="btn-adjuntar" id="adjuntar-${convId}" title="Adjuntar imágenes o archivos (también puedes pegar una imagen)"
+              onclick="document.getElementById('archivo-${convId}').click()" ${cerrada ? 'disabled' : ''}>📎</button>
+      <textarea class="resp-input" id="resp-${convId}" placeholder="${cerrada ? 'Esperando a que el cliente vuelva a escribir…' : 'Escribe una respuesta...'}" ${cerrada ? 'disabled' : ''}
+                onpaste="window.pegarAdjuntoHub(event, '${convId}')"></textarea>
       <button class="btn-enviar" id="enviar-${convId}" onclick="window.enviarRespuesta('${convId}','${companyId}')" ${cerrada ? 'disabled' : ''}>Enviar →</button>
     </div>`;
     })()}`;
@@ -492,13 +541,14 @@ async function abrirConversacion(supabase, convId, companyId, perfil, { sinSincr
 // secreto solo vive en la Edge Function meta-send-message (CLAUDE.md
 // §5, ADR-007). Este wrapper solo invoca la función con la sesión del
 // usuario ya autenticado.
-export async function enviarRespuestaMeta(supabase, convId, companyId, contenido) {
+export async function enviarRespuestaMeta(supabase, convId, companyId, contenido, adjuntos = []) {
   const textareaEnvio = document.getElementById(`resp-${convId}`);
-  const aiResponseId = textareaEnvio?.dataset.aiResponseId;
+  const aiResponseId = contenido ? textareaEnvio?.dataset.aiResponseId : null;
   const { data, error } = await supabase.functions.invoke('meta-send-message', {
     body: {
       conversation_id: convId,
       content: contenido,
+      ...(adjuntos.length ? { adjuntos } : {}),
       ...(aiResponseId ? { ai_response_id: Number(aiResponseId) } : {}),
     },
   });
@@ -511,16 +561,18 @@ export async function enviarRespuestaMeta(supabase, convId, companyId, contenido
       try { detalle = (await error.context.json())?.error; } catch { /* sin cuerpo JSON */ }
     }
     showToast(detalle || 'No se pudo enviar la respuesta', 'error');
-    return;
+    return false;
   }
 
   if (data?.aviso) showToast(data.aviso, 'error');
 
   const textarea = document.getElementById(`resp-${convId}`);
   if (textarea) { textarea.value = ''; delete textarea.dataset.aiResponseId; }
+  _adjuntosHub.delete(String(convId));
 
   await abrirConversacion(supabase, convId, companyId, window._perfilActual);
   await cargarConversaciones(supabase, companyId, _canalActivo);
+  return true;
 }
 
 // ── Realtime: mensajes nuevos sin recargar la página ─────────────
@@ -718,12 +770,88 @@ window.usarSugerenciaIA = function (convId, aiResponseId) {
   textarea.oninput = () => { if (!textarea.value.trim()) delete textarea.dataset.aiResponseId; };
 };
 
+// ── Archivos en el cuadro de respuesta (2026-12-03) ───────────────
+// Se eligen con 📎 o se pegan (Ctrl+V). Al enviar, cada uno se sube a
+// la carpeta privada de la conversación con un permiso temporal que da
+// meta-send-message, y luego la función los manda a Meta.
+const MAX_ADJUNTOS = 5;
+const MAX_BYTES_ADJUNTO = 25 * 1024 * 1024;
+const _adjuntosHub = new Map();   // convId → File[]
+
+const tipoDeArchivo = (f) => f.type.startsWith('image/') ? 'image'
+  : f.type.startsWith('video/') ? 'video' : f.type.startsWith('audio/') ? 'audio' : 'file';
+
+function pintarAdjuntos(convId) {
+  const cont = document.getElementById(`adj-${convId}`);
+  if (!cont) return;
+  const lista = _adjuntosHub.get(String(convId)) ?? [];
+  cont.querySelectorAll('img[data-blob]').forEach((im) => URL.revokeObjectURL(im.src));
+  cont.innerHTML = lista.map((f, i) => `
+    <div class="resp-adj">
+      ${tipoDeArchivo(f) === 'image'
+        ? `<img data-blob src="${URL.createObjectURL(f)}" alt="">`
+        : `<span class="resp-adj-ico">${tipoDeArchivo(f) === 'video' ? '🎬' : tipoDeArchivo(f) === 'audio' ? '🎤' : '📄'}</span>`}
+      <span class="resp-adj-nombre" title="${s(f.name)}">${s(f.name)}</span>
+      <button type="button" class="resp-adj-quitar" aria-label="Quitar ${s(f.name)}" onclick="window.quitarAdjuntoHub('${convId}', ${i})">✕</button>
+    </div>`).join('');
+}
+
+window.agregarAdjuntosHub = function (convId, archivos) {
+  const lista = _adjuntosHub.get(String(convId)) ?? [];
+  for (const f of [...(archivos ?? [])]) {
+    if (lista.length >= MAX_ADJUNTOS) { showToast(`Máximo ${MAX_ADJUNTOS} archivos por mensaje`, 'error'); break; }
+    if (f.size > MAX_BYTES_ADJUNTO) { showToast(`${f.name} pesa más de 25 MB`, 'error'); continue; }
+    lista.push(f);
+  }
+  _adjuntosHub.set(String(convId), lista);
+  pintarAdjuntos(convId);
+};
+
+window.quitarAdjuntoHub = function (convId, i) {
+  const lista = _adjuntosHub.get(String(convId)) ?? [];
+  lista.splice(i, 1);
+  pintarAdjuntos(convId);
+};
+
+window.pegarAdjuntoHub = function (ev, convId) {
+  const archivos = [...(ev.clipboardData?.files ?? [])];
+  if (!archivos.length) return;   // texto normal: se pega como siempre
+  ev.preventDefault();
+  window.agregarAdjuntosHub(convId, archivos);
+};
+
+async function subirAdjuntos(supabase, convId, archivos) {
+  const rutas = [];
+  for (const f of archivos) {
+    const { data, error } = await supabase.functions.invoke('meta-send-message', {
+      body: { conversation_id: convId, accion: 'subir', archivo: { nombre: f.name, tamano: f.size } },
+    });
+    if (error || !data?.ruta) throw new Error(data?.error || `No se pudo preparar ${f.name}`);
+    const { error: errSubida } = await supabase.storage.from(BUCKET_MEDIA)
+      .uploadToSignedUrl(data.ruta, data.token, f, { contentType: f.type || 'application/octet-stream' });
+    if (errSubida) throw new Error(`No se pudo subir ${f.name}`);
+    rutas.push({ ruta: data.ruta, tipo: tipoDeArchivo(f) });
+  }
+  return rutas;
+}
+
 window.enviarRespuesta = async function (convId, companyId) {
   const textarea = document.getElementById(`resp-${convId}`);
   if (!textarea) return;
   const contenido = textarea.value.trim();
-  if (!contenido) return;
-  await enviarRespuestaMeta(window._supabaseHub, convId, companyId, contenido);
+  const archivos = _adjuntosHub.get(String(convId)) ?? [];
+  if (!contenido && !archivos.length) return;
+  const boton = document.getElementById(`enviar-${convId}`);
+  const textoBoton = boton?.textContent;
+  if (boton) { boton.disabled = true; boton.textContent = archivos.length ? 'Subiendo…' : 'Enviando…'; }
+  try {
+    const adjuntos = archivos.length ? await subirAdjuntos(window._supabaseHub, convId, archivos) : [];
+    await enviarRespuestaMeta(window._supabaseHub, convId, companyId, contenido, adjuntos);
+  } catch (err) {
+    showToast(err.message || 'No se pudieron subir los archivos', 'error');
+  } finally {
+    if (boton && document.body.contains(boton)) { boton.disabled = false; boton.textContent = textoBoton; }
+  }
 };
 
 // ── Punto de entrada ───────────────────────────────────────────────

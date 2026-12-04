@@ -15,7 +15,7 @@ import { nombreDeContacto, perfilDeContacto } from '../_shared/metaNombres.ts';
 import { AnthropicProvider } from '../_shared/ai/anthropic.ts';
 import { SupabaseLedger } from '../_shared/ai/ledger.ts';
 import { sugerirRespuesta } from '../_shared/ai/engine.ts';
-import { esSaludo, saludoAutomatico, type Turno } from '../_shared/ai/context.ts';
+import { armarPregunta, esSaludo, MAX_PENDIENTES, MAX_TURNOS, saludoAutomatico } from '../_shared/ai/context.ts';
 import {
   adjuntosParaEnviar, buscarConocimiento, registroFuentes, respuestaGuardada, textoFragmento,
 } from '../_shared/ai/knowledge.ts';
@@ -244,27 +244,29 @@ async function analizarConIA(
     // escribiendo, la corrida de su último mensaje es la que contesta.
     if (modo === 'automatico') await new Promise((res) => setTimeout(res, ESPERA_RAFAGA_MS));
 
+    // Pregunta = todos los mensajes del cliente aún sin respuesta (ráfaga),
+    // no solo el último; lo anterior es el historial (PO, 2026-12-03).
+    const { data: recientes } = await supabase
+      .from('messages')
+      .select('id, direction, content, sent_at')
+      .eq('conversation_id', convId)
+      .eq('legacy_ai_suggestion', false)
+      .lte('id', triggerMessageId)
+      .neq('content', '')
+      .order('id', { ascending: false })
+      .limit(MAX_TURNOS + MAX_PENDIENTES + 1);
+    const filas = (recientes ?? []).reverse();
+    const actual = filas.find((m) => m.id === triggerMessageId)
+      ?? { direction: 'inbound', content: mensaje, sent_at: new Date().toISOString() };
+    const { pregunta, historial } = armarPregunta(filas.filter((m) => m.id !== triggerMessageId), actual);
+    mensaje = pregunta || mensaje;
+
     // Saludo solo: no se llama al modelo. En automático se contesta con
     // un saludo fijo y se espera la pregunta (PO, 2026-12-01).
     if (esSaludo(mensaje)) {
       if (modo === 'automatico') await contestarSaludo(convId, companyId, triggerMessageId, mensaje, asistente, pagina, clienteId);
       return;
     }
-
-    // Contexto mínimo: los últimos mensajes con texto, sin el actual.
-    const { data: previos } = await supabase
-      .from('messages')
-      .select('direction, content')
-      .eq('conversation_id', convId)
-      .eq('legacy_ai_suggestion', false)
-      .neq('id', triggerMessageId)
-      .neq('content', '')
-      .order('sent_at', { ascending: false })
-      .limit(6);
-    const historial: Turno[] = (previos ?? []).reverse().map((m) => ({
-      autor: m.direction === 'inbound' ? 'cliente' : 'negocio',
-      texto: m.content ?? '',
-    }));
 
     const haceUnaHora = new Date(Date.now() - 3600_000).toISOString();
     const { count } = await supabase

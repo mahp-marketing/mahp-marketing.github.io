@@ -191,7 +191,11 @@ async function intentar(
   const citadas = analisis.fuentes_usadas.length
     ? sol.fuentes.filter((_, i) => analisis.fuentes_usadas.includes(etiquetaFuente(i)))
     : sol.fuentes;
-  const sinFuente = cifrasSinFuente(borrador, citadas);
+  // Las cifras que dio el propio cliente (su fecha, hora, teléfono o
+  // número de personas) se pueden repetir: no son información inventada
+  // del negocio (PO, 2026-12-03). Solo cuentan turnos del cliente.
+  const delCliente = [sol.mensaje, ...sol.historial.filter((t) => t.autor === 'cliente').map((t) => t.texto)];
+  const sinFuente = cifrasSinFuente(borrador, [...citadas, ...delCliente]);
   if (sinFuente.length) {
     return { analisis, bloqueo: `cifras sin fuente verificada: ${sinFuente.join(', ')}`, error: null };
   }
