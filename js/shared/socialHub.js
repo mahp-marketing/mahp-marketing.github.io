@@ -312,6 +312,8 @@ function agregarMensajeAlChat(mensaje) {
     if (bt) bt.disabled = false;
     const ba = document.getElementById(`adjuntar-${mensaje.conversation_id}`);
     if (ba) ba.disabled = false;
+    const bm = document.getElementById(`microfono-${mensaje.conversation_id}`);
+    if (bm) bm.disabled = false;
   }
   cont.scrollTop = cont.scrollHeight;
   hidratarMedios(window._supabaseHub, cont);
@@ -548,6 +550,8 @@ async function abrirConversacion(supabase, convId, companyId, perfil, { sinSincr
       </div>
       <textarea class="resp-input" id="resp-${convId}" placeholder="${cerrada ? 'Esperando a que el cliente vuelva a escribir…' : 'Escribe una respuesta...'}" ${cerrada ? 'disabled' : ''}
                 onpaste="window.pegarAdjuntoHub(event, '${convId}')"></textarea>
+      <button type="button" class="btn-microfono" id="microfono-${convId}" title="Grabar audio" aria-label="Grabar audio"
+              onclick="window.elegirAdjuntoHub('${convId}', 'audio')" ${cerrada ? 'disabled' : ''}>🎤</button>
       <button class="btn-enviar" id="enviar-${convId}" onclick="window.enviarRespuesta('${convId}','${companyId}')" ${cerrada ? 'disabled' : ''}>Enviar →</button>
     </div>`;
     })()}`;
