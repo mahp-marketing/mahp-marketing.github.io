@@ -10,6 +10,15 @@
 
 ---
 
+## 2026-12-05 — Producto: 🔮 Contenido Predictivo, fases 0+1 (v52, RFC-002)
+
+- **Decisiones del PO:** P1–P8 de `RFC-002-CONTENIDO-PREDICTIVO.md` aprobadas ("apruebo las 8"): probabilidades relativas a la mediana propia; ciudad y estado capturados por el administrador; eventos locales por búsqueda web y siempre con fuente; mensajes y conversión como aproximaciones marcadas con *; TikTok, Facebook externo y audios fuera de alcance; pesos del PO como punto de partida; generan y deciden admin/director, todos ven.
+- **[DB]** `supabase_schema_v52.sql`: `companies.city/state` + `set_company_location`; `calendar_events` (nacionales sembrados dic 2026–dic 2027; locales solo con `source_url`), `company_event_hidden`, `content_features`, `trend_snapshots`, `predictive_runs`, `predictive_ideas`, `predictive_outcomes` y `predictive_model_params` (fase 2); caso de uso `predictivo` en `ai_usage`; `ai_settle` acepta `p_extra_cost_usd` (costo de búsquedas web). Cron: etiquetado cada hora, corrida diaria 5:30 am (hora del centro) con reintento, eventos locales los sábados.
+- **Motor (`_shared/ai/predictivo.ts`):** taxonomía cerrada, efectos con encogimiento (empirical Bayes), sub-scores de industria, historial, tendencias, temporada, local y aceleración, combinación con los pesos del PO (se reparten si falta un componente; tope de +8 a señales externas sin historial), confianza, probabilidades Beta-Binomial, Top 20 con diversidad y 2 ideas de exploración, emergentes, alertas y razones. La IA solo propone y redacta; **todas las cifras salen del código**. Validadores rechazan cifras sin fuente, duplicados y eventos inventados. Pruebas 145/145.
+- **IA (`_shared/ai/anthropic.ts`):** soporte de búsqueda web (ubicación aproximada MX, continuación de `pause_turn`, fuentes y número de búsquedas devueltas).
+- **Edge Function `predictivo`:** modos de cron (`features`, `diario`, `contexto`) y acciones `generar`, `detalle`, `publicar` (crea la actividad en el calendario), `descartar` y `contexto`. `tendencias` guarda una foto diaria en `trend_snapshots` para medir aceleración.
+- **UI:** Inspiración ahora tiene pestañas (🏆 Lo Mejor de MAHP · 🔥 Tendencias externas · 🔮 Contenido Predictivo, la última abre por defecto y se recuerda). La nueva pestaña (`js/shared/predictivo.js`) muestra ⭐ *Publica esto mañana* con guion completo, Top 20 con score por color e icono, confianza, 5 probabilidades, filtros por red y formato, "¿por qué?" con barras de los 6 componentes, 🚀 emergentes, ⏰ próximas fechas (ocultables), 📈 evolución del score y captura de ciudad/giro.
+
 ## 2026-12-03 — Producto: quitar tendencias y títulos en español (v51)
 
 - **Contexto:** los hashtags de Instagram son mundiales; en La Casa del Centro el top traía publicaciones en hindi, árabe, portugués e inglés y otras sin relación con el giro (hashtags genéricos como `#virals`).

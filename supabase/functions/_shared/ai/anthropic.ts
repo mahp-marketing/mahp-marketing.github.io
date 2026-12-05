@@ -2,9 +2,25 @@
 // La API key vive solo en Supabase Secrets (ANTHROPIC_API_KEY); este
 // archivo corre únicamente en Edge Functions, nunca en el navegador.
 import Anthropic from 'npm:@anthropic-ai/sdk@1.5.0';
-import type { LlmProvider, LlmRequest, LlmResult } from './types.ts';
+import type { FuenteWeb, LlmProvider, LlmRequest, LlmResult } from './types.ts';
 
 const TIMEOUT_MS = 20_000;
+const MAX_CONTINUACIONES = 3;
+
+/**
+ * Herramienta de búsqueda web según el modelo: la versión con filtrado
+ * dinámico (20260209) solo existe en Opus, Sonnet 5.x, Fable y Mythos;
+ * Haiku usa la básica (20250305).
+ */
+function herramientaBusqueda(modelId: string, w: NonNullable<LlmRequest['webSearch']>) {
+  const ubicacion = (w.city || w.region)
+    ? { user_location: { type: 'approximate' as const, city: w.city ?? null, region: w.region ?? null, country: 'MX', timezone: 'America/Mexico_City' } }
+    : {};
+  const nuevo = /opus|sonnet-5|fable|mythos/.test(modelId);
+  return nuevo
+    ? { type: 'web_search_20260209' as const, name: 'web_search' as const, max_uses: w.maxUses, ...ubicacion }
+    : { type: 'web_search_20250305' as const, name: 'web_search' as const, max_uses: w.maxUses, ...ubicacion };
+}
 
 export class AnthropicProvider implements LlmProvider {
   private client: Anthropic;
@@ -25,26 +41,45 @@ export class AnthropicProvider implements LlmProvider {
       // Haiku 5.5 lo permite y para clasificar + redactar 3 oraciones no
       // aporta. Opus 5.5 no permite apagarlo; se usa esfuerzo bajo.
       const pensar = req.model.reasoningAllowance > 0;
-      const response = await this.client.messages.create({
-        model: req.model.modelId,
-        max_tokens: req.maxOutputTokens + req.model.reasoningAllowance,
-        system: req.system,
-        messages: req.messages,
-        ...(pensar ? {} : { thinking: { type: 'disabled' as const } }),
-        output_config: {
-          effort: 'low',
-          ...(req.jsonSchema ? { format: { type: 'json_schema' as const, schema: req.jsonSchema } } : {}),
-        },
-      });
+      const mensajes: Anthropic.MessageParam[] = req.messages.map((m) => ({ role: m.role, content: m.content }));
+      const fuentes: FuenteWeb[] = [];
+      let entrada = 0, salida = 0, busquedas = 0, textoAcumulado = '';
+      let response: Anthropic.Message;
+      // Con búsqueda web el servidor puede pausar el turno (pause_turn): se
+      // continúa reenviando lo que ya produjo, hasta MAX_CONTINUACIONES.
+      for (let vuelta = 0; ; vuelta++) {
+        response = await this.client.messages.create({
+          model: req.model.modelId,
+          max_tokens: req.maxOutputTokens + req.model.reasoningAllowance,
+          system: req.system,
+          messages: mensajes,
+          ...(pensar ? {} : { thinking: { type: 'disabled' as const } }),
+          ...(req.webSearch ? { tools: [herramientaBusqueda(req.model.modelId, req.webSearch)] } : {}),
+          output_config: {
+            effort: 'low',
+            ...(req.jsonSchema && !req.webSearch ? { format: { type: 'json_schema' as const, schema: req.jsonSchema } } : {}),
+          },
+        });
+        entrada += response.usage.input_tokens;
+        salida += response.usage.output_tokens;
+        busquedas += response.usage.server_tool_use?.web_search_requests ?? 0;
+        for (const b of response.content) {
+          if (b.type === 'text') textoAcumulado += b.text;
+          if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) {
+            for (const r of b.content) fuentes.push({ url: r.url, title: r.title });
+          }
+        }
+        if (response.stop_reason !== 'pause_turn' || vuelta >= MAX_CONTINUACIONES) break;
+        mensajes.push({ role: 'assistant', content: response.content });
+      }
 
       const base = {
-        inputTokens: response.usage.input_tokens,
-        outputTokens: response.usage.output_tokens,
+        inputTokens: entrada,
+        outputTokens: salida,
         latencyMs: Date.now() - inicio,
+        ...(req.webSearch ? { sources: fuentes, webSearches: busquedas } : {}),
       };
-      const texto = response.content
-        .flatMap((b) => (b.type === 'text' ? [b.text] : []))
-        .join('');
+      const texto = textoAcumulado;
 
       if (response.stop_reason === 'refusal') {
         return { ok: false, text: '', ...base, error: { kind: 'refusal', detail: response.stop_details?.category ?? 'sin categoría' } };

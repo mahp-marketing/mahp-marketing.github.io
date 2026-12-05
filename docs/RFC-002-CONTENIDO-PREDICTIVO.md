@@ -1,6 +1,6 @@
 # RFC-002 — 🔮 Contenido Predictivo (tercera pestaña de Inspiración)
 
-> Estado: **propuesta, pendiente de decisiones del PO (§12)**. Fecha: 2026-12-05.
+> Estado: **aprobado por el PO (P1–P8, 2026-12-05); fases 0+1 construidas** (migración v52, Edge Function `predictivo`, pestaña en `js/shared/predictivo.js`). Fases 2–3 (aprendizaje de pesos, medición de resultados) pendientes. Fecha: 2026-12-05.
 > Construye sobre `RFC-001-PREDICTIVE-CALENDAR.md` (mismo motor, misma
 > definición de las cifras). RFC-001 responde "¿qué publico esta semana y
 > cuándo?"; este RFC responde "¿qué tiene más probabilidad de funcionar

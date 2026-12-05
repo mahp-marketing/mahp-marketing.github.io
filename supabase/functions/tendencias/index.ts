@@ -149,6 +149,14 @@ async function actualizarEmpresa(svc: SupabaseClient, companyId: number) {
   const { data: todas } = await svc.from('external_trends').select('id, platform, external_id, per_day, engagement, metrics, author, title, thumbnail_url, url, published_at').eq('company_id', companyId);
   const s = puntajes((todas ?? []) as any);
   for (let i = 0; i < (todas ?? []).length; i++) await svc.from('external_trends').update({ score: s[i] }).eq('id', todas![i].id);
+  // Historia diaria para la aceleración de Contenido Predictivo (v52).
+  const hoyMx = new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10);
+  if ((todas ?? []).length) {
+    const { error: errSnap } = await svc.from('trend_snapshots').upsert((todas ?? []).map((t: any, i: number) => ({
+      trend_id: t.id, taken_on: hoyMx, per_day: t.per_day, score: s[i], metrics: t.metrics ?? {},
+    })), { onConflict: 'trend_id,taken_on' });
+    if (errSnap) console.warn('[tendencias] snapshots', errSnap.message);
+  }
   const traducidas = await traducirPendientes(svc, companyId, null).catch((e) => {
     console.warn('[tendencias] traducir', companyId, (e as Error).message);
     return 0;

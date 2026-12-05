@@ -8,6 +8,7 @@
 // Columna derecha — 🔥 Tendencias externas: fase 3 (YouTube Shorts y
 // cuentas de Instagram elegidas).
 import { sHtml as s, showToast, showConfirm } from '../ui.js';
+import { renderPredictivo } from './predictivo.js';
 
 const GIROS = {
   restaurante: 'Restaurante', cafeteria: 'Cafetería', retail: 'Retail', belleza: 'Belleza', servicios: 'Servicios',
@@ -141,11 +142,34 @@ function avisos() {
   return partes.join('');
 }
 
+// Pestañas (v52): 🏆 Lo Mejor de MAHP · 🔥 Tendencias externas · 🔮 Contenido Predictivo.
+const PESTANAS = [['mahp', '🏆 Lo Mejor de MAHP'], ['externas', '🔥 Tendencias externas'], ['predictivo', '🔮 Contenido Predictivo']];
+const pestanaGuardada = () => { try { return localStorage.getItem('mahp-insp-pestana'); } catch { return null; } };
+function pestanaActual() {
+  const p = est.pestana ?? pestanaGuardada();
+  return PESTANAS.some(([k]) => k === p) ? p : 'predictivo';
+}
+
+function barraPestanas(actual) {
+  return `<div class="insp-tabs" role="tablist" aria-label="Inspiración">${PESTANAS.map(([k, t]) =>
+    `<button type="button" role="tab" class="insp-tab" data-accion="pestana" data-pestana="${k}" aria-selected="${actual === k}">${t}</button>`).join('')}</div>`;
+}
+
 function pintar() {
+  const actual = pestanaActual();
+  if (actual === 'predictivo') {
+    // El panel predictivo se monta una vez; los repintados de las otras
+    // pestañas no lo recargan.
+    if (est.cont.querySelector('#insp-predictivo')) return;
+    est.cont.innerHTML = `${barraPestanas(actual)}<div id="insp-predictivo"></div>`;
+    renderPredictivo(est.supabase, est.companyId, est.rol, est.cont.querySelector('#insp-predictivo'));
+    return;
+  }
   est.cont.innerHTML = `
-    ${avisos()}
-    <div class="insp-cols">
-      <section class="insp-col">
+    ${barraPestanas(actual)}
+    ${actual === 'mahp' ? avisos() : ''}
+    <div class="insp-cols insp-una">
+      <section class="insp-col" ${actual === 'mahp' ? '' : 'hidden'}>
         <div class="insp-col-cab">
           <h3>🏆 Lo Mejor de MAHP</h3>
           <div class="mi-filtros" style="margin:0;">
@@ -159,7 +183,7 @@ function pintar() {
           : `<p class="mi-rango">${est.terminos ? 'Aún no hay contenido compartido para este periodo y giro.' : 'Sin contenido compartido todavía.'}</p>`}
         <p class="mi-tile-nota">Ranking diario con el <strong>Score MAHP</strong> (0–100): visualizaciones, me gusta, comentarios, compartidos y guardados, comparado con piezas del mismo formato. Solo de empresas que aceptaron compartir; nunca se muestra quién lo publicó ni su texto.</p>
       </section>
-      <section class="insp-col">
+      <section class="insp-col" ${actual === 'externas' ? '' : 'hidden'}>
         ${columnaExterna()}
       </section>
     </div>`;
@@ -342,6 +366,13 @@ async function manejarClic(e) {
   const b = e.target.closest('button[data-accion]');
   if (!b) return;
   const { accion } = b.dataset;
+  if (accion === 'pestana') {
+    est.pestana = b.dataset.pestana;
+    try { localStorage.setItem('mahp-insp-pestana', est.pestana); } catch { /* modo privado */ }
+    est.cont.innerHTML = '';
+    pintar();
+    return;
+  }
   if (accion === 'dias') { est.dias = Number(b.dataset.dias); await cargarItems(); return; }
   if (accion === 'ver-terminos') { abrirTerminos(); return; }
   if (['agregar-fuente', 'sugerencia', 'quitar-fuente', 'actualizar-externas', 'analizar-externa', 'ocultar-externa'].includes(accion)) {

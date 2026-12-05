@@ -180,6 +180,16 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 
 `conversations.ai_paused` / `ai_paused_reason` (`v31`): la IA no envía en esa conversación; se limpia al pasar a `resuelto`.
 
+### Contenido Predictivo (`v52`, RFC-002)
+
+`companies.city` / `state`: solo cambian con `set_company_location(company_id, city, state)` (company_admin de la empresa o super_admin).
+
+`calendar_events`: fechas nacionales (`scope = 'nacional'`, visibles para todos) y locales (`scope = 'ciudad'`, obligan `city`, `state` y `source_url`; visibles para empresas de esa ciudad). `status` `confirmado` / `por_confirmar`. Escribe solo la función. `company_event_hidden (company_id, event_id)`: eventos que la empresa ocultó; escriben admin y director.
+
+`content_features`: etiquetas (formato, tema, gancho, CTA, promo, precio, personas) por pieza; `source` `propia` / `red` / `externa`. La empresa no lee las filas `red`. `trend_snapshots (trend_id, taken_on)`: foto diaria de cada tendencia externa.
+
+`predictive_runs` (una por empresa y día: estado, pesos, componentes sin datos, `summary` con emergentes, alertas y score medio del top 5, costo) y `predictive_ideas` (rango, título, formato, red, subscores, score, confianza, probabilidades, razones, detalle, estado `nueva` / `descartada` / `publicar` / `publicada`, `activity_id`). Lectura: la empresa. Escritura: solo la Edge Function `predictivo`. `predictive_outcomes` y `predictive_model_params`: reservadas para la fase 2 (aprendizaje).
+
 ---
 
 ## 8. Nota sobre la numeración de archivos (v1, v11)

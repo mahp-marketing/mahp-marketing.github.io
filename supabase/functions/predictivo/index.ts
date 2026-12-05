@@ -1,0 +1,605 @@
+// 🔮 Contenido Predictivo (v52, RFC-002 fases 0 y 1).
+//
+// Formas de llamarla:
+//   * pg_cron + x-cron-secret:
+//       { modo: 'features' } → etiqueta piezas nuevas (propias, red MAHP y
+//                              tendencias externas). Cada hora; sale rápido
+//                              si no hay pendientes.
+//       { modo: 'diario' }   → Top 20 + "Publica esto mañana" de cada empresa
+//                              con publicaciones (11:30 y 11:50 UTC).
+//       { modo: 'contexto' } → eventos por ciudad con búsqueda web (sábados).
+//   * Con la sesión del usuario: { action, company_id? }
+//       - 'generar'   → corrida de hoy otra vez (admin o director; cada 2 h).
+//       - 'detalle'   { idea_id } → desarrolla una idea (cualquier miembro).
+//       - 'publicar'  { idea_id, fecha, assigned_to? } → actividad en el
+//                     calendario (admin o director).
+//       - 'descartar' { idea_id } (admin o director).
+//       - 'contexto'  → busca eventos de la ciudad ahora (admin; 1 vez al día).
+// Las cifras (score, probabilidades, confianza, razones) las calcula
+// _shared/ai/predictivo.ts; la IA solo propone y redacta (ADR-014).
+// Se despliega con --no-verify-jwt (pg_cron no tiene JWT).
+// deno-lint-ignore-file no-explicit-any
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { AnthropicProvider } from '../_shared/ai/anthropic.ts';
+import { SupabaseLedger } from '../_shared/ai/ledger.ts';
+import { costoMaximoUsd, costoUsd } from '../_shared/ai/models.ts';
+import { escaparDatos, estimarTokens } from '../_shared/ai/context.ts';
+import { calcularIndices, normalizarAjustes, type Pieza, valor } from '../_shared/ai/contenido.ts';
+import { GIROS } from '../_shared/ai/inspiracion.ts';
+import {
+  aceleracion, alertas, calcularEfectos, type Calificado, combinar, COMPONENTES, type Componente, confianza, COSTO_BUSQUEDA_USD,
+  emergentes, entradaFeatures, ESQUEMA_CANDIDATOS, ESQUEMA_DETALLE, ESQUEMA_FEATURES, type EventoModelo, formatoDe,
+  marcarSuperaMediana, MAX_BUSQUEDAS_EVENTOS, MAX_ETIQUETAR, METRICAS, type Metrica, NOMBRE_TEMA, PESOS_PO, type PiezaModelo,
+  probabilidad, razones, seleccionarTop, SISTEMA_CANDIDATOS, SISTEMA_DETALLE, SISTEMA_FEATURES, sistemaEventos, type SubScore,
+  subscoreAceleracion, subscoreEfectos, subscoreGeografico, subscoreTemporalidad, subscoreTendencias, type TendenciaModelo,
+  validarCandidatos, validarDetalle, validarEventos, validarFeatures,
+} from '../_shared/ai/predictivo.ts';
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
+const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
+const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_API_KEY') ?? '';
+const PRESUPUESTO_MS = 110_000;           // límite de la función: 150 s
+const ESPERA_GENERAR_MS = 2 * 3600_000;
+const MAX_LOTES_FEATURES = 6;
+const DIAS_HISTORIA = 90;
+const COLOR_CANAL: Record<string, string> = { instagram: '#e91e8c', facebook: '#1877f2' };
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+
+/** Fecha local de México (UTC−6, sin horario de verano desde 2022). */
+const fechaMx = (desfaseDias = 0) => new Date(Date.now() - 6 * 3600_000 + desfaseDias * 86_400_000).toISOString().slice(0, 10);
+const dowMx = (iso: string) => new Date(Date.parse(iso) - 6 * 3600_000).getUTCDay();
+
+// ── Llamada a la IA con presupuesto de la empresa ─────────────────
+interface Llamada { system: string; contenido: string; esquema?: Record<string, unknown>; maxSalida: number; userId: string | null; web?: { maxUses: number; city?: string | null; region?: string | null } }
+
+type ResultadoIA =
+  | { error: string; status: number; costo?: number }
+  | { texto: string; fuentes: { url: string; title: string }[]; costo: number };
+
+async function llamar(svc: SupabaseClient, companyId: number, a: Llamada): Promise<ResultadoIA> {
+  const ledger = new SupabaseLedger(svc);
+  const limites = await ledger.limits(companyId);
+  if (!limites || limites.suspended) return { error: 'La IA está suspendida para esta empresa.', status: 503 };
+  const modelo = limites.defaultModel;
+  const extra = a.web ? a.web.maxUses * COSTO_BUSQUEDA_USD : 0;
+  const reserva = await ledger.reserve({
+    companyId, useCase: 'predictivo', modelId: modelo.modelId, userId: a.userId,
+    estCostUsd: costoMaximoUsd(modelo, estimarTokens(a.system + a.contenido) * (a.web ? 4 : 1), a.maxSalida + modelo.reasoningAllowance) + extra,
+  });
+  if (reserva.usageId === null) return { error: 'Se agotó el presupuesto de IA de hoy.', status: 402 };
+  const res = await new AnthropicProvider(ANTHROPIC_KEY, { timeoutMs: 100_000, maxRetries: 1 }).complete({
+    model: modelo, system: a.system, messages: [{ role: 'user', content: a.contenido }], maxOutputTokens: a.maxSalida,
+    ...(a.esquema ? { jsonSchema: a.esquema } : {}),
+    ...(a.web ? { webSearch: a.web } : {}),
+  });
+  const extraReal = (res.webSearches ?? 0) * COSTO_BUSQUEDA_USD;
+  await ledger.settle({
+    usageId: reserva.usageId, inputTokens: res.inputTokens, outputTokens: res.outputTokens, latencyMs: res.latencyMs,
+    status: res.ok ? 'liquidada' : 'fallida', errorKind: res.error?.kind ?? null, extraCostUsd: extraReal,
+  });
+  const costo = costoUsd(modelo, res.inputTokens, res.outputTokens) + extraReal;
+  if (!res.ok) {
+    console.warn('[predictivo] IA', companyId, res.error?.kind, res.error?.detail);
+    return { error: 'La IA no respondió. Intenta más tarde.', status: 502, costo };
+  }
+  return { texto: res.text, fuentes: res.sources ?? [], costo };
+}
+
+// ── Modo features: etiquetado ──────────────────────────────────────
+async function etiquetar(svc: SupabaseClient, inicio: number) {
+  const desde = new Date(Date.now() - 120 * 86_400_000).toISOString();
+  const [{ data: propias }, { data: hechas }, { data: ultimaRed }] = await Promise.all([
+    svc.from('meta_content_insights').select('id, company_id, channel, media_id, media_type, caption').gte('published_at', desde),
+    svc.from('content_features').select('source, channel, media_id, formato, tema, gancho, cta, tiene_promo, tiene_precio, personas'),
+    svc.from('inspiration_items').select('computed_on').order('computed_on', { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  const clave = (s: string, c: string, m: string) => `${s}|${c}|${m}`;
+  const ya = new Map((hechas ?? []).map((h: any) => [clave(h.source, h.channel, h.media_id), h]));
+  let etiquetadas = 0, copiadas = 0, lotes = 0;
+  const resultado = () => ({ etiquetadas, copiadas, lotes });
+
+  // 1. Propias, por empresa (cada empresa paga las suyas).
+  const pendientes = (propias ?? []).filter((p: any) => !ya.has(clave('propia', p.channel, p.media_id)));
+  const porEmpresa = new Map<number, any[]>();
+  for (const p of pendientes) porEmpresa.set(p.company_id, [...(porEmpresa.get(p.company_id) ?? []), p]);
+  for (const [companyId, piezas] of porEmpresa) {
+    for (let i = 0; i < piezas.length; i += MAX_ETIQUETAR) {
+      if (lotes >= MAX_LOTES_FEATURES || Date.now() - inicio > PRESUPUESTO_MS) return resultado();
+      const lote = piezas.slice(i, i + MAX_ETIQUETAR);
+      lotes++;
+      const r = await llamar(svc, companyId, {
+        system: SISTEMA_FEATURES, esquema: ESQUEMA_FEATURES as any, maxSalida: 120 * lote.length, userId: null,
+        contenido: entradaFeatures(lote.map((p: any) => ({ id: p.id, formato: formatoDe(p.media_type), texto: p.caption }))),
+      });
+      if ('error' in r) { if (r.status === 402 || r.status === 503) break; continue; }
+      const feats = validarFeatures(r.texto, lote.map((p: any) => p.id));
+      const filas = lote.filter((p: any) => feats.has(p.id)).map((p: any) => ({
+        company_id: companyId, source: 'propia', channel: p.channel, media_id: p.media_id, formato: formatoDe(p.media_type), ...feats.get(p.id)!,
+      }));
+      if (filas.length) {
+        await svc.from('content_features').upsert(filas, { onConflict: 'source,channel,media_id' });
+        etiquetadas += filas.length;
+        for (const f of filas) ya.set(clave('propia', f.channel, f.media_id), f);
+      }
+    }
+  }
+
+  // 2. Red MAHP: las piezas de la red son piezas propias de empresas que
+  //    comparten; se copia su etiqueta (sin volver a pagar).
+  if (ultimaRed?.computed_on) {
+    const { data: red } = await svc.from('inspiration_items').select('source_company, channel, media_id, media_type')
+      .eq('computed_on', ultimaRed.computed_on).eq('period_days', 90);
+    const copias = (red ?? []).filter((r: any) => !ya.has(clave('red', r.channel, r.media_id)) && ya.has(clave('propia', r.channel, r.media_id)))
+      .map((r: any) => {
+        const p: any = ya.get(clave('propia', r.channel, r.media_id));
+        return { company_id: r.source_company, source: 'red', channel: r.channel, media_id: r.media_id, formato: formatoDe(r.media_type),
+          tema: p.tema, gancho: p.gancho, cta: p.cta, tiene_promo: p.tiene_promo, tiene_precio: p.tiene_precio, personas: p.personas };
+      });
+    if (copias.length) { await svc.from('content_features').upsert(copias, { onConflict: 'source,channel,media_id' }); copiadas = copias.length; }
+  }
+
+  // 3. Tendencias externas (texto ya traducido si existe).
+  const { data: tendencias } = await svc.from('external_trends').select('id, company_id, platform, external_id, title, title_es')
+    .is('hidden_at', null).not('title', 'is', null);
+  const pendT = (tendencias ?? []).filter((t: any) => !ya.has(clave('externa', t.platform, t.external_id)));
+  const porEmpresaT = new Map<number, any[]>();
+  for (const t of pendT) porEmpresaT.set(t.company_id, [...(porEmpresaT.get(t.company_id) ?? []), t]);
+  for (const [companyId, ts] of porEmpresaT) {
+    for (let i = 0; i < ts.length; i += MAX_ETIQUETAR) {
+      if (lotes >= MAX_LOTES_FEATURES || Date.now() - inicio > PRESUPUESTO_MS) return resultado();
+      const lote = ts.slice(i, i + MAX_ETIQUETAR);
+      lotes++;
+      const r = await llamar(svc, companyId, {
+        system: SISTEMA_FEATURES, esquema: ESQUEMA_FEATURES as any, maxSalida: 120 * lote.length, userId: null,
+        contenido: entradaFeatures(lote.map((t: any) => ({ id: t.id, formato: t.platform === 'youtube' ? 'video' : 'reel', texto: t.title_es || t.title }))),
+      });
+      if ('error' in r) { if (r.status === 402 || r.status === 503) break; continue; }
+      const feats = validarFeatures(r.texto, lote.map((t: any) => t.id));
+      const filas = lote.filter((t: any) => feats.has(t.id)).map((t: any) => ({
+        company_id: companyId, source: 'externa', channel: t.platform, media_id: t.external_id,
+        formato: t.platform === 'youtube' ? 'video' : null, ...feats.get(t.id)!,
+      }));
+      if (filas.length) { await svc.from('content_features').upsert(filas, { onConflict: 'source,channel,media_id' }); etiquetadas += filas.length; }
+    }
+  }
+  return resultado();
+}
+
+// ── Datos del modelo de una empresa ────────────────────────────────
+async function datosEmpresa(svc: SupabaseClient, companyId: number, hoy: string) {
+  const desde = new Date(Date.now() - DIAS_HISTORIA * 86_400_000).toISOString();
+  const horizonte = new Date(Date.parse(`${hoy}T12:00:00Z`) + 45 * 86_400_000).toISOString().slice(0, 10);
+  const [{ data: empresa }, { data: ajustesFila }, { data: piezas }, { data: feats }, { data: convs }, { data: conocimiento }] = await Promise.all([
+    svc.from('companies').select('industry, city, state').eq('id', companyId).maybeSingle(),
+    svc.from('content_hub_settings').select('weights, threshold, min_age_hours').eq('company_id', companyId).maybeSingle(),
+    svc.from('meta_content_insights').select('channel, media_id, media_type, caption, published_at, metrics')
+      .eq('company_id', companyId).gte('published_at', desde),
+    svc.from('content_features').select('source, channel, media_id, formato, tema, gancho, cta').eq('company_id', companyId).in('source', ['propia', 'externa']),
+    svc.from('conversations').select('created_at, ia_intencion').eq('company_id', companyId).gte('created_at', desde),
+    svc.from('knowledge_entries').select('kind, title, body').eq('company_id', companyId).eq('status', 'publicado')
+      .is('deleted_at', null).order('updated_at', { ascending: false }).limit(25),
+  ]);
+  const featPor = new Map((feats ?? []).map((f: any) => [`${f.source}|${f.channel}|${f.media_id}`, f]));
+
+  // Piezas propias con índice (v40) y "superó la mediana" por métrica.
+  const lista = (piezas ?? []) as (Pieza & { caption: string | null })[];
+  const indices = calcularIndices(lista, normalizarAjustes(ajustesFila));
+  const tConv = (convs ?? []).map((c: any) => ({ t: Date.parse(c.created_at), venta: c.ia_intencion === 'reserva' || c.ia_intencion === 'precio' }));
+  const enVentana = (iso: string | null, soloVenta: boolean) => {
+    if (!iso) return null;
+    const t0 = Date.parse(iso);
+    if (Date.now() - t0 < 48 * 3600_000) return null;   // ventana incompleta
+    return tConv.filter((c) => c.t >= t0 && c.t < t0 + 48 * 3600_000 && (!soloVenta || c.venta)).length;
+  };
+  const base: (PiezaModelo & { caption: string | null })[] = lista.map((p) => {
+    const f: any = featPor.get(`propia|${p.channel}|${p.media_id}`);
+    const ind = indices.get(p.media_id);
+    return {
+      red: p.channel, formato: formatoDe(p.media_type), tema: f?.tema ?? null, gancho: f?.gancho ?? null, cta: f?.cta ?? null,
+      dow: p.published_at ? dowMx(p.published_at) : null, indice: ind?.maduro ? ind.indice : null, supera: {}, caption: p.caption,
+    };
+  });
+  // Engagement, compartidos y comentarios: contra su grupo (red + formato).
+  const grupos = new Map<string, number[]>();
+  base.forEach((p, i) => grupos.set(`${p.red}|${p.formato}`, [...(grupos.get(`${p.red}|${p.formato}`) ?? []), i]));
+  for (const [m, metrica] of [['engagement', 'tasa'], ['compartidos', 'shares'], ['comentarios', 'comments']] as [Metrica, string][]) {
+    for (const idx of grupos.values()) {
+      const marcas = marcarSuperaMediana(idx.map((i) => (base[i].indice == null ? null : valor(lista[i], metrica))));
+      idx.forEach((i, j) => { base[i].supera![m] = marcas[j]; });
+    }
+  }
+  // Mensajes y conversión (proxies, P4): conversaciones nuevas en 48 h.
+  for (const [m, soloVenta] of [['mensajes', false], ['conversion', true]] as [Metrica, boolean][]) {
+    const marcas = marcarSuperaMediana(lista.map((p) => enVentana(p.published_at, soloVenta)));
+    base.forEach((p, i) => { p.supera![m] = marcas[i]; });
+  }
+
+  // Red MAHP (otras empresas que comparten): mismo giro si hay ≥ 5 empresas.
+  const { data: ultimaRed } = await svc.from('inspiration_items').select('computed_on').order('computed_on', { ascending: false }).limit(1).maybeSingle();
+  let red: PiezaModelo[] = [];
+  let ambitoRed = 'toda la red';
+  let redTiempo: { clave: string; published_at: string | null }[] = [];
+  if (ultimaRed?.computed_on) {
+    const { data: items } = await svc.from('inspiration_items').select('source_company, channel, media_id, media_type, industry, published_at, score')
+      .eq('computed_on', ultimaRed.computed_on).eq('period_days', 90).neq('source_company', companyId);
+    const ids = [...new Set((items ?? []).map((i: any) => i.media_id))];
+    const { data: fr } = ids.length
+      ? await svc.from('content_features').select('channel, media_id, tema, gancho, cta').eq('source', 'red').in('media_id', ids)
+      : { data: [] as any[] };
+    const frPor = new Map((fr ?? []).map((f: any) => [`${f.channel}|${f.media_id}`, f]));
+    const mismoGiro = (items ?? []).filter((i: any) => empresa?.industry && i.industry === empresa.industry);
+    const usar = new Set(mismoGiro.map((i: any) => i.source_company)).size >= 5 ? mismoGiro : (items ?? []);
+    if (usar === mismoGiro) ambitoRed = (GIROS[empresa!.industry!] ?? empresa!.industry!).toLowerCase();
+    red = usar.map((i: any) => {
+      const f: any = frPor.get(`${i.channel}|${i.media_id}`);
+      return { red: i.channel, formato: formatoDe(i.media_type), tema: f?.tema ?? null, gancho: f?.gancho ?? null, cta: f?.cta ?? null, indice: i.score };
+    });
+    redTiempo = usar.map((i: any) => ({ clave: (frPor.get(`${i.channel}|${i.media_id}`) as any)?.tema ?? '', published_at: i.published_at }));
+  }
+
+  // Tendencias externas + aceleración (snapshots).
+  const { data: tend } = await svc.from('external_trends').select('id, platform, external_id, title, title_es, score, per_day, published_at')
+    .eq('company_id', companyId).is('hidden_at', null).order('score', { ascending: false }).limit(60);
+  const tIds = (tend ?? []).map((t: any) => t.id);
+  const { data: snaps } = tIds.length
+    ? await svc.from('trend_snapshots').select('trend_id, taken_on, per_day').in('trend_id', tIds).gte('taken_on', fechaMx(-10))
+    : { data: [] as any[] };
+  const pasadaPor = new Map<number, number>();
+  for (const s of (snaps ?? []).sort((a: any, b: any) => b.taken_on.localeCompare(a.taken_on))) {
+    if (s.taken_on <= fechaMx(-3) && !pasadaPor.has(s.trend_id) && s.per_day != null) pasadaPor.set(s.trend_id, Number(s.per_day));
+  }
+  const tendencias: (TendenciaModelo & { titulo: string })[] = (tend ?? []).map((t: any) => {
+    const f: any = featPor.get(`externa|${t.platform}|${t.external_id}`);
+    return {
+      id: t.id, tema: f?.tema ?? null, formato: f?.formato ?? null, score: t.score, published_at: t.published_at,
+      per_day: t.per_day == null ? null : Number(t.per_day), acel: aceleracion(t.per_day == null ? null : Number(t.per_day), pasadaPor.get(t.id) ?? null),
+      titulo: String(t.title_es || t.title || '').replace(/\s+/g, ' ').slice(0, 140),
+    };
+  });
+  const acelPorTema = new Map<string, number>();
+  const acumula = new Map<string, number[]>();
+  for (const t of tendencias) if (t.tema && t.acel != null) acumula.set(t.tema, [...(acumula.get(t.tema) ?? []), t.acel]);
+  for (const [k, xs] of acumula) acelPorTema.set(k, xs.reduce((a, b) => a + b, 0) / xs.length);
+
+  // Eventos: nacionales + de su ciudad, menos los ocultos.
+  const [{ data: nac }, { data: ciu }, { data: ocultos }] = await Promise.all([
+    svc.from('calendar_events').select('id, title, kind, scope, starts_on, ends_on, status, source_url').eq('scope', 'nacional')
+      .gte('ends_on', hoy).lte('starts_on', horizonte),
+    empresa?.city && empresa?.state
+      ? svc.from('calendar_events').select('id, title, kind, scope, starts_on, ends_on, status, source_url, city').eq('scope', 'ciudad')
+        .eq('state', empresa.state).ilike('city', empresa.city).gte('ends_on', hoy).lte('starts_on', horizonte)
+      : Promise.resolve({ data: [] as any[] }),
+    svc.from('company_event_hidden').select('event_id').eq('company_id', companyId),
+  ]);
+  const sinOcultos = new Set((ocultos ?? []).map((o: any) => o.event_id));
+  const eventos = [...(nac ?? []), ...(ciu ?? [])].filter((e: any) => !sinOcultos.has(e.id)) as EventoModelo[];
+
+  return { empresa, base, red, ambitoRed, redTiempo, tendencias, acelPorTema, eventos, conocimiento: conocimiento ?? [] };
+}
+
+type Datos = Awaited<ReturnType<typeof datosEmpresa>>;
+
+function textoNegocio(d: Datos): string {
+  return [
+    `Giro: ${GIROS[d.empresa?.industry ?? ''] ?? 'sin definir'}`,
+    `Ciudad: ${d.empresa?.city ? `${d.empresa.city}, ${d.empresa.state}` : 'sin definir'}`,
+    ...d.conocimiento.map((k: any) => `- (${k.kind}) ${k.title}: ${String(k.body).replace(/\s+/g, ' ').slice(0, 300)}`),
+  ].join('\n').slice(0, 6000);
+}
+
+function contextoCandidatos(d: Datos, manana: string, efectos: ReturnType<typeof calcularEfectos>): string {
+  const dia = DIAS[new Date(`${manana}T12:00:00Z`).getUTCDay()];
+  const ef = [...efectos.entries()].filter(([k, e]) => !k.startsWith('dow:') && e.n >= 3).sort((a, b) => b[1].efecto - a[1].efecto);
+  const fmtEf = ([k, e]: [string, { n: number; media: number }]) => `${k.replace('tema:', 'tema ').replace('formato:', 'formato ').replace('gancho:', 'gancho ').replace('cta:', 'CTA ')} (índice medio ${Math.round(e.media)}, ${e.n} piezas)`;
+  const mejores = [...d.base].filter((p) => p.indice != null && p.caption).sort((a, b) => (b.indice ?? 0) - (a.indice ?? 0)).slice(0, 5);
+  return [
+    `<negocio>\n${escaparDatos(textoNegocio(d))}\n</negocio>`,
+    `<fecha_objetivo>${manana} (${dia})</fecha_objetivo>`,
+    `<eventos_proximos>\n${d.eventos.map((e) => `- ${e.title} (${e.scope === 'ciudad' ? 'local' : 'nacional'}, ${e.starts_on} a ${e.ends_on}${e.status !== 'confirmado' ? ', por confirmar' : ''})`).join('\n') || '(sin eventos registrados)'}\n</eventos_proximos>`,
+    `<tendencias>\n${escaparDatos(d.tendencias.slice(0, 12).map((t) => `- [${NOMBRE_TEMA[t.tema ?? ''] ?? 'sin tema'}] ${t.titulo}`).join('\n') || '(sin tendencias)')}\n</tendencias>`,
+    `<lo_que_funciona>\nMejor: ${ef.slice(0, 5).map(fmtEf).join('; ') || 'aún sin datos'}\nPeor: ${ef.slice(-3).map(fmtEf).join('; ') || 'aún sin datos'}\nPublicaciones con mejor índice:\n${escaparDatos(mejores.map((p) => `- (${p.formato}) ${String(p.caption).replace(/\s+/g, ' ').slice(0, 160)}`).join('\n') || '(sin publicaciones medidas)')}\n</lo_que_funciona>`,
+  ].join('\n');
+}
+
+// ── Modo diario: una corrida ───────────────────────────────────────
+async function generarCorrida(svc: SupabaseClient, companyId: number, userId: string | null, forzar: boolean) {
+  const inicio = Date.now();
+  const hoy = fechaMx(), manana = fechaMx(1);
+  const { data: previa } = await svc.from('predictive_runs').select('id, status, created_at').eq('company_id', companyId).eq('run_date', hoy).maybeSingle();
+  if (previa && !forzar && previa.status !== 'fallida') return { omitida: true, run_id: previa.id };
+  let runId: number;
+  if (previa) {
+    runId = previa.id;
+    await svc.from('predictive_ideas').delete().eq('run_id', runId).in('status', ['nueva', 'descartada']);
+    await svc.from('predictive_runs').update({ status: 'generando', error: null, created_by: userId, finished_at: null }).eq('id', runId);
+  } else {
+    const { data: nueva, error } = await svc.from('predictive_runs').insert({ company_id: companyId, run_date: hoy, created_by: userId, weights: PESOS_PO }).select('id').single();
+    if (error) throw error;
+    runId = nueva.id;
+  }
+  const fallar = async (msg: string) => {
+    await svc.from('predictive_runs').update({ status: 'fallida', error: msg.slice(0, 300), finished_at: new Date().toISOString(), duration_ms: Date.now() - inicio }).eq('id', runId);
+    return { run_id: runId, error: msg };
+  };
+
+  const d = await datosEmpresa(svc, companyId, hoy);
+  const efEmpresa = calcularEfectos(d.base);
+  const efRed = calcularEfectos(d.red);
+  const { data: recientes } = await svc.from('predictive_ideas').select('title, status').eq('company_id', companyId)
+    .gte('created_at', new Date(Date.now() - 14 * 86_400_000).toISOString());
+  const contexto = contextoCandidatos(d, manana, efEmpresa);
+
+  const r = await llamar(svc, companyId, { system: SISTEMA_CANDIDATOS, contenido: contexto, esquema: ESQUEMA_CANDIDATOS as any, maxSalida: 9000, userId });
+  if ('error' in r) return await fallar(r.error);
+  let costo = r.costo;
+  const cands = validarCandidatos(r.texto, contexto, d.eventos.map((e) => e.title), (recientes ?? []).map((x: any) => x.title));
+  if (cands.length < 5) return await fallar('La IA propuso muy pocas ideas válidas. Intenta de nuevo.');
+
+  // Calificación por código.
+  const tieneCiudad = !!(d.empresa?.city && d.empresa?.state);
+  const hayEventosCiudad = d.eventos.some((e) => e.scope === 'ciudad');
+  const calificados = cands.map((c) => {
+    const evento = d.eventos.find((e) => e.title === c.apoyo_evento) ?? null;
+    const subs: Record<Componente, SubScore> = {
+      industria: subscoreEfectos(c, efRed),
+      empresa: subscoreEfectos(c, efEmpresa),
+      tendencias: subscoreTendencias(c, d.tendencias),
+      temporalidad: subscoreTemporalidad({ ...c, evento }, manana, efEmpresa),
+      geografico: subscoreGeografico({ evento }, manana, tieneCiudad, hayEventosCiudad),
+      aceleracion: subscoreAceleracion(c, d.acelPorTema),
+    };
+    const comb = combinar(subs);
+    return { ...c, score: comb.score, nEffEmpresa: subs.empresa.nEff, _subs: subs, _comb: comb, _evento: evento } as Calificado & Record<string, any>;
+  });
+  // Las ideas que ya se mandaron al calendario conservan su lugar (rango).
+  const { data: rangosUsados } = await svc.from('predictive_ideas').select('rank').eq('run_id', runId);
+  const usados = new Set((rangosUsados ?? []).map((x: any) => x.rank));
+  const rangos = Array.from({ length: 40 }, (_, i) => i + 1).filter((n) => !usados.has(n));
+  const top = seleccionarTop(calificados, Math.min(20, rangos.length));
+
+  const filas = top.map((c: any, i) => {
+    const probs: Record<string, number | null> = {};
+    for (const m of METRICAS) probs[m] = probabilidad(c, d.base, m);
+    const efE = [...efEmpresa.entries()].filter(([k]) => k === `tema:${c.tema}` || k === `formato:${c.formato}`);
+    const nE = efE.length ? Math.round(efE.reduce((a, [, e]) => a + e.n, 0) / efE.length) : 0;
+    const mediaE = efE.length ? efE.reduce((a, [, e]) => a + e.media, 0) / efE.length : 0;
+    const efR = [...efRed.entries()].filter(([k]) => k === `tema:${c.tema}` || k === `formato:${c.formato}`);
+    const tMismas = d.tendencias.filter((t) => t.tema === c.tema && t.score != null);
+    const subsGuardar: Record<string, number | null> = {};
+    for (const k of COMPONENTES) subsGuardar[k] = c._subs[k].valor;
+    return {
+      run_id: runId, company_id: companyId, rank: rangos[i], title: c.titulo, formato: c.formato, red: c.red, tema: c.tema,
+      gancho: c.gancho, cta: c.cta, dificultad: c.dificultad,
+      apoyo: c.apoyo_evento || c.apoyo_tendencia || null, resumen: c.resumen || null,
+      subscores: subsGuardar, score: c.score,
+      confianza: confianza(c.nEffEmpresa, c._comb.faltantes.length, !!c.exploracion),
+      probs, exploracion: !!c.exploracion,
+      reasons: razones(c, {
+        empresa: nE ? { n: nE, media: mediaE } : null,
+        red: efR.length ? { n: Math.round(efR.reduce((a, [, e]) => a + e.n, 0) / efR.length), media: efR.reduce((a, [, e]) => a + e.media, 0) / efR.length, ambito: d.ambitoRed } : null,
+        tendencias: tMismas.length ? { n: tMismas.length, media: tMismas.slice(0, 3).reduce((a, t) => a + (t.score ?? 0), 0) / Math.min(3, tMismas.length) } : null,
+        evento: c._evento ? { titulo: c._evento.title, dias: Math.max(0, Math.round((Date.parse(`${c._evento.starts_on}T12:00:00Z`) - Date.parse(`${manana}T12:00:00Z`)) / 86_400_000)), local: c._evento.scope === 'ciudad', porConfirmar: c._evento.status !== 'confirmado' } : null,
+        acelPct: d.acelPorTema.has(c.tema) ? Math.round((d.acelPorTema.get(c.tema) as number) * 100) : null,
+        faltantes: c._comb.faltantes,
+      }),
+    };
+  });
+  const { data: insertadas, error: errIns } = await svc.from('predictive_ideas').insert(filas).select('id, rank, score');
+  if (errIns) return await fallar(errIns.message);
+
+  // "Publica esto mañana": la #1 se desarrolla de una vez.
+  const mejor = (insertadas ?? []).sort((a: any, b: any) => b.score - a.score)[0];
+  if (mejor && Date.now() - inicio < PRESUPUESTO_MS - 30_000) {
+    const det = await desarrollar(svc, companyId, mejor.id, userId, d);
+    if (det.costo) costo += det.costo;
+  }
+
+  // Resumen: emergentes, alertas, faltantes, score medio del top 5.
+  const temasEmergentes = emergentes([
+    ...d.tendencias.map((t) => ({ clave: t.tema ?? '', published_at: t.published_at })),
+    ...d.redTiempo,
+  ], hoy).slice(0, 6).map((e) => ({ ...e, nombre: NOMBRE_TEMA[e.clave] ?? e.clave, acelPct: d.acelPorTema.has(e.clave) ? Math.round((d.acelPorTema.get(e.clave) as number) * 100) : null }));
+  const tendAcel = d.tendencias.filter((t) => t.acel != null && t.acel > 0).sort((a, b) => (b.acel ?? 0) - (a.acel ?? 0)).slice(0, 5)
+    .map((t) => ({ id: t.id, titulo: t.titulo, acelPct: Math.round((t.acel ?? 0) * 100), tema: NOMBRE_TEMA[t.tema ?? ''] ?? null }));
+  const faltantes = COMPONENTES.filter((k) => top.every((c: any) => c._subs[k].valor == null));
+  const top5 = [...top].sort((a, b) => b.score - a.score).slice(0, 5);
+  const summary = {
+    fecha_objetivo: manana,
+    emergentes: temasEmergentes, tendencias_acelerando: tendAcel,
+    alertas: alertas(d.eventos, hoy),
+    faltantes,
+    top5_media: top5.length ? Math.round(top5.reduce((a, c) => a + c.score, 0) / top5.length) : null,
+    piezas_propias: d.base.filter((p) => p.indice != null).length, piezas_red: d.red.length, ambito_red: d.ambitoRed,
+    tendencias: d.tendencias.length, eventos: d.eventos.length, candidatos: cands.length,
+    ciudad: d.empresa?.city ? `${d.empresa.city}, ${d.empresa.state}` : null,
+  };
+  await svc.from('predictive_runs').update({
+    status: 'lista', summary, missing: faltantes, cost_usd: Math.round(costo * 1e6) / 1e6,
+    duration_ms: Date.now() - inicio, finished_at: new Date().toISOString(),
+  }).eq('id', runId);
+  return { run_id: runId, ideas: filas.length };
+}
+
+async function desarrollar(svc: SupabaseClient, companyId: number, ideaId: number, userId: string | null, datos?: Datos) {
+  const { data: idea } = await svc.from('predictive_ideas').select('*').eq('id', ideaId).eq('company_id', companyId).maybeSingle();
+  if (!idea) return { error: 'No se encontró esa idea.', status: 404 } as const;
+  if (idea.detail) return { detail: idea.detail, costo: 0 } as const;
+  const d = datos ?? await datosEmpresa(svc, companyId, fechaMx());
+  const negocio = textoNegocio(d);
+  const descIdea = [
+    `Título: ${idea.title}`, `Formato: ${idea.formato} · Red: ${idea.red} · Dificultad: ${idea.dificultad}`,
+    `Tema: ${NOMBRE_TEMA[idea.tema] ?? idea.tema} · Gancho sugerido: ${idea.gancho} · CTA sugerido: ${idea.cta}`,
+    idea.apoyo ? `Se apoya en: ${idea.apoyo}` : '', idea.resumen ? `Resumen: ${idea.resumen}` : '',
+    `Por qué se recomienda:\n${(idea.reasons ?? []).map((x: string) => `- ${x}`).join('\n')}`,
+  ].filter(Boolean).join('\n');
+  const contenido = `<idea>\n${escaparDatos(descIdea)}\n</idea>\n<negocio>\n${escaparDatos(negocio)}\n</negocio>`;
+  const fuentes = `${negocio}\n${descIdea}`;
+  let motivo = '', costo = 0;
+  for (let intento = 0; intento < 2; intento++) {
+    const extra = intento ? `\n<correccion>Tu respuesta anterior se rechazó (${escaparDatos(motivo)}). No uses cifras que no estén en <negocio> o <idea>; usa [dato].</correccion>` : '';
+    const r = await llamar(svc, companyId, { system: SISTEMA_DETALLE, contenido: contenido + extra, esquema: ESQUEMA_DETALLE as any, maxSalida: 2500, userId });
+    if ('error' in r) return { error: r.error, status: r.status, costo } as const;
+    costo += r.costo;
+    const v = validarDetalle(r.texto, fuentes);
+    if (v.ok) {
+      await svc.from('predictive_ideas').update({ detail: v.valor }).eq('id', ideaId);
+      return { detail: v.valor, costo } as const;
+    }
+    motivo = v.motivo;
+  }
+  return { error: 'No se pudo desarrollar la idea sin inventar datos. Intenta de nuevo.', status: 502, costo } as const;
+}
+
+// ── Modo contexto: eventos por ciudad ──────────────────────────────
+async function buscarEventos(svc: SupabaseClient, ciudad: string, estado: string, companyId: number, userId: string | null) {
+  const hoy = fechaMx();
+  const r = await llamar(svc, companyId, {
+    system: sistemaEventos(ciudad, estado, hoy), userId, maxSalida: 3000,
+    contenido: `Busca eventos y temporadas de los próximos días para ${ciudad}, ${estado}.`,
+    web: { maxUses: MAX_BUSQUEDAS_EVENTOS, city: ciudad, region: estado },
+  });
+  if ('error' in r) return { error: r.error, status: r.status };
+  const eventos = validarEventos(r.texto, r.fuentes, hoy);
+  let nuevos = 0;
+  for (const e of eventos) {
+    const { error } = await svc.from('calendar_events').insert({ scope: 'ciudad', city: ciudad, state: estado, ...e });
+    if (!error) nuevos++;
+    else if (error.code !== '23505') console.warn('[predictivo] evento', error.message);
+  }
+  return { encontrados: eventos.length, nuevos, fuentes: r.fuentes.length };
+}
+
+async function eventosTodasLasCiudades(svc: SupabaseClient, inicio: number) {
+  const { data: empresas } = await svc.from('companies').select('id, city, state').eq('active', true).not('city', 'is', null).not('state', 'is', null).order('id');
+  const ciudades = new Map<string, { city: string; state: string; companyId: number }>();
+  for (const e of empresas ?? []) {
+    const k = `${String(e.city).toLowerCase()}|${e.state}`;
+    if (!ciudades.has(k)) ciudades.set(k, { city: e.city, state: e.state, companyId: e.id });  // paga la primera empresa de la ciudad
+  }
+  const resultados = [];
+  for (const c of ciudades.values()) {
+    if (Date.now() - inicio > PRESUPUESTO_MS) break;
+    resultados.push({ ciudad: c.city, ...(await buscarEventos(svc, c.city, c.state, c.companyId, null)) });
+  }
+  return resultados;
+}
+
+// ── Servidor ───────────────────────────────────────────────────────
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (req.method !== 'POST') return json({ error: 'Method Not Allowed' }, 405);
+  const inicio = Date.now();
+  const svc = createClient(SUPABASE_URL, SERVICE_ROLE);
+  const body = await req.json().catch(() => ({}));
+  if (!ANTHROPIC_KEY) return json({ error: 'La IA no está configurada' }, 503);
+
+  const secreto = req.headers.get('x-cron-secret');
+  if (secreto) {
+    const { data: ok } = await svc.rpc('cron_secret_ok', { p_secret: secreto });
+    if (ok !== true) return json({ error: 'No autorizado' }, 401);
+    try {
+      if (body.modo === 'features') return json({ ok: true, ...(await etiquetar(svc, inicio)) });
+      if (body.modo === 'contexto') return json({ ok: true, ciudades: await eventosTodasLasCiudades(svc, inicio) });
+      if (body.modo === 'diario') {
+        const { data: conPiezas } = await svc.from('meta_content_insights').select('company_id')
+          .gte('published_at', new Date(Date.now() - DIAS_HISTORIA * 86_400_000).toISOString());
+        const { data: activas } = await svc.from('companies').select('id').eq('active', true);
+        const activasSet = new Set((activas ?? []).map((c: any) => c.id));
+        const empresas = [...new Set((conPiezas ?? []).map((p: any) => p.company_id))].filter((c) => activasSet.has(c));
+        const resultados = [];
+        for (const c of empresas) {
+          if (Date.now() - inicio > PRESUPUESTO_MS - 40_000) { resultados.push({ company_id: c, pendiente: true }); continue; }
+          try { resultados.push({ company_id: c, ...(await generarCorrida(svc, c, null, false)) }); }
+          catch (e) { resultados.push({ company_id: c, error: (e as Error).message }); }
+        }
+        console.log('[predictivo] diario', JSON.stringify(resultados));
+        return json({ ok: true, resultados });
+      }
+    } catch (e) {
+      console.error('[predictivo] cron', (e as Error).message);
+      return json({ error: (e as Error).message }, 500);
+    }
+    return json({ error: 'Modo no válido' }, 400);
+  }
+
+  const authHeader = req.headers.get('Authorization');
+  if (!authHeader) return json({ error: 'No autorizado' }, 401);
+  const supaUser = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } });
+  const { data: { user } } = await supaUser.auth.getUser();
+  if (!user) return json({ error: 'Sesión inválida' }, 401);
+  const [{ data: rol }, { data: miEmpresa }] = await Promise.all([supaUser.rpc('my_role'), supaUser.rpc('my_company_id')]);
+  let companyId = miEmpresa;
+  if (!companyId && rol === 'super_admin' && Number(body.company_id) > 0) companyId = Number(body.company_id);
+  if (!companyId) return json({ error: 'Tu cuenta no tiene una empresa activa' }, 403);
+  const decide = ['company_admin', 'director', 'super_admin'].includes(rol);
+
+  try {
+    if (body.action === 'generar') {
+      if (!decide) return json({ error: 'Solo el administrador o el director pueden generar ideas.' }, 403);
+      const { data: previa } = await svc.from('predictive_runs').select('status, created_at, finished_at').eq('company_id', companyId).eq('run_date', fechaMx()).maybeSingle();
+      if (previa?.status === 'generando' && Date.now() - Date.parse(previa.created_at) < 5 * 60_000) return json({ error: 'Ya se están generando las ideas de hoy.' }, 409);
+      if (previa?.status === 'lista' && previa.finished_at && Date.now() - Date.parse(previa.finished_at) < ESPERA_GENERAR_MS) {
+        return json({ error: 'Las ideas se generaron hace menos de 2 horas.' }, 429);
+      }
+      return json({ ok: true, ...(await generarCorrida(svc, companyId, user.id, true)) });
+    }
+    if (body.action === 'detalle') {
+      const r = await desarrollar(svc, companyId, Number(body.idea_id), user.id);
+      if ('error' in r) return json({ error: r.error }, r.status);
+      return json({ ok: true, detail: r.detail });
+    }
+    if (body.action === 'publicar' || body.action === 'descartar') {
+      if (!decide) return json({ error: 'Solo el administrador o el director pueden decidir sobre las ideas.' }, 403);
+      const { data: idea } = await svc.from('predictive_ideas').select('*').eq('id', Number(body.idea_id)).eq('company_id', companyId).maybeSingle();
+      if (!idea) return json({ error: 'No se encontró esa idea.' }, 404);
+      if (body.action === 'descartar') {
+        await svc.from('predictive_ideas').update({ status: 'descartada', decided_by: user.id, decided_at: new Date().toISOString() }).eq('id', idea.id);
+        return json({ ok: true });
+      }
+      if (idea.activity_id) return json({ error: 'Esa idea ya está en el calendario.' }, 409);
+      const fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(body.fecha ?? '')) ? String(body.fecha) : fechaMx(1);
+      let asignado: string | null = null;
+      if (body.assigned_to) {
+        const { data: p } = await svc.from('profiles').select('id').eq('id', String(body.assigned_to)).eq('company_id', companyId).maybeSingle();
+        if (!p) return json({ error: 'Esa persona no pertenece a tu empresa.' }, 400);
+        asignado = p.id;
+      }
+      const det = idea.detail;
+      const descripcion = [
+        `🔮 Idea de Contenido Predictivo (score ${idea.score}). ${idea.resumen ?? ''}`.trim(),
+        det ? `Gancho: ${det.gancho}\n\nGuion:\n${det.guion.map((g: string, i: number) => `${i + 1}. ${g}`).join('\n')}\n\nTexto en pantalla: ${det.texto_pantalla.join(' / ')}\n\nCopy:\n${det.copy}\n\nCTA: ${det.cta}\nHashtags: ${det.hashtags.join(' ')}\nObjetivo: ${det.objetivo}` : '',
+        `Por qué:\n${(idea.reasons ?? []).map((x: string) => `- ${x}`).join('\n')}`,
+      ].filter(Boolean).join('\n\n').slice(0, 8000);
+      const { data: act, error } = await svc.from('actividades').insert({
+        company_id: companyId, titulo: idea.title.slice(0, 200), canal: idea.red, descripcion, fecha, status: 'pendiente',
+        progress_pct: 0, color: COLOR_CANAL[idea.red] ?? '#6366f1', assigned_to: asignado,
+      }).select('id').single();
+      if (error) throw error;
+      await svc.from('predictive_ideas').update({ status: 'publicar', activity_id: act.id, decided_by: user.id, decided_at: new Date().toISOString() }).eq('id', idea.id);
+      return json({ ok: true, activity_id: act.id });
+    }
+    if (body.action === 'contexto') {
+      if (!['company_admin', 'super_admin'].includes(rol)) return json({ error: 'Solo el administrador puede buscar eventos.' }, 403);
+      const { data: emp } = await svc.from('companies').select('city, state').eq('id', companyId).maybeSingle();
+      if (!emp?.city || !emp?.state) return json({ error: 'Primero guarda la ciudad y el estado de la empresa.' }, 400);
+      const { data: ultimo } = await svc.from('calendar_events').select('created_at').eq('scope', 'ciudad').eq('state', emp.state)
+        .ilike('city', emp.city).order('created_at', { ascending: false }).limit(1).maybeSingle();
+      if (ultimo && Date.now() - Date.parse(ultimo.created_at) < 24 * 3600_000) return json({ error: 'Los eventos de tu ciudad se buscaron hace menos de 24 horas.' }, 429);
+      const r = await buscarEventos(svc, emp.city, emp.state, companyId, user.id);
+      if ('error' in r) return json({ error: r.error }, r.status as number);
+      return json({ ok: true, ...r });
+    }
+  } catch (e) {
+    console.error('[predictivo]', (e as Error).message);
+    return json({ error: 'No se pudo completar. Intenta de nuevo.' }, 500);
+  }
+  return json({ error: 'Acción no válida' }, 400);
+});

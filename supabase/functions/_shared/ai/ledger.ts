@@ -69,6 +69,7 @@ export class SupabaseLedger implements UsageLedger {
       p_latency_ms: a.latencyMs,
       p_status: a.status,
       p_error_kind: a.errorKind ?? null,
+      ...(a.extraCostUsd ? { p_extra_cost_usd: a.extraCostUsd } : {}),
     });
     // La reserva sin liquidar se libera sola a los 10 minutos (v28), así
     // que un fallo aquí no deja presupuesto bloqueado para siempre.

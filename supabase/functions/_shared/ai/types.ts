@@ -41,7 +41,15 @@ export interface LlmRequest {
   maxOutputTokens: number;
   /** JSON Schema de la salida; si se da, el proveedor fuerza JSON válido. */
   jsonSchema?: Record<string, unknown>;
+  /**
+   * Búsqueda web del lado del servidor (v52). No se combina con jsonSchema:
+   * la salida JSON se pide en las instrucciones y se valida después.
+   */
+  webSearch?: { maxUses: number; city?: string | null; region?: string | null };
 }
+
+/** Página que la búsqueda web devolvió (para exigir fuentes reales). */
+export interface FuenteWeb { url: string; title: string }
 
 export type LlmErrorKind = 'rate_limit' | 'timeout' | 'auth' | 'refusal' | 'bad_output' | 'provider';
 
@@ -52,6 +60,9 @@ export interface LlmResult {
   outputTokens: number;
   latencyMs: number;
   error?: { kind: LlmErrorKind; detail: string };
+  /** Solo con webSearch: páginas devueltas y número de búsquedas cobradas. */
+  sources?: FuenteWeb[];
+  webSearches?: number;
 }
 
 /** Un adaptador por proveedor. Nunca lanza: los errores vuelven en `error`. */
@@ -70,6 +81,8 @@ export interface UsageLedger {
   settle(args: {
     usageId: number; inputTokens: number; outputTokens: number; latencyMs: number;
     status: 'liquidada' | 'fallida'; errorKind?: string | null;
+    /** Costo que no es por token (p. ej. búsquedas web), en USD. */
+    extraCostUsd?: number;
   }): Promise<void>;
   /** Liga las llamadas a la respuesta guardada en ai_responses. */
   link(usageIds: number[], aiResponseId: number): Promise<void>;
