@@ -1,7 +1,9 @@
 # RFC-001 — Predictive Calendar (Content Intelligence)
 
-> Estado: **propuesta, pendiente de decisiones del PO** (§14).
-> Fecha: 2026-12-01.
+> Estado: **revisado el 2026-12-05 (§16)**. Las fases 0 y 1 del motor ya están en producción como pestaña de Inspiración (v52, `RFC-002`). El calendario semanal, la medición y el aprendizaje siguen en propuesta, pendientes de las decisiones C1–C8 (§16.10).
+> Fecha: 2026-12-01 · revisión 2026-12-05.
+>
+> Cuando §16 contradice una sección anterior, manda §16. Las decisiones P1–P8 de `RFC-002` reemplazan a D1 y D3–D7 de §14.
 > Alcance: Social Hub → Calendario.
 > Construye sobre Contenido maestro (`MODULO-CONTENIDO-MAESTRO.md`, v40) e Inspiración (v47).
 >
@@ -551,3 +553,244 @@ Riesgo principal del calendario: la precisión **no se puede demostrar antes de 
 - Instagram Hashtag Search (límite de 30 hashtags cada 7 días): https://developers.facebook.com/docs/instagram-platform/instagram-api-with-facebook-login/hashtag-search
 - TikTok Creative Center y Commercial Content API: https://ads.tiktok.com/help/article/creative-center y https://developers.tiktok.com/products/commercial-content-api
 - Búsqueda web en la API de Claude: https://claude.com/blog/web-search-api (precio vigente: página oficial de precios)
+
+---
+
+## 16. Revisión 2026-12-05: estado después de v52 y plan del calendario
+
+### 16.1 Qué ya existe (verificado contra el código y la base, 2026-12-05)
+
+v52 construyó el motor que este RFC proponía, pero lo usa para ideas **diarias** (pestaña 🔮 de Inspiración). Lo que existe se reutiliza tal cual; no habrá un segundo motor.
+
+| Propuesto aquí | Construido en v52 | Diferencia |
+|---|---|---|
+| `companies.city/state` + `set_company_location` (§4.1) | ✅ igual | Sin `country`/`timezone`: todo es MX y `America/Mexico_City` mientras no haya clientes fuera |
+| `calendar_events` con fuente (§4.2, §8.3) | ✅ 25 nacionales + 14 de Aguascalientes, todos con `source_url` | Ocultar evento: `company_event_hidden` en vez de `company_event_prefs` |
+| `content_features` + etiquetado (§5.1) | ✅ 363 piezas etiquetadas, cron cada hora | Taxonomía con `tema` cerrado en vez de pilares por empresa |
+| Scoring determinista (§5.2) | ✅ `_shared/ai/predictivo.ts` (145 pruebas) | Score = 6 componentes con los pesos del PO (P6), no la suma de efectos con `w_j` |
+| Confianza (§5.3) y "¿Por qué?" (§5.4) | ✅ | La confianza aún no usa el ancho del intervalo (no hay intervalo) |
+| P(métrica) Beta-Binomial (§5.2.5) | ✅ engagement, compartidos, comentarios, mensajes*, conversión* | Sin calibración (no hay resultados) |
+| Emergentes (§6.6) | ✅ 7 días vs. promedio semanal de las 4 anteriores, `trend_snapshots` para aceleración | Sin `z ≥ 1.5`: con el volumen actual, ese umbral nunca se cumpliría |
+| Idea → actividad | ✅ acción `publicar` (7 ideas ya enviadas) | Sin `predictive_idea_id` en `actividades` |
+| `predictive_runs`, `predictive_ideas`, `predictive_outcomes`, `predictive_model_params` | ✅ tablas creadas | `outcomes` y `model_params` están **vacías**: nadie las llena todavía |
+| Búsqueda web con fuente y costo en el ledger | ✅ `anthropic.ts` + `ai_settle(p_extra_cost_usd)` | — |
+
+**Lo que falta para el Predictive Calendar:**
+
+1. Generar 7, 15 o 30 días con fecha, **hora**, **objetivo** y **recursos** por pieza.
+2. Aceptar en lote con responsable.
+3. **Emparejar** la pieza planeada con la publicación real (§8.1). Es el prerrequisito de todo lo que sigue y **no existe**.
+4. Medir el resultado, calcular la Predictive Accuracy y ajustar el modelo.
+5. La sección "Lo que deberías publicar la próxima semana".
+
+### 16.2 Lo que enseñaron las dos primeras corridas reales (2026-12-05)
+
+| | Empresa 1 | Empresa 2 (Aguascalientes) |
+|---|---|---|
+| Piezas propias / de la red | 51 / 62 | 69 / 0 |
+| Componentes sin datos | tendencias, geográfico, aceleración | industria, tendencias, aceleración |
+| Ideas | 10 | 20 (7 al calendario, 10 descartadas) |
+| Rango de scores | 43–57 | 51–59 |
+| Costo / duración | $0.0019 / 18 s | $0.0043 / 36 s |
+
+Hallazgos:
+
+- **Los scores están comprimidos alrededor de 50.** Con 3 de 6 componentes vacíos y efectos encogidos, el modelo casi no distingue una idea de otra. Para un calendario esto es un problema: elegir entre 51 y 53 es ruido. Se corrige con datos (aprendizaje, §16.6) y con la validación retroactiva (§16.6.2), **no** inflando la escala.
+- **La empresa 2 no tiene red** porque es la única de su giro que comparte. El componente "industria" (30 %) seguirá vacío hasta que haya ≥ 5 empresas del giro o se use toda la red.
+- **Tendencias y aceleración están vacías para las dos.** Hacen falta tendencias externas activas (YouTube o hashtags de IG tras la revisión de Meta) y al menos 2 fotos diarias.
+- **El costo es mínimo:** un mes completo de calendario cabe en centavos.
+- **El uso es real:** 7 ideas ya están en el calendario. Serán las primeras mediciones en cuanto exista el emparejamiento.
+
+### 16.3 Arquitectura
+
+```mermaid
+flowchart LR
+  subgraph Existente_v52["Ya en producción (v52)"]
+    CF[(content_features)]
+    EV[(calendar_events)]
+    TS[(trend_snapshots)]
+    M[predictivo.ts<br/>score · P · confianza · razones]
+    D[predictivo diario<br/>Top 20]
+  end
+  subgraph Nuevo["Nuevo (v53)"]
+    CAL[calendario<br/>7/15/30 días]
+    W[worker<br/>pasos en cola]
+    EMP[emparejar<br/>idea ↔ publicación]
+    MED[medir<br/>48 h y 7 d]
+    AJ[ajustar<br/>sesgo · pesos · calibración]
+    BT[validación retroactiva]
+  end
+  CF --> M
+  EV --> M
+  TS --> M
+  M --> D
+  M --> CAL
+  CAL --> W
+  W -->|ideas con fecha y hora| PI[(predictive_ideas)]
+  PI -->|aceptar| ACT[(actividades)]
+  MCI[(meta_content_insights<br/>+ snapshots)] --> EMP
+  ACT --> EMP
+  EMP --> MED
+  MED --> PO[(predictive_outcomes)]
+  PO --> AJ
+  CF --> BT
+  BT --> AJ
+  AJ --> MP[(predictive_model_params)]
+  MP --> M
+  PO --> UI[Dashboard<br/>Predictive Accuracy]
+```
+
+Principios (sin cambio): una sola Edge Function `predictivo` con modos; cifras solo por código; cola sobre Postgres; caché de eventos por ciudad.
+
+### 16.4 Modelo de datos (migración v53, propuesta)
+
+Todo es aditivo. No se toca ninguna fila existente.
+
+| Tabla | Cambio | Para qué |
+|---|---|---|
+| `predictive_runs` | `kind text` (`diario`, `calendario`; las existentes = `diario`), `horizon_days int` (7, 15, 30), `period_start date`, `period_end date`, `step text`, `progress jsonb`. La restricción `unique (company_id, run_date)` pasa a índice único **parcial** `where kind = 'diario'`. Estado nuevo `en_cola`. | Un calendario no choca con la corrida diaria; el *worker* guarda su avance |
+| `predictive_ideas` | `fecha date`, `hora time`, `objetivo text` (`alcance`, `engagement`, `comentarios`, `compartidos`, `mensajes`, `conversion`, `crecimiento`), `recursos text[]`, `score_intervalo int[2]`. `rank` admite hasta 62 (30 días + alternativas). | Cada pieza del calendario tiene día, hora y objetivo |
+| `actividades` | `predictive_idea_id bigint null references predictive_ideas on delete set null` | Trazabilidad al aceptar (§4.1) |
+| `predictive_outcomes` | `predicted_score int`, `predicted_probs jsonb`, `actual jsonb` (cifras crudas), `published_at`, `similitud numeric`, `estado text` (`sugerido`, `confirmado`, `medido_48h`, `medido_7d`) | Predicción congelada vs. resultado; `match_method` ya existe |
+| `predictive_settings` (nueva) | `company_id pk`, `auto_semanal bool default false`, `piezas_por_dia int default 1` (1–2), `objetivos jsonb`, `horizonte_default int default 7`, `updated_by`, `updated_at` | Ajustes del calendario. Escriben admin y director. |
+| `predictive_model_params` | Sin cambio de columnas. `params` guarda `sesgo`, `k`, `calibracion`; `metrics` guarda `mae`, `brier`, `n`, `origen` (`retroactivo`, `real`). | Versiones del modelo (§7.1.5) |
+
+RPC nuevas (security invoker, solo lectura):
+
+- `get_predictive_accuracy(p_days int)`: precisión media, `n`, Brier por métrica, acierto direccional y serie semanal; separa `retroactivo` de `real`.
+- `get_predictive_calendar(p_run_id bigint)`: piezas del calendario con su estado y su resultado si ya existe.
+
+### 16.5 Motor del calendario
+
+**Entrada:** horizonte (7/15/30), fecha de inicio (lunes siguiente por defecto), piezas por día, mezcla de objetivos.
+
+1. **Contexto** (código): el mismo `datosEmpresa()` de v52, más los eventos de **todo** el periodo y las franjas horarias del negocio.
+2. **Candidatos** (Claude Haiku, una llamada por bloque de 7 días): unas 4 ideas por día, etiquetadas con la taxonomía, el objetivo y el evento en que se apoyan. No devuelve cifras. El validador de v52 se reutiliza.
+3. **Matriz idea × día** (código): cada candidato se califica **para cada día** del bloque, porque temporada, día de la semana y eventos cambian con la fecha. Hoy `subscoreTemporalidad` y `subscoreGeografico` usan "mañana"; reciben la fecha como parámetro.
+4. **Asignación** (código, voraz con restricciones):
+   - una pieza por día (o dos si `piezas_por_dia = 2`);
+   - máximo 60 % del mismo formato y el mismo tema nunca dos días seguidos;
+   - la mezcla de objetivos pedida;
+   - una idea anclada a un evento solo cae dentro de la ventana del evento;
+   - 1 de cada 7 piezas de exploración (la de mayor incertidumbre entre las de score aceptable), marcada 🔴.
+5. **Hora** (código): efecto `franja:` (mañana 6–11, mediodía 11–15, tarde 15–19, noche 19–24) por red y formato, con el mismo encogimiento que los demás efectos. Se elige la mejor franja con `n ≥ 4`; si no, la mejor general del negocio; si tampoco, 19:00 con la razón "aún sin datos de horario". Dentro de la franja, la hora mediana de publicación del negocio. *Fase avanzada:* `online_followers` de Instagram.
+6. **Detalle** (Claude): guion, copy, CTA, hashtags, **recursos necesarios** y objetivo. Para un mes son 30 llamadas. El *worker* hace los primeros 7 días y el resto se completa en segundo plano (o al abrir la pieza, igual que "Ver guion completo" hoy).
+7. **Intervalo del 80 %:** cuantiles de los residuos de la validación retroactiva del negocio (§16.6.2). Mientras no haya residuos, no se muestra intervalo y la confianza no pasa de 🟠.
+
+**Cola:** la petición solo crea el run `en_cola`. Un cron cada minuto (que sale de inmediato si no hay cola) toma un run con `FOR UPDATE SKIP LOCKED`, ejecuta **un paso** (contexto → candidatos del bloque N → asignación → detalle de 6 piezas) y guarda `step`/`progress`. Cada paso es idempotente. Así un mes nunca choca con el límite de 150 s.
+
+**Escala de confianza.** Se mantiene la clave de v52 y se muestra como pide el PO: 🟢 Muy alto · 🟡 Alto · 🟠 Medio · 🔴 Experimental. *(Nota: la escala de color del **score** usa 🔴 para "bajo"; en la confianza 🔴 significa "experimental". Si confunde, se cambia el icono de una de las dos — decisión C6.)*
+
+### 16.6 Aprendizaje continuo
+
+```mermaid
+flowchart LR
+  P[Predicción congelada<br/>score · P · intervalo] --> E[Emparejar<br/>idea ↔ publicación]
+  E --> R[Resultado<br/>índice real 48 h y 7 d]
+  R --> D[Diferencia<br/>precisión · aciertos · Brier]
+  D --> A[Ajuste nocturno<br/>sesgo · pesos · calibración]
+  A --> N[Modelo vN+1<br/>solo si mejora]
+  N --> P
+```
+
+#### 16.6.1 Emparejar y medir (modo `evaluar`, diario 10:30 UTC, después de `meta-insights`)
+
+1. Ideas aceptadas cuya fecha ya pasó y sin resultado.
+2. Candidatas: publicaciones de la misma empresa y red, publicadas entre `fecha − 1` y `fecha + 2` días, de formato compatible.
+3. Similitud: trigramas (`pg_trgm`, ya instalado) entre título + copy de la idea y el `caption`. Con ≥ 0.35 y una sola candidata clara → `auto`. Si hay duda → `sugerido`, y en la ficha de la actividad aparece "¿Es esta la publicación?" con un clic para confirmar o elegir otra (`manual`).
+4. A las 48 h y a los 7 días se calcula el **índice real** con la misma fórmula de v40 contra el mismo grupo de comparación, y si cada métrica superó la mediana.
+5. `precisión = 100 − |score predicho − índice real a 7 d|`; aciertos y Brier por métrica.
+
+#### 16.6.2 Validación retroactiva (*backtest*): precisión desde el primer día
+
+Esperar 3–4 semanas para tener la primera cifra de precisión (riesgo de §13) no es necesario. Las ~170 piezas históricas ya tienen features e índice real. Para cada pieza pasada se predice su índice **solo con los datos anteriores a ella** (validación temporal, sin mirar el futuro) y se compara con lo que pasó.
+
+- Da una **Predictive Accuracy estimada** desde hoy, rotulada "estimada con tu historial (n = X)". Nunca se mezcla con la real.
+- Da los residuos para el intervalo del 80 % (§16.5.7).
+- Es la vara para aceptar o rechazar cada ajuste del modelo.
+- Límite honesto: solo evalúa los componentes que existían en el pasado (historial, temporada, día). Tendencias y eventos locales no tienen historia.
+
+#### 16.6.3 Ajuste nocturno (modo `ajustar`, 11:00 UTC)
+
+1. **Efectos:** se recalculan con todas las piezas maduras (ya ocurre en cada corrida).
+2. **Sesgo:** `media(real − predicho) · n/(n+10)`, con `n` = resultados reales.
+3. **`k` del encogimiento:** el de menor error retroactivo en la rejilla {3, 5, 8, 12}.
+4. **Pesos de los componentes (P6):** parten de los del PO. Con ≥ 15 resultados reales se buscan pesos que reduzcan el error, **acotados a ±50 % del peso del PO** y renormalizados (decisión C7).
+5. **Calibración de P:** con ≥ 50 resultados por métrica, regresión isotónica. Antes, nada.
+6. La versión nueva solo se activa si el error retroactivo + real **baja al menos 1 punto**. Si no, se conserva la anterior y se guarda el intento en `metrics`.
+
+#### 16.6.4 Predictive Accuracy en el dashboard
+
+- Cifra principal: precisión media de los últimos 30 días **con `n`**; aparte, la estimada retroactiva.
+- Serie semanal, tabla "predicho vs. real" por pieza y acierto direccional ("de las piezas con P ≥ 70 %, X % superó tu mediana").
+- Mientras `n < 5` reales: "Aún aprendiendo: X piezas evaluadas".
+
+### 16.7 "Lo que deberías publicar la próxima semana"
+
+Tarjetas con las 3–5 oportunidades de mayor score para los próximos 7–14 días que **no** están en el calendario:
+
+- eventos próximos (con fuente) sin pieza planeada;
+- features con efecto alto y poco uso reciente ("tus carruseles de detrás de cámaras rinden +12 y no publicas uno desde hace 5 semanas");
+- emergentes y tendencias que aceleran (v52), marcados 🔴 si no tienen historial propio.
+
+Sobre "detectar tendencias antes de que existan": con 3 empresas y sin tendencias externas activas, esta sección se apoya sobre todo en eventos y en el historial propio. La interfaz lo dice en vez de prometerlo.
+
+### 16.8 API: Edge Function `predictivo` (modos nuevos)
+
+| Modo / acción | Auth | Entrada → salida |
+|---|---|---|
+| `calendario` | sesión: admin, director | `{horizon_days, start_date?, objetivos?, piezas_por_dia?}` → `{run_id}` (en cola; 409 si ya hay uno en curso; tope de 3 por día) |
+| `estado` | sesión | `{run_id}` → `{status, step, progress}` |
+| `aceptar` | sesión: admin, director | `{idea_ids[], asignaciones?: {idea_id: user_id}}` → `{actividad_ids}` (valida que cada persona sea de la empresa) |
+| `regenerar_dia` | sesión: admin, director | `{run_id, fecha}` → nueva pieza para ese día |
+| `confirmar_publicacion` | sesión: admin, director | `{idea_id, media_id \| null}` → emparejamiento manual o "no se publicó" |
+| `ajustes` | sesión: admin | `{auto_semanal, piezas_por_dia, objetivos, horizonte_default}` |
+| `worker` | cron | procesa un paso de un run en cola |
+| `evaluar` | cron | emparejar → medir 48 h / 7 d |
+| `ajustar` | cron | validación retroactiva + versión nueva del modelo |
+| `semanal` | cron | encola el calendario de las empresas con `auto_semanal` |
+
+Las acciones `generar`, `detalle`, `publicar`, `descartar` y `contexto` de v52 siguen igual.
+
+### 16.9 Trabajos programados (UTC; centro de México = UTC−6)
+
+| Hora | Trabajo | Estado |
+|---|---|---|
+| cada hora :05 | `predictivo-features` | existente (v52) |
+| 09:15 | `meta-insights` | existente |
+| 10:30 | `predictivo` → `evaluar` | nuevo |
+| 11:00 | `predictivo` → `ajustar` | nuevo |
+| 11:30 / 11:50 | `predictivo-diario` (+ reintento) | existente (v52) |
+| sábado 12:00 | `predictivo-contexto` (eventos por ciudad) | existente (v52) |
+| domingo 12:00 | `predictivo` → `semanal` (solo empresas con la opción activa) | nuevo |
+| cada minuto | `predictivo` → `worker` (sale si no hay cola) | nuevo |
+
+### 16.10 Decisiones del PO antes de construir
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| C1 | ¿Dónde vive el calendario predictivo? | En **Calendario** ("🔮 Generar calendario"), porque su resultado son actividades. Inspiración se queda con las ideas diarias y emergentes. |
+| C2 | Generación semanal automática | **Apagada** por defecto; la activa el admin. Domingo 6:00 am para la semana que empieza el lunes, con notificación. |
+| C3 | Piezas por día | 1 por defecto; el admin puede subir a 2. |
+| C4 | Mezcla de objetivos por defecto | Si hay campaña activa, la de su objetivo. Si no: 3 engagement, 2 mensajes, 1 alcance y 1 comunidad por semana. |
+| C5 | Aceptar | "Aceptar todo" o pieza por pieza. Crea actividades `pendiente` con responsable opcional; el calendario normal sigue siendo editable. |
+| C6 | Iconos de confianza | Usar 🟢🟡🟠🔴 como pediste, y cambiar el icono de "score bajo" a ⚪ para que 🔴 solo signifique "experimental". |
+| C7 | Aprendizaje de pesos | Empieza con ≥ 15 resultados reales, acotado a ±50 % de los pesos del PO, y solo se activa si baja el error. |
+| C8 | Orden de construcción | **Medición primero** (emparejar + medir + validación retroactiva + dashboard) en paralelo con el calendario de 7 días. Las 7 ideas ya aceptadas serán los primeros resultados. Después quincena/mes, ajuste nocturno y "próxima semana". |
+
+### 16.11 Roadmap revisado
+
+| Fase | Contenido | Entregable verificable |
+|---|---|---|
+| **A · Medición** (≈1 sprint) | v53 (`outcomes`, `predictive_idea_id`); modo `evaluar` (emparejar + medir); confirmación en la ficha de actividad; validación retroactiva; Predictive Accuracy en el dashboard | Las 7 ideas ya aceptadas tienen resultado o sugerencia; precisión estimada visible con `n` |
+| **B · Calendario MVP** (≈1–2 sprints) | Modo `calendario` con cola y *worker*; matriz idea × día; hora por franja; objetivo y recursos; aceptar en lote; vista en Calendario; ajustes | Semana generada y aceptada en < 3 min; cada pieza con hora, objetivo, confianza y porqué |
+| **C · Modo agencia y aprendizaje** | Quincena y mes; `semanal` automático; ajuste nocturno (sesgo, `k`, pesos acotados); intervalo 80 %; "próxima semana" | Una versión del modelo se activa solo si mejora la precisión retroactiva y la real |
+| **D · Fuentes y calibración** | Calibración isotónica (≥ 50 resultados); `online_followers`; YouTube y hashtags de IG (tras revisión de Meta); Google Trends si conceden el acceso; priors por giro (≥ 5 empresas); clima con plan comercial | Brier y precisión mejoran frente a la fase C en la misma muestra |
+
+### 16.12 Qué sigue sin prometerse
+
+- Tendencias de TikTok o Facebook externo, audios en tendencia y Google Trends: no hay acceso oficial hoy (P5).
+- Probabilidades absolutas ("89 % de engagement"): se mantiene la definición relativa (P1).
+- Conversiones reales: solo el proxy rotulado (P4).
+- Clima: Open-Meteo requiere plan comercial; queda para la fase D.
+- Scores muy separados desde el primer día: con los datos actuales se agrupan entre 45 y 60, y la interfaz debe decirlo.

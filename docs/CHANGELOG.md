@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-12-05 — Documentación: RFC-001 Predictive Calendar revisado (§16)
+
+- Se cruza RFC-001 con lo construido en v52: el motor, los eventos con fuente, las features y las emergentes ya existen; faltan el calendario de 7/15/30 días (hora, objetivo, recursos), el emparejamiento idea ↔ publicación, la medición, la Predictive Accuracy y el ajuste del modelo.
+- Datos de las dos primeras corridas reales: scores comprimidos entre 43 y 59 por tener 3 de 6 componentes sin datos; costo de $0.002–0.004 por corrida.
+- Propuestas nuevas: migración v53, cola con *worker*, matriz idea × día, hora por franja, validación retroactiva para tener precisión estimada desde el primer día, ajuste de pesos acotado a ±50 % de los del PO. Decisiones C1–C8 pendientes del PO.
+
 ## 2026-12-05 — Producto: 🔮 Contenido Predictivo, fases 0+1 (v52, RFC-002)
 
 - **Decisiones del PO:** P1–P8 de `RFC-002-CONTENIDO-PREDICTIVO.md` aprobadas ("apruebo las 8"): probabilidades relativas a la mediana propia; ciudad y estado capturados por el administrador; eventos locales por búsqueda web y siempre con fuente; mensajes y conversión como aproximaciones marcadas con *; TikTok, Facebook externo y audios fuera de alcance; pesos del PO como punto de partida; generan y deciden admin/director, todos ven.
