@@ -609,14 +609,14 @@ async function ajustarEmpresa(svc: SupabaseClient, companyId: number) {
   const { data: previa } = await svc.from('predictive_model_params').select('version, metrics').eq('company_id', companyId)
     .order('version', { ascending: false }).limit(1).maybeSingle();
   const m: any = previa?.metrics ?? {};
-  const cambio = !previa || m.n !== mejor.n || m.mae !== mejor.mae || m.k_sugerido !== mejor.k;
+  const cambio = !previa || m.n !== mejor.n || m.mae !== mejor.mae || m.k_sugerido !== mejor.k || m.mae_base == null;
   if (!cambio) return { sin_cambios: true, n: mejor.n };
   const version = (previa?.version ?? 0) + 1;
   const { error } = await svc.from('predictive_model_params').insert({
     company_id: companyId, version, weights: PESOS_PO,
     params: { k: 5, sesgo: 0, residuos: mejor.residuos },
     metrics: {
-      origen: 'retroactivo', n: mejor.n, mae: mejor.mae, precision: mejor.precision, brier: mejor.brier, direccional: mejor.direccional,
+      origen: 'retroactivo', n: mejor.n, mae: mejor.mae, mae_base: mejor.maeBase, precision: mejor.precision, brier: mejor.brier, direccional: mejor.direccional,
       k_sugerido: mejor.k, rejilla: todos.map((r) => ({ k: r.k, mae: r.mae })),
       componentes: ['empresa', 'temporalidad'], fecha: fechaMx(),
     },

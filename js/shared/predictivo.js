@@ -366,12 +366,13 @@ function tarjetasPrecision() {
   const real = p.n >= 5
     ? `<b>${p.precision}%</b><span>en ${p.n} piezas medidas (30 días)</span>`
     : `<b>${p.n}/5</b><span>Aún aprendiendo: la cifra aparece con 5 piezas medidas a 7 días.</span>`;
+  const gana = retro?.mae_base != null ? Math.round((retro.mae_base - retro.mae) * 10) / 10 : null;
   const estimada = retro?.precision != null
-    ? `<b>≈ ${retro.precision}%</b><span>Error medio ±${retro.mae} puntos en ${retro.n} publicaciones pasadas (cada una predicha solo con las anteriores; usa tu historial y el día de la semana).</span>`
+    ? `<b>≈ ${retro.precision}%</b><span>Se equivoca ±${retro.mae} puntos en promedio${gana != null ? `; decir siempre 50 se equivocaría ±${retro.mae_base} (${gana > 0 ? `${gana} puntos mejor` : 'aún no es mejor que adivinar'})` : ''}. Base: ${retro.n} publicaciones pasadas, cada una predicha solo con las anteriores (tu historial y el día de la semana).</span>`
     : '<b>—</b><span>Se calcula cada mañana cuando haya al menos 11 publicaciones medidas.</span>';
   const dir = p.n >= 5 && p.direccional?.n ? { ...p.direccional, origen: '' } : retro?.direccional?.n ? { ...retro.direccional, origen: ' (estimado)' } : null;
   const probs = dir
-    ? `<b>${dir.pct}%</b><span>Cuando dijimos 60% o más, superaste tu mediana ${dir.pct}% de las veces${dir.origen} · ${dir.n} casos.</span>`
+    ? `<b>${dir.pct}%</b><span>Cuando dijimos 60% o más, superaste tu mediana ${dir.pct}% de las veces${dir.origen} · ${dir.n} casos. ${dir.n < 10 ? 'Muy pocos casos para concluir.' : dir.pct >= 60 ? 'Van bien encaminadas.' : 'Todavía no: con más publicaciones medidas se corrigen.'}</span>`
     : '<b>—</b><span>Aún no hay suficientes casos.</span>';
   return `<div class="pred-precision">
     <div><small>🎯 Precisión real</small>${real}</div>

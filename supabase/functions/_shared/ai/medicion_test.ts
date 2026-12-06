@@ -89,7 +89,7 @@ function historia(n: number): PiezaHistorica[] {
 Deno.test('Validación retroactiva: sin mirar el futuro y con error menor que adivinar 50', () => {
   const r = validacionRetroactiva(historia(40));
   assertEquals(r.n, 30);                       // 40 − 10 previas mínimas
-  assert(r.mae != null && r.mae < 25, `mae ${r.mae}`);   // adivinar 50 daría ≈ 23–25
+  assert(r.mae != null && r.maeBase != null && r.mae < r.maeBase, `mae ${r.mae} vs base ${r.maeBase}`);   // mejor que decir siempre 50
   assert(r.brier.engagement && r.brier.engagement.valor < 0.25);
   assert(r.direccional.n > 0 && (r.direccional.pct ?? 0) >= 80);
   assert(r.residuos.p10 != null && r.residuos.p90 != null && r.residuos.p10 <= r.residuos.p90);
@@ -99,6 +99,7 @@ Deno.test('Validación retroactiva: con pocas piezas no inventa cifras', () => {
   const r = validacionRetroactiva(historia(8));
   assertEquals(r.n, 0);
   assertEquals(r.mae, null);
+  assertEquals(r.maeBase, null);
   assertEquals(r.precision, null);
 });
 

@@ -30,6 +30,7 @@
 - **UI:**
   - bloque **🎯 Precisión y seguimiento** en la pestaña 🔮: precisión real (desde 5 piezas), precisión estimada con el historial y honestidad de las probabilidades; estado de cada idea enviada al calendario, con "¿Es esta la publicación?" y selector manual;
   - tarjeta **🎯 Predictive Accuracy** en el resumen del dashboard.
+- **Referencia honesta (mismo día):** la primera validación retroactiva dio 81 % y 77 % de precisión, pero con un error medio de 19.4 y 23.2 puntos; decir siempre 50 se equivoca unos 25. Las probabilidades salieron con Brier de 0.23–0.28 (decir siempre 50 % da 0.25). Ahora la validación guarda `mae_base` y la pestaña y el dashboard muestran el error junto al de adivinar, y dicen cuándo las probabilidades aún no ayudan.
 
 ## 2026-12-05 — Documentación: RFC-001 Predictive Calendar revisado (§16)
 

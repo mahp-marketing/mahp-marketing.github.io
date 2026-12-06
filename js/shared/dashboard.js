@@ -56,7 +56,9 @@ export async function renderizarResumen(supabaseClient, companyId, idContenedor)
     tarjetas.push(pa.n >= 5
       ? { numero: `${pa.precision}%`, etiqueta: '🎯 Predictive Accuracy', sub: `${pa.n} piezas medidas (30 días)` }
       : { numero: retro?.precision != null ? `≈${retro.precision}%` : '—', etiqueta: '🎯 Predictive Accuracy',
-          sub: `estimada con tu historial · ${pa.n}/5 medidas reales` });
+          sub: retro?.mae_base != null
+            ? `estimada: ±${retro.mae} pts (adivinar: ±${retro.mae_base}) · ${pa.n}/5 reales`
+            : `estimada con tu historial · ${pa.n}/5 medidas reales` });
   }
 
   cont.innerHTML = tarjetas.map(t => `

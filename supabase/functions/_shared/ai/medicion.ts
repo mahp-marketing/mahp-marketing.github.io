@@ -110,6 +110,7 @@ export interface Retroactivo {
   k: number;
   n: number;                                   // piezas evaluadas
   mae: number | null;                          // error absoluto medio (puntos de índice)
+  maeBase: number | null;                      // referencia: decir siempre 50 (el índice es un percentil)
   precision: number | null;                    // 100 − mae
   residuos: { p10: number | null; p90: number | null };
   brier: Partial<Record<Metrica, { n: number; valor: number }>>;
@@ -126,7 +127,7 @@ export interface Retroactivo {
  */
 export function validacionRetroactiva(piezas: PiezaHistorica[], k = K_ENCOGIMIENTO, minPrevias = 10): Retroactivo {
   const orden = piezas.filter((p) => p.published_at && p.indice != null).sort((a, b) => a.published_at!.localeCompare(b.published_at!));
-  const errores: number[] = [], residuos: number[] = [];
+  const errores: number[] = [], residuos: number[] = [], erroresBase: number[] = [];
   const brier: Partial<Record<Metrica, { n: number; suma: number }>> = {};
   let dirN = 0, dirSi = 0;
   for (let i = minPrevias; i < orden.length; i++) {
@@ -139,6 +140,7 @@ export function validacionRetroactiva(piezas: PiezaHistorica[], k = K_ENCOGIMIEN
     subs.temporalidad = subscoreTemporalidad(p, fechaLocal(p.published_at!), ef);
     const pred = combinar(subs).score;
     errores.push(Math.abs(p.indice! - pred));
+    erroresBase.push(Math.abs(p.indice! - 50));
     residuos.push(p.indice! - pred);
     for (const m of METRICAS) {
       const s = p.supera?.[m];
@@ -151,10 +153,11 @@ export function validacionRetroactiva(piezas: PiezaHistorica[], k = K_ENCOGIMIEN
       if (prob >= 60) { dirN++; if (s) dirSi++; }
     }
   }
-  const mae = errores.length ? errores.reduce((a, b) => a + b, 0) / errores.length : null;
+  const media = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  const mae = media(errores);
   const r1 = (x: number | null) => (x == null ? null : Math.round(x * 10) / 10);
   return {
-    k, n: errores.length, mae: r1(mae), precision: mae == null ? null : Math.round(100 - mae),
+    k, n: errores.length, mae: r1(mae), maeBase: r1(media(erroresBase)), precision: mae == null ? null : Math.round(100 - mae),
     residuos: { p10: r1(cuantil(residuos, 0.1)), p90: r1(cuantil(residuos, 0.9)) },
     brier: Object.fromEntries(Object.entries(brier).map(([m, b]) => [m, { n: b!.n, valor: Math.round((b!.suma / b!.n) * 1000) / 1000 }])),
     direccional: { n: dirN, pct: dirN ? Math.round((dirSi / dirN) * 100) : null },
