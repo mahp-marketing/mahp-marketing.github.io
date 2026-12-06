@@ -8,6 +8,9 @@
 //       { modo: 'diario' }   → Top 20 + "Publica esto mañana" de cada empresa
 //                              con publicaciones (11:30 y 11:50 UTC).
 //       { modo: 'contexto' } → eventos por ciudad con búsqueda web (sábados).
+//       { modo: 'evaluar' }  → empareja ideas aceptadas con la publicación
+//                              real y mide su resultado a 48 h y 7 días (v53).
+//       { modo: 'ajustar' }  → validación retroactiva y versión del modelo.
 //   * Con la sesión del usuario: { action, company_id? }
 //       - 'generar'   → corrida de hoy otra vez (admin o director; cada 2 h).
 //       - 'detalle'   { idea_id } → desarrolla una idea (cualquier miembro).
@@ -15,6 +18,9 @@
 //                     calendario (admin o director).
 //       - 'descartar' { idea_id } (admin o director).
 //       - 'contexto'  → busca eventos de la ciudad ahora (admin; 1 vez al día).
+//       - 'confirmar_publicacion' { idea_id, media_id | null } → la persona
+//                     confirma qué publicación cumplió la idea, o que no se
+//                     publicó (admin o director).
 // Las cifras (score, probabilidades, confianza, razones) las calcula
 // _shared/ai/predictivo.ts; la IA solo propone y redacta (ADR-014).
 // Se despliega con --no-verify-jwt (pg_cron no tiene JWT).
@@ -34,6 +40,7 @@ import {
   subscoreAceleracion, subscoreEfectos, subscoreGeografico, subscoreTemporalidad, subscoreTendencias, type TendenciaModelo,
   validarCandidatos, validarDetalle, validarEventos, validarFeatures,
 } from '../_shared/ai/predictivo.ts';
+import { aciertos, candidatasPara, decidir, elegirK, precisionPieza, type Publicacion, ventanaCerrada } from '../_shared/ai/medicion.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -173,24 +180,22 @@ async function etiquetar(svc: SupabaseClient, inicio: number) {
   return resultado();
 }
 
-// ── Datos del modelo de una empresa ────────────────────────────────
-async function datosEmpresa(svc: SupabaseClient, companyId: number, hoy: string) {
+// ── Piezas propias con índice (v40) y "superó la mediana" ──────────
+// Se usa para el modelo (datosEmpresa) y para medir resultados (evaluar,
+// ajustar): la vara es exactamente la misma.
+async function piezasEmpresa(svc: SupabaseClient, companyId: number) {
   const desde = new Date(Date.now() - DIAS_HISTORIA * 86_400_000).toISOString();
-  const horizonte = new Date(Date.parse(`${hoy}T12:00:00Z`) + 45 * 86_400_000).toISOString().slice(0, 10);
-  const [{ data: empresa }, { data: ajustesFila }, { data: piezas }, { data: feats }, { data: convs }, { data: conocimiento }] = await Promise.all([
-    svc.from('companies').select('industry, city, state').eq('id', companyId).maybeSingle(),
+  const [{ data: ajustesFila }, { data: piezas }, { data: feats }, { data: convs }] = await Promise.all([
     svc.from('content_hub_settings').select('weights, threshold, min_age_hours').eq('company_id', companyId).maybeSingle(),
-    svc.from('meta_content_insights').select('channel, media_id, media_type, caption, published_at, metrics')
+    svc.from('meta_content_insights').select('channel, media_id, media_type, caption, permalink, published_at, metrics')
       .eq('company_id', companyId).gte('published_at', desde),
     svc.from('content_features').select('source, channel, media_id, formato, tema, gancho, cta').eq('company_id', companyId).in('source', ['propia', 'externa']),
     svc.from('conversations').select('created_at, ia_intencion').eq('company_id', companyId).gte('created_at', desde),
-    svc.from('knowledge_entries').select('kind, title, body').eq('company_id', companyId).eq('status', 'publicado')
-      .is('deleted_at', null).order('updated_at', { ascending: false }).limit(25),
   ]);
   const featPor = new Map((feats ?? []).map((f: any) => [`${f.source}|${f.channel}|${f.media_id}`, f]));
 
   // Piezas propias con índice (v40) y "superó la mediana" por métrica.
-  const lista = (piezas ?? []) as (Pieza & { caption: string | null })[];
+  const lista = (piezas ?? []) as (Pieza & { caption: string | null; permalink: string | null })[];
   const indices = calcularIndices(lista, normalizarAjustes(ajustesFila));
   const tConv = (convs ?? []).map((c: any) => ({ t: Date.parse(c.created_at), venta: c.ia_intencion === 'reserva' || c.ia_intencion === 'precio' }));
   const enVentana = (iso: string | null, soloVenta: boolean) => {
@@ -199,12 +204,13 @@ async function datosEmpresa(svc: SupabaseClient, companyId: number, hoy: string)
     if (Date.now() - t0 < 48 * 3600_000) return null;   // ventana incompleta
     return tConv.filter((c) => c.t >= t0 && c.t < t0 + 48 * 3600_000 && (!soloVenta || c.venta)).length;
   };
-  const base: (PiezaModelo & { caption: string | null })[] = lista.map((p) => {
+  const base: (PiezaModelo & { caption: string | null; permalink: string | null; media_id: string; published_at: string | null; metrics: any })[] = lista.map((p) => {
     const f: any = featPor.get(`propia|${p.channel}|${p.media_id}`);
     const ind = indices.get(p.media_id);
     return {
       red: p.channel, formato: formatoDe(p.media_type), tema: f?.tema ?? null, gancho: f?.gancho ?? null, cta: f?.cta ?? null,
       dow: p.published_at ? dowMx(p.published_at) : null, indice: ind?.maduro ? ind.indice : null, supera: {}, caption: p.caption,
+      permalink: p.permalink ?? null, media_id: p.media_id, published_at: p.published_at, metrics: p.metrics ?? {},
     };
   });
   // Engagement, compartidos y comentarios: contra su grupo (red + formato).
@@ -221,6 +227,19 @@ async function datosEmpresa(svc: SupabaseClient, companyId: number, hoy: string)
     const marcas = marcarSuperaMediana(lista.map((p) => enVentana(p.published_at, soloVenta)));
     base.forEach((p, i) => { p.supera![m] = marcas[i]; });
   }
+  return { base, featPor };
+}
+
+// ── Datos del modelo de una empresa ────────────────────────────────
+async function datosEmpresa(svc: SupabaseClient, companyId: number, hoy: string) {
+  const desde = new Date(Date.now() - DIAS_HISTORIA * 86_400_000).toISOString();
+  const horizonte = new Date(Date.parse(`${hoy}T12:00:00Z`) + 45 * 86_400_000).toISOString().slice(0, 10);
+  const [{ data: empresa }, { data: conocimiento }, { base, featPor }] = await Promise.all([
+    svc.from('companies').select('industry, city, state').eq('id', companyId).maybeSingle(),
+    svc.from('knowledge_entries').select('kind, title, body').eq('company_id', companyId).eq('status', 'publicado')
+      .is('deleted_at', null).order('updated_at', { ascending: false }).limit(25),
+    piezasEmpresa(svc, companyId),
+  ]);
 
   // Red MAHP (otras empresas que comparten): mismo giro si hay ≥ 5 empresas.
   const { data: ultimaRed } = await svc.from('inspiration_items').select('computed_on').order('computed_on', { ascending: false }).limit(1).maybeSingle();
@@ -313,7 +332,7 @@ function contextoCandidatos(d: Datos, manana: string, efectos: ReturnType<typeof
 async function generarCorrida(svc: SupabaseClient, companyId: number, userId: string | null, forzar: boolean) {
   const inicio = Date.now();
   const hoy = fechaMx(), manana = fechaMx(1);
-  const { data: previa } = await svc.from('predictive_runs').select('id, status, created_at').eq('company_id', companyId).eq('run_date', hoy).maybeSingle();
+  const { data: previa } = await svc.from('predictive_runs').select('id, status, created_at').eq('company_id', companyId).eq('kind', 'diario').eq('run_date', hoy).maybeSingle();
   if (previa && !forzar && previa.status !== 'fallida') return { omitida: true, run_id: previa.id };
   let runId: number;
   if (previa) {
@@ -321,7 +340,7 @@ async function generarCorrida(svc: SupabaseClient, companyId: number, userId: st
     await svc.from('predictive_ideas').delete().eq('run_id', runId).in('status', ['nueva', 'descartada']);
     await svc.from('predictive_runs').update({ status: 'generando', error: null, created_by: userId, finished_at: null }).eq('id', runId);
   } else {
-    const { data: nueva, error } = await svc.from('predictive_runs').insert({ company_id: companyId, run_date: hoy, created_by: userId, weights: PESOS_PO }).select('id').single();
+    const { data: nueva, error } = await svc.from('predictive_runs').insert({ company_id: companyId, kind: 'diario', run_date: hoy, created_by: userId, weights: PESOS_PO }).select('id').single();
     if (error) throw error;
     runId = nueva.id;
   }
@@ -492,6 +511,132 @@ async function eventosTodasLasCiudades(svc: SupabaseClient, inicio: number) {
   return resultados;
 }
 
+// ── Modo evaluar: emparejar y medir (v53, RFC-001 §16.6.1) ─────────
+const textoIdea = (i: any) => [i.title, i.detail?.gancho, i.detail?.copy].filter(Boolean).join(' ');
+
+async function evaluarEmpresa(svc: SupabaseClient, companyId: number, soloIdea?: number) {
+  const hoy = fechaMx();
+  let q = svc.from('predictive_ideas').select('id, title, formato, red, score, probs, detail, status, activity_id')
+    .eq('company_id', companyId).in('status', ['publicar', 'publicada']).not('activity_id', 'is', null);
+  if (soloIdea) q = q.eq('id', soloIdea);
+  const { data: ideas } = await q;
+  if (!ideas?.length) return { ideas: 0 };
+  const ids = ideas.map((i: any) => i.id);
+  const [{ data: outs }, { data: acts }, { data: usadasFilas }, { base }] = await Promise.all([
+    svc.from('predictive_outcomes').select('*').in('idea_id', ids),
+    svc.from('actividades').select('id, fecha, deleted_at').in('id', ideas.map((i: any) => i.activity_id)),
+    svc.from('predictive_outcomes').select('channel, media_id').eq('company_id', companyId).not('media_id', 'is', null),
+    piezasEmpresa(svc, companyId),
+  ]);
+  const outPor = new Map((outs ?? []).map((o: any) => [o.idea_id, o]));
+  const actPor = new Map((acts ?? []).map((a: any) => [a.id, a]));
+  const usadas = new Set((usadasFilas ?? []).map((u: any) => u.media_id));
+  const pubs: Publicacion[] = base.map((p) => ({ media_id: p.media_id, channel: p.red, formato: p.formato, published_at: p.published_at, caption: p.caption, permalink: p.permalink }));
+  const piezaPor = new Map(base.map((p) => [p.media_id, p]));
+  const cuenta = { emparejadas: 0, sugeridas: 0, medidas_48h: 0, medidas_7d: 0 };
+  const ahora = new Date().toISOString();
+
+  for (const idea of ideas as any[]) {
+    const o: any = outPor.get(idea.id);
+    if (o?.estado === 'no_publicada' || o?.estado === 'medido_7d') continue;
+    const congelada = { predicted_score: o?.predicted_score ?? idea.score, predicted_probs: o?.predicted_probs && Object.keys(o.predicted_probs).length ? o.predicted_probs : (idea.probs ?? {}) };
+
+    // 1. Emparejar
+    if (!o?.media_id) {
+      const act: any = actPor.get(idea.activity_id);
+      if (!act || act.deleted_at || !act.fecha || hoy < act.fecha) continue;
+      const cands = candidatasPara({ red: idea.red, formato: idea.formato, fecha: act.fecha, texto: textoIdea(idea) }, pubs, usadas);
+      const dec = decidir(cands);
+      const filaBase = { idea_id: idea.id, company_id: companyId, ...congelada, updated_at: ahora };
+      if (dec.metodo === 'auto') {
+        const { error } = await svc.from('predictive_outcomes').upsert({
+          ...filaBase, channel: idea.red, media_id: dec.elegida.media_id, published_at: dec.elegida.published_at, similitud: dec.elegida.similitud,
+          match_method: 'auto', estado: 'confirmado', candidatos: [],
+        }, { onConflict: 'idea_id' });
+        if (error) { console.warn('[predictivo] emparejar', error.message); continue; }
+        await svc.from('predictive_ideas').update({ status: 'publicada' }).eq('id', idea.id);
+        usadas.add(dec.elegida.media_id);
+        cuenta.emparejadas++;
+        Object.assign(idea, { _media: dec.elegida.media_id });
+      } else {
+        const estado = dec.metodo === 'sugerido' ? 'sugerido' : (ventanaCerrada(act.fecha, hoy) ? 'sin_coincidencia' : 'pendiente');
+        await svc.from('predictive_outcomes').upsert({ ...filaBase, candidatos: dec.metodo === 'sugerido' ? dec.candidatas : [], estado }, { onConflict: 'idea_id' });
+        if (estado === 'sugerido') cuenta.sugeridas++;
+        continue;
+      }
+    }
+
+    // 2. Medir con la misma vara del índice v40
+    const mediaId = o?.media_id ?? idea._media;
+    const p: any = piezaPor.get(mediaId);
+    if (!p?.published_at) continue;
+    const edadH = (Date.now() - Date.parse(p.published_at)) / 3600_000;
+    const cambios: Record<string, unknown> = {};
+    if (edadH >= 48 && o?.indice_48h == null && p.indice != null) {
+      Object.assign(cambios, { indice_48h: p.indice, estado: 'medido_48h' });
+      cuenta.medidas_48h++;
+    }
+    if (edadH >= 168 && p.indice != null) {
+      Object.assign(cambios, {
+        indice_7d: p.indice, precision_pct: precisionPieza(congelada.predicted_score, p.indice),
+        hits: aciertos(congelada.predicted_probs, p.supera ?? {}), actual: { metrics: p.metrics, supera: p.supera ?? {} },
+        estado: 'medido_7d', evaluated_at: ahora,
+      });
+      cuenta.medidas_7d++;
+    }
+    if (Object.keys(cambios).length) await svc.from('predictive_outcomes').update({ ...cambios, updated_at: ahora }).eq('idea_id', idea.id);
+  }
+  return { ideas: ideas.length, ...cuenta };
+}
+
+async function evaluarTodas(svc: SupabaseClient, inicio: number) {
+  const { data: filas } = await svc.from('predictive_ideas').select('company_id').in('status', ['publicar', 'publicada']).not('activity_id', 'is', null);
+  const resultados = [];
+  for (const c of [...new Set((filas ?? []).map((f: any) => f.company_id))]) {
+    if (Date.now() - inicio > PRESUPUESTO_MS) { resultados.push({ company_id: c, pendiente: true }); continue; }
+    try { resultados.push({ company_id: c, ...(await evaluarEmpresa(svc, c)) }); }
+    catch (e) { resultados.push({ company_id: c, error: (e as Error).message }); }
+  }
+  return resultados;
+}
+
+// ── Modo ajustar: validación retroactiva (v53, RFC-001 §16.6.2) ────
+// Fase A (C8): se mide y se guarda; los pesos y k de producción no cambian
+// todavía (el ajuste automático es la fase C, C7).
+async function ajustarEmpresa(svc: SupabaseClient, companyId: number) {
+  const { base } = await piezasEmpresa(svc, companyId);
+  const { mejor, todos } = elegirK(base);
+  const { data: previa } = await svc.from('predictive_model_params').select('version, metrics').eq('company_id', companyId)
+    .order('version', { ascending: false }).limit(1).maybeSingle();
+  const m: any = previa?.metrics ?? {};
+  const cambio = !previa || m.n !== mejor.n || m.mae !== mejor.mae || m.k_sugerido !== mejor.k;
+  if (!cambio) return { sin_cambios: true, n: mejor.n };
+  const version = (previa?.version ?? 0) + 1;
+  const { error } = await svc.from('predictive_model_params').insert({
+    company_id: companyId, version, weights: PESOS_PO,
+    params: { k: 5, sesgo: 0, residuos: mejor.residuos },
+    metrics: {
+      origen: 'retroactivo', n: mejor.n, mae: mejor.mae, precision: mejor.precision, brier: mejor.brier, direccional: mejor.direccional,
+      k_sugerido: mejor.k, rejilla: todos.map((r) => ({ k: r.k, mae: r.mae })),
+      componentes: ['empresa', 'temporalidad'], fecha: fechaMx(),
+    },
+  });
+  if (error) throw error;
+  return { version, n: mejor.n, precision: mejor.precision, k_sugerido: mejor.k };
+}
+
+async function ajustarTodas(svc: SupabaseClient, inicio: number) {
+  const { data: conPiezas } = await svc.from('meta_content_insights').select('company_id')
+    .gte('published_at', new Date(Date.now() - DIAS_HISTORIA * 86_400_000).toISOString());
+  const resultados = [];
+  for (const c of [...new Set((conPiezas ?? []).map((p: any) => p.company_id))]) {
+    if (Date.now() - inicio > PRESUPUESTO_MS) break;
+    try { resultados.push({ company_id: c, ...(await ajustarEmpresa(svc, c)) }); }
+    catch (e) { resultados.push({ company_id: c, error: (e as Error).message }); }
+  }
+  return resultados;
+}
+
 // ── Servidor ───────────────────────────────────────────────────────
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -499,7 +644,8 @@ Deno.serve(async (req) => {
   const inicio = Date.now();
   const svc = createClient(SUPABASE_URL, SERVICE_ROLE);
   const body = await req.json().catch(() => ({}));
-  if (!ANTHROPIC_KEY) return json({ error: 'La IA no está configurada' }, 503);
+  const sinIA = ['evaluar', 'ajustar'].includes(body.modo) || body.action === 'confirmar_publicacion';
+  if (!ANTHROPIC_KEY && !sinIA) return json({ error: 'La IA no está configurada' }, 503);
 
   const secreto = req.headers.get('x-cron-secret');
   if (secreto) {
@@ -508,6 +654,16 @@ Deno.serve(async (req) => {
     try {
       if (body.modo === 'features') return json({ ok: true, ...(await etiquetar(svc, inicio)) });
       if (body.modo === 'contexto') return json({ ok: true, ciudades: await eventosTodasLasCiudades(svc, inicio) });
+      if (body.modo === 'evaluar') {
+        const resultados = await evaluarTodas(svc, inicio);
+        console.log('[predictivo] evaluar', JSON.stringify(resultados));
+        return json({ ok: true, resultados });
+      }
+      if (body.modo === 'ajustar') {
+        const resultados = await ajustarTodas(svc, inicio);
+        console.log('[predictivo] ajustar', JSON.stringify(resultados));
+        return json({ ok: true, resultados });
+      }
       if (body.modo === 'diario') {
         const { data: conPiezas } = await svc.from('meta_content_insights').select('company_id')
           .gte('published_at', new Date(Date.now() - DIAS_HISTORIA * 86_400_000).toISOString());
@@ -544,7 +700,7 @@ Deno.serve(async (req) => {
   try {
     if (body.action === 'generar') {
       if (!decide) return json({ error: 'Solo el administrador o el director pueden generar ideas.' }, 403);
-      const { data: previa } = await svc.from('predictive_runs').select('status, created_at, finished_at').eq('company_id', companyId).eq('run_date', fechaMx()).maybeSingle();
+      const { data: previa } = await svc.from('predictive_runs').select('status, created_at, finished_at').eq('company_id', companyId).eq('kind', 'diario').eq('run_date', fechaMx()).maybeSingle();
       if (previa?.status === 'generando' && Date.now() - Date.parse(previa.created_at) < 5 * 60_000) return json({ error: 'Ya se están generando las ideas de hoy.' }, 409);
       if (previa?.status === 'lista' && previa.finished_at && Date.now() - Date.parse(previa.finished_at) < ESPERA_GENERAR_MS) {
         return json({ error: 'Las ideas se generaron hace menos de 2 horas.' }, 429);
@@ -580,11 +736,39 @@ Deno.serve(async (req) => {
       ].filter(Boolean).join('\n\n').slice(0, 8000);
       const { data: act, error } = await svc.from('actividades').insert({
         company_id: companyId, titulo: idea.title.slice(0, 200), canal: idea.red, descripcion, fecha, status: 'pendiente',
-        progress_pct: 0, color: COLOR_CANAL[idea.red] ?? '#6366f1', assigned_to: asignado,
+        progress_pct: 0, color: COLOR_CANAL[idea.red] ?? '#6366f1', assigned_to: asignado, predictive_idea_id: idea.id,
       }).select('id').single();
       if (error) throw error;
       await svc.from('predictive_ideas').update({ status: 'publicar', activity_id: act.id, decided_by: user.id, decided_at: new Date().toISOString() }).eq('id', idea.id);
       return json({ ok: true, activity_id: act.id });
+    }
+    if (body.action === 'confirmar_publicacion') {
+      if (!decide) return json({ error: 'Solo el administrador o el director pueden confirmar publicaciones.' }, 403);
+      const { data: idea } = await svc.from('predictive_ideas').select('id, red, score, probs, activity_id').eq('id', Number(body.idea_id)).eq('company_id', companyId).maybeSingle();
+      if (!idea?.activity_id) return json({ error: 'Esa idea no está en el calendario.' }, 404);
+      const { data: previo } = await svc.from('predictive_outcomes').select('estado, media_id, predicted_score, predicted_probs').eq('idea_id', idea.id).maybeSingle();
+      if (previo?.estado === 'medido_7d') return json({ error: 'Esa idea ya se midió; no se puede cambiar.' }, 409);
+      const congelada = { predicted_score: previo?.predicted_score ?? idea.score, predicted_probs: previo?.predicted_probs && Object.keys(previo.predicted_probs).length ? previo.predicted_probs : (idea.probs ?? {}) };
+      const ahora = new Date().toISOString();
+      if (body.media_id == null) {
+        await svc.from('predictive_outcomes').upsert({ idea_id: idea.id, company_id: companyId, ...congelada, channel: null, media_id: null, published_at: null,
+          match_method: 'manual', estado: 'no_publicada', candidatos: [], indice_48h: null, updated_at: ahora }, { onConflict: 'idea_id' });
+        await svc.from('predictive_ideas').update({ status: 'publicar' }).eq('id', idea.id);
+        return json({ ok: true });
+      }
+      const { data: pubFila } = await svc.from('meta_content_insights').select('channel, media_id, published_at').eq('company_id', companyId)
+        .eq('media_id', String(body.media_id)).maybeSingle();
+      if (!pubFila) return json({ error: 'No se encontró esa publicación en tu cuenta.' }, 404);
+      const { data: otra } = await svc.from('predictive_outcomes').select('idea_id').eq('company_id', companyId).eq('media_id', pubFila.media_id).neq('idea_id', idea.id).maybeSingle();
+      if (otra) return json({ error: 'Esa publicación ya está vinculada a otra idea.' }, 409);
+      const { error } = await svc.from('predictive_outcomes').upsert({
+        idea_id: idea.id, company_id: companyId, ...congelada, channel: pubFila.channel, media_id: pubFila.media_id, published_at: pubFila.published_at,
+        similitud: null, match_method: 'manual', estado: 'confirmado', candidatos: [], indice_48h: null, updated_at: ahora,
+      }, { onConflict: 'idea_id' });
+      if (error) throw error;
+      await svc.from('predictive_ideas').update({ status: 'publicada' }).eq('id', idea.id);
+      const medicion = await evaluarEmpresa(svc, companyId, idea.id);   // si ya pasaron 48 h, se mide de una vez
+      return json({ ok: true, medicion });
     }
     if (body.action === 'contexto') {
       if (!['company_admin', 'super_admin'].includes(rol)) return json({ error: 'Solo el administrador puede buscar eventos.' }, 403);

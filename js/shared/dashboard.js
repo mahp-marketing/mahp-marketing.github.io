@@ -18,11 +18,13 @@ export async function renderizarResumen(supabaseClient, companyId, idContenedor)
 
   let hoy = new Date().toISOString().slice(0, 10);
 
-  let [actividadesHoy, todasActividades, campaniasActivas, colaboradores] = await Promise.all([
+  let [actividadesHoy, todasActividades, campaniasActivas, colaboradores, precisionIA] = await Promise.all([
     supabaseClient.from('actividades').select('id', { count: 'exact', head: true }).eq('company_id', companyId).eq('fecha', hoy),
     supabaseClient.from('actividades').select('status').eq('company_id', companyId),
     supabaseClient.from('campaigns').select('id', { count: 'exact', head: true }).eq('company_id', companyId).eq('status', 'activa'),
-    supabaseClient.from('company_members').select('id', { count: 'exact', head: true }).eq('company_id', companyId).eq('role', 'collaborator').eq('active', true)
+    supabaseClient.from('company_members').select('id', { count: 'exact', head: true }).eq('company_id', companyId).eq('role', 'collaborator').eq('active', true),
+    // 🎯 Predictive Accuracy (v53): real con 5+ piezas medidas; antes, la estimada con el historial.
+    supabaseClient.rpc('get_predictive_accuracy', { p_company_id: Number(companyId), p_days: 30 })
   ]);
 
   if (actividadesHoy.error)   console.error('[dashboard] actividadesHoy:', actividadesHoy.error.message);
@@ -48,6 +50,14 @@ export async function renderizarResumen(supabaseClient, companyId, idContenedor)
     { numero: campaniasActivas.count || 0, etiqueta: '🔥 Campañas activas', clase: 'accent' },
     { numero: colaboradores.count || 0, etiqueta: '👥 Colaboradores' }
   ];
+  let pa = precisionIA && !precisionIA.error ? precisionIA.data : null;
+  let retro = pa?.retroactivo?.origen === 'retroactivo' ? pa.retroactivo : null;
+  if (pa && (pa.n > 0 || retro?.precision != null)) {
+    tarjetas.push(pa.n >= 5
+      ? { numero: `${pa.precision}%`, etiqueta: '🎯 Predictive Accuracy', sub: `${pa.n} piezas medidas (30 días)` }
+      : { numero: retro?.precision != null ? `≈${retro.precision}%` : '—', etiqueta: '🎯 Predictive Accuracy',
+          sub: `estimada con tu historial · ${pa.n}/5 medidas reales` });
+  }
 
   cont.innerHTML = tarjetas.map(t => `
     <div class="stat-card ${t.clase || ''}">

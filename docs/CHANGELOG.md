@@ -10,6 +10,27 @@
 
 ---
 
+## 2026-12-05 — Producto: 🎯 medición del Contenido Predictivo (v53, RFC-001 fase A)
+
+- **Decisiones del PO:** C1–C8 de RFC-001 §16.10 aprobadas; C8 = medición primero.
+- **[DB]** `supabase_schema_v53.sql`:
+  - `predictive_runs` admite `kind` (`diario` / `calendario`), horizonte, periodo, paso y avance; la corrida diaria sigue siendo única por día (índice parcial);
+  - `predictive_ideas` agrega fecha, hora, objetivo, recursos e intervalo, para la fase B;
+  - `actividades.predictive_idea_id`, con las ideas ya enviadas vinculadas;
+  - `predictive_outcomes` guarda la predicción congelada, el resultado, la similitud, las candidatas y el estado del seguimiento;
+  - `predictive_settings` (admin/director);
+  - RPC `get_predictive_accuracy`;
+  - cron `predictivo-evaluar` (10:30 UTC) y `predictivo-ajustar` (11:00 UTC).
+- **Motor (`_shared/ai/medicion.ts`):**
+  - emparejar idea ↔ publicación: misma red, formato compatible, ventana del día anterior a dos días después, similitud de trigramas; automático solo si es claro (≥ 0.35 y 0.1 sobre la segunda), si no, sugerido;
+  - precisión = 100 − |predicho − real a 7 días|; Brier por métrica;
+  - **validación retroactiva**: cada publicación pasada se predice solo con las anteriores, para dar una precisión estimada desde hoy y sugerir el encogimiento `k` (no se aplica todavía: fase C).
+  - Pruebas 157/157.
+- **Edge Function `predictivo`:** modos `evaluar` y `ajustar`, y acción `confirmar_publicacion` (elegir la publicación o marcar "no se publicó"). El índice real usa la misma fórmula y el mismo grupo que Contenido maestro.
+- **UI:**
+  - bloque **🎯 Precisión y seguimiento** en la pestaña 🔮: precisión real (desde 5 piezas), precisión estimada con el historial y honestidad de las probabilidades; estado de cada idea enviada al calendario, con "¿Es esta la publicación?" y selector manual;
+  - tarjeta **🎯 Predictive Accuracy** en el resumen del dashboard.
+
 ## 2026-12-05 — Documentación: RFC-001 Predictive Calendar revisado (§16)
 
 - Se cruza RFC-001 con lo construido en v52: el motor, los eventos con fuente, las features y las emergentes ya existen; faltan el calendario de 7/15/30 días (hora, objetivo, recursos), el emparejamiento idea ↔ publicación, la medición, la Predictive Accuracy y el ajuste del modelo.

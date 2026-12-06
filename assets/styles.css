@@ -3234,3 +3234,18 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #4f46e5); out
   .pred-probs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pred-comp-fila { grid-template-columns: 110px 1fr 56px; }
 }
+/* 🎯 Precisión y seguimiento (v53) */
+.pred-precision { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pred-precision > div { display: grid; gap: 2px; align-content: start; padding: 10px; border-radius: 10px; background: var(--surface-2); }
+.pred-precision small { font-size: 11px; color: var(--text-secondary); }
+.pred-precision b { font-size: 22px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.pred-precision span { font-size: 11px; color: var(--text-muted); line-height: 1.35; }
+.pred-seguimiento { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pred-seguimiento > li { display: grid; gap: 6px; padding: 10px; border: 0.5px solid var(--border); border-radius: 10px; font-size: 13px; }
+.pred-seguimiento p { margin: 0; }
+.pred-seguimiento select { width: auto; max-width: 100%; margin: 0; }
+.pred-candidatas { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pred-candidatas li { display: grid; gap: 4px; padding: 8px; border-radius: 8px; background: var(--surface-2); }
+.pred-candidatas li > span:first-child { font-size: 11px; color: var(--text-muted); }
+.pred-candidatas q { font-size: 12px; color: var(--text-secondary); }
+@media (max-width: 700px) { .pred-precision { grid-template-columns: 1fr; } }

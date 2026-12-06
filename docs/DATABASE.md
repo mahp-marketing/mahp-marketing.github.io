@@ -190,6 +190,20 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 
 `predictive_runs` (una por empresa y día: estado, pesos, componentes sin datos, `summary` con emergentes, alertas y score medio del top 5, costo) y `predictive_ideas` (rango, título, formato, red, subscores, score, confianza, probabilidades, razones, detalle, estado `nueva` / `descartada` / `publicar` / `publicada`, `activity_id`). Lectura: la empresa. Escritura: solo la Edge Function `predictivo`. `predictive_outcomes` y `predictive_model_params`: reservadas para la fase 2 (aprendizaje).
 
+`v53` (medición, RFC-001 §16):
+- **`predictive_runs`:** `kind` (`diario` / `calendario`), `horizon_days`, `period_start/end`, `step`, `progress`, estado `en_cola`. Una corrida diaria por empresa y día (índice parcial `where kind = 'diario'`).
+- **`predictive_ideas`:** `fecha`, `hora`, `objetivo`, `recursos`, `score_intervalo`; `rank` llega a 62.
+- **`actividades.predictive_idea_id`:** la idea de la que salió la actividad.
+- **`predictive_outcomes`:**
+  - `predicted_score` / `predicted_probs`: la predicción congelada al emparejar;
+  - `media_id`, `published_at`, `similitud`, `match_method` (`auto` / `manual`), `candidatos` (sugerencias);
+  - `estado`: `pendiente`, `sugerido`, `sin_coincidencia`, `no_publicada`, `confirmado`, `medido_48h` o `medido_7d`;
+  - `indice_48h` / `indice_7d`, `precision_pct`, `hits` (Brier por métrica), `actual`;
+  - una publicación solo se vincula a una idea.
+- **`predictive_model_params`:** una versión nueva cuando cambia la validación retroactiva (`metrics.origen = 'retroactivo'`).
+- **`predictive_settings`:** ajustes del calendario (admin/director).
+- **`get_predictive_accuracy(company_id, days)`:** security invoker; precisión real, Brier, acierto direccional, pendientes y la última validación retroactiva.
+
 ---
 
 ## 8. Nota sobre la numeración de archivos (v1, v11)

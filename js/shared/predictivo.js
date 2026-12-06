@@ -7,6 +7,9 @@
 // (admin/director, la función lo valida otra vez); ciudad y búsqueda de
 // eventos locales (solo admin, RPC set_company_location + acción contexto);
 // ocultar un evento (company_event_hidden, RLS admin/director).
+// 🎯 Seguimiento (v53): cada idea enviada al calendario se empareja con la
+// publicación real (automático o confirmado aquí) y se mide a 48 h y 7 días;
+// precisión real y estimada con el historial (RPC get_predictive_accuracy).
 import { sHtml as s, showToast, showConfirm } from '../ui.js';
 
 const ESTADOS = ['Aguascalientes', 'Baja California', 'Baja California Sur', 'Campeche', 'Chiapas', 'Chihuahua', 'Ciudad de México',
@@ -46,6 +49,7 @@ const est = {
   sb: null, companyId: null, rol: null, el: null,
   empresa: null, runs: [], run: null, ideas: [], ocultos: new Set(),
   filtroRed: '', filtroFormato: '', abiertas: new Set(), ocupado: new Set(), editandoCiudad: false,
+  seguimiento: [], precision: null, selector: null,
 };
 const decide = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
 const esAdmin = () => ['company_admin', 'super_admin'].includes(est.rol);
@@ -64,7 +68,7 @@ async function cargar() {
   const [{ data: empresa }, { data: runs, error: errRuns }, { data: ocultos }] = await Promise.all([
     sb.from('companies').select('city, state, industry').eq('id', est.companyId).maybeSingle(),
     sb.from('predictive_runs').select('id, run_date, status, summary, missing, weights, error, created_at, finished_at')
-      .eq('company_id', est.companyId).order('run_date', { ascending: false }).limit(14),
+      .eq('company_id', est.companyId).eq('kind', 'diario').order('run_date', { ascending: false }).limit(14),
     sb.from('company_event_hidden').select('event_id').eq('company_id', est.companyId),
   ]);
   if (errRuns) {
@@ -82,7 +86,30 @@ async function cargar() {
       .eq('run_id', est.run.id).neq('status', 'descartada').order('score', { ascending: false });
     est.ideas = ideas ?? [];
   }
+  await cargarSeguimiento();
   pintar();
+}
+
+// Ideas en el calendario + su resultado + precisión (v53).
+async function cargarSeguimiento() {
+  const sb = est.sb;
+  const [{ data: ideas }, { data: precision, error: errPrec }] = await Promise.all([
+    sb.from('predictive_ideas').select('id, title, formato, red, score, status, activity_id, created_at')
+      .eq('company_id', est.companyId).not('activity_id', 'is', null).order('created_at', { ascending: false }).limit(12),
+    sb.rpc('get_predictive_accuracy', { p_company_id: est.companyId, p_days: 30 }),
+  ]);
+  est.precision = errPrec ? null : precision;
+  const lista = ideas ?? [];
+  if (!lista.length) { est.seguimiento = []; return; }
+  const [{ data: outs }, { data: acts }] = await Promise.all([
+    sb.from('predictive_outcomes').select('idea_id, estado, media_id, similitud, candidatos, indice_48h, indice_7d, precision_pct, predicted_score, published_at, match_method')
+      .in('idea_id', lista.map(i => i.id)),
+    sb.from('actividades').select('id, fecha, deleted_at').in('id', lista.map(i => i.activity_id)),
+  ]);
+  const outPor = new Map((outs ?? []).map(o => [o.idea_id, o]));
+  const actPor = new Map((acts ?? []).map(x => [x.id, x]));
+  est.seguimiento = lista.map(i => ({ ...i, out: outPor.get(i.id) ?? null, act: actPor.get(i.activity_id) ?? null }))
+    .filter(i => i.act && !i.act.deleted_at);
 }
 
 // ── Pintado ─────────────────────────────────────────────────────────
@@ -123,6 +150,7 @@ function pintar() {
           <p class="mi-tile-nota">El <strong>Score MAHP Predictivo</strong> (0–100) combina: industria 30%, tu historial 20%, tendencias 20%, temporada 15%, local 10% y aceleración 5%. Si falta un dato, su peso se reparte entre los demás. Las probabilidades comparan contra <em>tu</em> publicación típica (la mediana): 50% = igual que siempre. *Mensajes y conversión son aproximaciones con las conversaciones que llegan después de publicar.</p>
         </section>
         ${bloqueEvolucion(sum)}`}
+      ${bloqueSeguimiento()}
     </div>`;
 }
 
@@ -327,6 +355,102 @@ function bloqueEvolucion(sum) {
   </section>`;
 }
 
+// ── 🎯 Precisión y seguimiento (v53) ───────────────────────────────
+const sumarDias = (f, n) => { const d = new Date(`${f}T12:00:00`); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+const fechaPub = iso => (iso ? new Date(iso).toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' }) : '');
+
+function tarjetasPrecision() {
+  const p = est.precision;
+  if (!p) return '';
+  const retro = p.retroactivo && p.retroactivo.origen === 'retroactivo' ? p.retroactivo : null;
+  const real = p.n >= 5
+    ? `<b>${p.precision}%</b><span>en ${p.n} piezas medidas (30 días)</span>`
+    : `<b>${p.n}/5</b><span>Aún aprendiendo: la cifra aparece con 5 piezas medidas a 7 días.</span>`;
+  const estimada = retro?.precision != null
+    ? `<b>≈ ${retro.precision}%</b><span>Error medio ±${retro.mae} puntos en ${retro.n} publicaciones pasadas (cada una predicha solo con las anteriores; usa tu historial y el día de la semana).</span>`
+    : '<b>—</b><span>Se calcula cada mañana cuando haya al menos 11 publicaciones medidas.</span>';
+  const dir = p.n >= 5 && p.direccional?.n ? { ...p.direccional, origen: '' } : retro?.direccional?.n ? { ...retro.direccional, origen: ' (estimado)' } : null;
+  const probs = dir
+    ? `<b>${dir.pct}%</b><span>Cuando dijimos 60% o más, superaste tu mediana ${dir.pct}% de las veces${dir.origen} · ${dir.n} casos.</span>`
+    : '<b>—</b><span>Aún no hay suficientes casos.</span>';
+  return `<div class="pred-precision">
+    <div><small>🎯 Precisión real</small>${real}</div>
+    <div><small>🧪 Precisión estimada con tu historial</small>${estimada}</div>
+    <div><small>🎲 ¿Las probabilidades son honestas?</small>${probs}</div>
+  </div>`;
+}
+
+function estadoSeguimiento(i) {
+  const o = i.out, fecha = i.act?.fecha;
+  const hoy = hoyMx();
+  const puede = decide();
+  const cambiar = puede && (!o || o.estado !== 'medido_7d')
+    ? `<button type="button" class="pred-link" data-pa="elegir-pub" data-id="${i.id}">${o?.media_id ? '¿No es esta? Cambiar' : 'Elegir la publicación'}</button>` : '';
+  const noPub = puede && (!o || ['pendiente', 'sugerido', 'sin_coincidencia'].includes(o.estado))
+    ? `<button type="button" class="pred-link" data-pa="no-publicada" data-id="${i.id}">No se publicó</button>` : '';
+  if (!o || o.estado === 'pendiente') {
+    if (fecha && fecha > hoy) return `<p>📅 Programada para el ${s(fechaCorta(fecha))}. La buscaremos entre el ${s(fechaCorta(sumarDias(fecha, -1)))} y el ${s(fechaCorta(sumarDias(fecha, 2)))}.</p>`;
+    return `<p>⏳ Esperando la publicación (la buscamos cada mañana después de actualizar las cifras de Meta).</p><div class="pred-acciones">${cambiar}${noPub}</div>`;
+  }
+  if (o.estado === 'sugerido') {
+    return `<p>❓ <strong>¿Es alguna de estas la publicación?</strong></p>
+      <ul class="pred-candidatas">${(o.candidatos ?? []).map(c => `<li>
+        <span>${s(fechaPub(c.published_at))} · parecido ${Math.round((c.similitud ?? 0) * 100)}%</span>
+        <q>${s(c.caption || '(sin texto)')}</q>
+        <span class="pred-acciones">${c.permalink && /^https:\/\//.test(c.permalink) ? `<a href="${a(c.permalink)}" target="_blank" rel="noopener noreferrer">Ver</a>` : ''}
+        ${puede ? `<button type="button" class="cs-btn-sec" data-pa="confirmar" data-id="${i.id}" data-media="${a(c.media_id)}">✅ Sí, es esta</button>` : ''}</span>
+      </li>`).join('')}</ul>
+      <div class="pred-acciones">${cambiar}${noPub}</div>`;
+  }
+  if (o.estado === 'sin_coincidencia') return `<p>🔍 No encontramos una publicación parecida entre el ${s(fechaCorta(sumarDias(fecha, -1)))} y el ${s(fechaCorta(sumarDias(fecha, 2)))}.</p><div class="pred-acciones">${cambiar}${noPub}</div>`;
+  if (o.estado === 'no_publicada') return `<p>🚫 Marcada como no publicada; no cuenta para la precisión.</p><div class="pred-acciones">${cambiar}</div>`;
+  const vinculo = `🔗 Vinculada ${o.match_method === 'auto' ? 'automáticamente' : 'a mano'}${o.published_at ? ` (publicada ${s(fechaPub(o.published_at))})` : ''}.`;
+  if (o.estado === 'confirmado') return `<p>${vinculo} Se mide a las 48 h y a los 7 días.</p><div class="pred-acciones">${cambiar}</div>`;
+  if (o.estado === 'medido_48h') return `<p>${vinculo}</p><p>📏 A 48 h: índice <strong>${o.indice_48h}</strong> (predicción ${o.predicted_score}). El resultado final llega a los 7 días.</p><div class="pred-acciones">${cambiar}</div>`;
+  return `<p>✅ Predicción <strong>${o.predicted_score}</strong> → real <strong>${o.indice_7d}</strong> · precisión <strong>${o.precision_pct}%</strong></p>`;
+}
+
+function selectorPublicacion(i) {
+  const sel = est.selector;
+  if (!sel || sel.ideaId !== i.id) return '';
+  if (sel.cargando) return '<p class="mi-rango">Buscando publicaciones…</p>';
+  if (!sel.opciones.length) return '<p class="mi-rango">No hay publicaciones de esa red entre 3 días antes y 5 después de la fecha.</p>';
+  return `<div class="pred-acciones">
+    <select id="pred-sel-${i.id}" aria-label="Publicación">${sel.opciones.map(p => `<option value="${a(p.media_id)}">${s(fechaPub(p.published_at))} — ${s(String(p.caption || '(sin texto)').replace(/\s+/g, ' ').slice(0, 70))}</option>`).join('')}</select>
+    <button type="button" class="cs-btn-pri" data-pa="confirmar-sel" data-id="${i.id}">Vincular</button>
+    <button type="button" class="cs-btn-sec" data-pa="cerrar-sel">Cancelar</button>
+  </div>`;
+}
+
+function bloqueSeguimiento() {
+  if (!est.precision && !est.seguimiento.length) return '';
+  return `<section class="pred-bloque">
+    <h3>🎯 Precisión y seguimiento</h3>
+    ${tarjetasPrecision()}
+    ${est.seguimiento.length ? `<ul class="pred-seguimiento">${est.seguimiento.map(i => `<li>
+      <div class="pred-fila-cab">${pastilla(i.score)}<div class="pred-fila-titulo"><strong>${s(i.title)}</strong>
+        <span class="mi-rango" style="margin:0;">${s(FORMATOS[i.formato] ?? i.formato)} · ${s(REDES[i.red] ?? i.red)} · en calendario para el ${s(fechaCorta(i.act?.fecha))}</span></div></div>
+      ${estadoSeguimiento(i)}
+      ${selectorPublicacion(i)}
+    </li>`).join('')}</ul>` : '<p class="mi-rango">Cuando mandes ideas al calendario, aquí verás si se publicaron y qué tan cerca estuvo la predicción.</p>'}
+    <p class="mi-tile-nota">Precisión de una pieza = 100 − |score predicho − índice real a 7 días|. El índice real es el mismo de Contenido maestro (0–100, contra tus publicaciones del mismo formato).</p>
+  </section>`;
+}
+
+async function abrirSelector(ideaId) {
+  const i = est.seguimiento.find(x => x.id === ideaId);
+  if (!i?.act?.fecha) return;
+  est.selector = { ideaId, cargando: true, opciones: [] };
+  pintar();
+  const desde = new Date(`${sumarDias(i.act.fecha, -3)}T00:00:00-06:00`).toISOString();
+  const hasta = new Date(`${sumarDias(i.act.fecha, 6)}T00:00:00-06:00`).toISOString();
+  const { data } = await est.sb.from('meta_content_insights').select('media_id, caption, published_at')
+    .eq('company_id', est.companyId).eq('channel', i.red).gte('published_at', desde).lt('published_at', hasta).order('published_at');
+  if (est.selector?.ideaId !== ideaId) return;
+  est.selector = { ideaId, cargando: false, opciones: data ?? [] };
+  pintar();
+}
+
 // ── Acciones ────────────────────────────────────────────────────────
 async function invocar(body) {
   const { data, error } = await est.sb.functions.invoke('predictivo', { body: { ...body, company_id: est.companyId } });
@@ -412,6 +536,23 @@ async function clic(ev) {
       break;
     }
     case 'contexto': await buscarEventos(); break;
+    case 'elegir-pub': await abrirSelector(id); break;
+    case 'cerrar-sel': est.selector = null; pintar(); break;
+    case 'confirmar':
+    case 'confirmar-sel':
+    case 'no-publicada': {
+      const accion = b.dataset.pa;
+      const mediaId = accion === 'confirmar' ? b.dataset.media : accion === 'confirmar-sel' ? est.el.querySelector(`#pred-sel-${id}`)?.value : null;
+      if (accion !== 'no-publicada' && !mediaId) return;
+      if (accion === 'no-publicada' && !(await showConfirm('¿Marcar que esta idea no se publicó? No contará para la precisión.'))) return;
+      await conOcupado(`seg-${id}`, async () => {
+        const r = await invocar({ action: 'confirmar_publicacion', idea_id: id, media_id: mediaId });
+        est.selector = null;
+        await cargarSeguimiento();
+        showToast(accion === 'no-publicada' ? 'Marcada como no publicada' : (r?.medicion?.medidas_7d ? 'Vinculada y medida' : 'Publicación vinculada; se medirá a las 48 h y 7 días'));
+      });
+      break;
+    }
   }
 }
 

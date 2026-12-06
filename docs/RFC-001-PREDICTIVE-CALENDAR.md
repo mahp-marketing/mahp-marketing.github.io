@@ -1,6 +1,6 @@
 # RFC-001 — Predictive Calendar (Content Intelligence)
 
-> Estado: **revisado el 2026-12-05 (§16)**. Las fases 0 y 1 del motor ya están en producción como pestaña de Inspiración (v52, `RFC-002`). El calendario semanal, la medición y el aprendizaje siguen en propuesta, pendientes de las decisiones C1–C8 (§16.10).
+> Estado: **revisado el 2026-12-05 (§16); decisiones C1–C8 aprobadas por el PO el mismo día.** Las fases 0 y 1 del motor están en producción como pestaña de Inspiración (v52, `RFC-002`). **Fase A (medición) construida** (v53: emparejar, medir, validación retroactiva, Predictive Accuracy). Fases B–D pendientes.
 > Fecha: 2026-12-01 · revisión 2026-12-05.
 >
 > Cuando §16 contradice una sección anterior, manda §16. Las decisiones P1–P8 de `RFC-002` reemplazan a D1 y D3–D7 de §14.
@@ -776,7 +776,7 @@ Las acciones `generar`, `detalle`, `publicar`, `descartar` y `contexto` de v52 s
 | C5 | Aceptar | "Aceptar todo" o pieza por pieza. Crea actividades `pendiente` con responsable opcional; el calendario normal sigue siendo editable. |
 | C6 | Iconos de confianza | Usar 🟢🟡🟠🔴 como pediste, y cambiar el icono de "score bajo" a ⚪ para que 🔴 solo signifique "experimental". |
 | C7 | Aprendizaje de pesos | Empieza con ≥ 15 resultados reales, acotado a ±50 % de los pesos del PO, y solo se activa si baja el error. |
-| C8 | Orden de construcción | **Medición primero** (emparejar + medir + validación retroactiva + dashboard) en paralelo con el calendario de 7 días. Las 7 ideas ya aceptadas serán los primeros resultados. Después quincena/mes, ajuste nocturno y "próxima semana". |
+| C8 | Orden de construcción *(todas aprobadas como se recomiendan, 2026-12-05)* | **Medición primero** (emparejar + medir + validación retroactiva + dashboard) en paralelo con el calendario de 7 días. Las 7 ideas ya aceptadas serán los primeros resultados. Después quincena/mes, ajuste nocturno y "próxima semana". |
 
 ### 16.11 Roadmap revisado
 
