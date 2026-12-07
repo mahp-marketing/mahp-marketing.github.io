@@ -16,6 +16,7 @@ import { renderContactos } from './shared/contactos.js';
 import { renderInspiracion } from './shared/inspiracion.js';
 import { cargarTablaAvances } from './shared/avances.js';
 import { renderFormIA } from './shared/ia.js';
+import { renderCalendarioPredictivo } from './shared/calendarioPredictivo.js';
 import { renderHistorialTareas } from './shared/historialTareas.js';
 import { renderRanking, renderTablaPuntos } from './shared/gamificacion.js';
 import { renderizarGridKpis, cargarSeguidoresParaKpis } from './shared/kpis.js';
@@ -507,6 +508,7 @@ window.toggleSeccionIA = function() {
     renderContactos(supabaseClient, companyId, 'contactosPanel'),
     renderInspiracion(supabaseClient, companyId, 'inspiracionPanel'),
     renderFormIA(supabaseClient, companyId, showToast),
+    renderCalendarioPredictivo(supabaseClient, companyId, 'calendarioPredictivo', cargarActividades),
     cargarKpis(),
     renderizarAvanceColaboradores(supabaseClient, companyId, 'avanceColaboradores', miPerfil),
     cargarTablaAvances(supabaseClient, companyId, 'tablaAvances'),

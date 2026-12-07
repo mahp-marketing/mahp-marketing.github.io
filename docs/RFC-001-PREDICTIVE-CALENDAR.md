@@ -1,6 +1,6 @@
 # RFC-001 — Predictive Calendar (Content Intelligence)
 
-> Estado: **revisado el 2026-12-05 (§16); decisiones C1–C8 aprobadas por el PO el mismo día.** Las fases 0 y 1 del motor están en producción como pestaña de Inspiración (v52, `RFC-002`). **Fase A (medición) en producción** (v53: emparejar, medir, validación retroactiva, Predictive Accuracy). La validación mostró que el modelo aún no le gana a adivinar; desde el 2026-12-07 una compuerta de señal limita la confianza (§16.13). Fases B–D pendientes.
+> Estado: **revisado el 2026-12-05 (§16); decisiones C1–C8 aprobadas por el PO el mismo día.** Las fases 0 y 1 del motor están en producción como pestaña de Inspiración (v52, `RFC-002`). **Fase A (medición) en producción** (v53: emparejar, medir, validación retroactiva, Predictive Accuracy). La validación mostró que el modelo aún no le gana a adivinar; desde el 2026-12-07 una compuerta de señal limita la confianza (§16.13). **Fase B (calendario MVP) construida el 2026-12-07** (v54; incluye quincena, mes y la generación semanal automática, adelantadas de la fase C). Fases C–D pendientes.
 > Fecha: 2026-12-01 · revisión 2026-12-05.
 >
 > Cuando §16 contradice una sección anterior, manda §16. Las decisiones P1–P8 de `RFC-002` reemplazan a D1 y D3–D7 de §14.

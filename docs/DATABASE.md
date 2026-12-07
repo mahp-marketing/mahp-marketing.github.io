@@ -204,6 +204,12 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 - **`predictive_settings`:** ajustes del calendario (admin/director).
 - **`get_predictive_accuracy(company_id, days)`:** security invoker; precisión real, Brier, acierto direccional, pendientes y la última validación retroactiva.
 
+**v54 (calendario predictivo, RFC-001 fase B):**
+- **`predictive_claim_run()`:** security definer, solo `service_role`. Toma la corrida de calendario más antigua en `en_cola` o `generando` cuyo candado venció, la pasa a `generando` y pone `progress.lock_until = now() + 3 min`. El worker renueva el candado mientras avanza y lo suelta al terminar su turno.
+- **`predictive_runs.progress`** (calendario): `por_dia`, `trigger` (`manual` / `cron`), `bloque`, `pool` (candidatas por bloque de 7 días, con su cuota y experimento), `costo`, `errores`, `intentos`. `step`: `candidatos` → `asignar` → `detalle` → `lista`.
+- **`predictive_runs.summary`** (calendario): `tipo`, `senal`, `por_dia`, `piezas`, `dias`, `experimentos`, `objetivos`, `faltantes`.
+- **Cron:** `predictivo-worker` (cada minuto, solo si hay cola) y `predictivo-semanal` (domingo 12:00 UTC).
+
 ---
 
 ## 8. Nota sobre la numeración de archivos (v1, v11)

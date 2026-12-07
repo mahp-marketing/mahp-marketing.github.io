@@ -33,11 +33,12 @@ const DIFICULTAD = { baja: '⚡ Fácil de hacer', media: '🛠️ Esfuerzo medio
 const TIPO_EVENTO = { festivo: '🎉', temporada: '🍂', comercial: '🛍️', escolar: '🎒', deportivo: '⚽', cultural: '🎭', gastronomico: '🍽️', turistico: '🧳', otro: '📌' };
 
 // Escala del PO: 80+ muy alto, 60+ alto, 40+ medio, <40 bajo (icono + texto, nunca solo color).
-function nivel(score) {
+// ⚪ para "bajo" (C6): 🔴 queda solo para la confianza experimental del calendario.
+export function nivel(score) {
   if (score >= 80) return { clave: 'muy-alto', texto: '🟢 Muy alto' };
   if (score >= 60) return { clave: 'alto', texto: '🟡 Alto' };
   if (score >= 40) return { clave: 'medio', texto: '🟠 Medio' };
-  return { clave: 'bajo', texto: '🔴 Bajo' };
+  return { clave: 'bajo', texto: '⚪ Bajo' };
 }
 // Escape para atributos (sHtml solo cubre texto).
 const a = v => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -263,7 +264,7 @@ function acciones(i, conFecha) {
   </div>`;
 }
 
-function detalle(d) {
+export function detalle(d) {
   if (!d) return '';
   const lista = xs => (xs?.length ? `<ol>${xs.map(x => `<li>${s(x)}</li>`).join('')}</ol>` : '');
   return `<div class="pred-detalle">
@@ -275,6 +276,7 @@ function detalle(d) {
     ${d.cta ? `<p><strong>👉 CTA:</strong> ${s(d.cta)}</p>` : ''}
     ${d.hashtags?.length ? `<p><strong>#️⃣</strong> ${s(d.hashtags.join(' '))}</p>` : ''}
     ${d.objetivo ? `<p><strong>🎯 Objetivo:</strong> ${s(d.objetivo)}</p>` : ''}
+    ${d.recursos?.length ? `<div><strong>🧰 Recursos necesarios</strong><ul>${d.recursos.map(x => `<li>${s(x)}</li>`).join('')}</ul></div>` : ''}
   </div>`;
 }
 

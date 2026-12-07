@@ -11,6 +11,9 @@
 //       { modo: 'evaluar' }  → empareja ideas aceptadas con la publicación
 //                              real y mide su resultado a 48 h y 7 días (v53).
 //       { modo: 'ajustar' }  → validación retroactiva y versión del modelo.
+//       { modo: 'worker' }   → avanza los calendarios en cola (v54).
+//       { modo: 'semanal' }  → encola la semana de las empresas con la
+//                              generación automática activa (domingos).
 //   * Con la sesión del usuario: { action, company_id? }
 //       - 'generar'   → corrida de hoy otra vez (admin o director; cada 2 h).
 //       - 'detalle'   { idea_id } → desarrolla una idea (cualquier miembro).
@@ -18,6 +21,10 @@
 //                     calendario (admin o director).
 //       - 'descartar' { idea_id } (admin o director).
 //       - 'contexto'  → busca eventos de la ciudad ahora (admin; 1 vez al día).
+//       - 'calendario' { horizon_days: 7|15|30, start_date? } → encola un
+//                     calendario predictivo (admin o director; v54).
+//       - 'aceptar'   { idea_ids[], asignaciones? } → actividades en lote.
+//       - 'regenerar_dia' { idea_id } → otra idea para ese día (sin IA).
 //       - 'confirmar_publicacion' { idea_id, media_id | null } → la persona
 //                     confirma qué publicación cumplió la idea, o que no se
 //                     publicó (admin o director).
@@ -33,13 +40,18 @@ import { escaparDatos, estimarTokens } from '../_shared/ai/context.ts';
 import { calcularIndices, normalizarAjustes, type Pieza, valor } from '../_shared/ai/contenido.ts';
 import { GIROS } from '../_shared/ai/inspiracion.ts';
 import {
-  aceleracion, alertas, calcularEfectos, type Calificado, combinar, COMPONENTES, type Componente, confianza, COSTO_BUSQUEDA_USD,
-  emergentes, entradaFeatures, ESQUEMA_CANDIDATOS, ESQUEMA_DETALLE, ESQUEMA_FEATURES, type EventoModelo, formatoDe,
+  aceleracion, alertas, calcularEfectos, type Calificado, type Candidato, combinar, COMPONENTES, type Componente, confianza, COSTO_BUSQUEDA_USD,
+  type Efecto, emergentes, entradaFeatures, ESQUEMA_CANDIDATOS, ESQUEMA_DETALLE, ESQUEMA_FEATURES, type EventoModelo, formatoDe,
   marcarSuperaMediana, MAX_BUSQUEDAS_EVENTOS, MAX_ETIQUETAR, METRICAS, type Metrica, NOMBRE_TEMA, PESOS_PO, type PiezaModelo,
   probabilidad, razones, seleccionarTop, SISTEMA_CANDIDATOS, SISTEMA_DETALLE, SISTEMA_FEATURES, sistemaEventos, type SubScore,
   subscoreAceleracion, subscoreEfectos, subscoreGeografico, subscoreTemporalidad, subscoreTendencias, type TendenciaModelo,
   validarCandidatos, validarDetalle, validarEventos, validarFeatures,
 } from '../_shared/ai/predictivo.ts';
+import {
+  asignar, bloques, type CandidatoCal, cuotas, diasPeriodo, enVentanaEvento, type Experimento, experimentoDe, formatoPrincipal,
+  grupoObjetivo, HORAS_FRANJA, HORIZONTES, horaHabitual, lunesSiguiente, mezclaSemanal, NOMBRE_OBJETIVO, objetivoDe, planBloque,
+  razonesCalendario, SISTEMA_CALENDARIO, sumarDias,
+} from '../_shared/ai/calendario.ts';
 import { aciertos, candidatasPara, decidir, elegirK, precisionPieza, type Publicacion, senalModelo, ventanaCerrada } from '../_shared/ai/medicion.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -328,6 +340,42 @@ function contextoCandidatos(d: Datos, manana: string, efectos: ReturnType<typeof
   ].join('\n');
 }
 
+// ── Calificación por código (la misma para ideas diarias y calendario) ──
+function calificar(c: Candidato, fecha: string, d: Datos, efEmpresa: Map<string, Efecto>, efRed: Map<string, Efecto>) {
+  const evento = d.eventos.find((e) => e.title === c.apoyo_evento) ?? null;
+  const tieneCiudad = !!(d.empresa?.city && d.empresa?.state);
+  const hayEventosCiudad = d.eventos.some((e) => e.scope === 'ciudad');
+  const subs: Record<Componente, SubScore> = {
+    industria: subscoreEfectos(c, efRed),
+    empresa: subscoreEfectos(c, efEmpresa),
+    tendencias: subscoreTendencias(c, d.tendencias),
+    temporalidad: subscoreTemporalidad({ ...c, evento }, fecha, efEmpresa),
+    geografico: subscoreGeografico({ evento }, fecha, tieneCiudad, hayEventosCiudad),
+    aceleracion: subscoreAceleracion(c, d.acelPorTema),
+  };
+  return { subs, comb: combinar(subs), evento };
+}
+
+function probabilidades(c: Candidato, d: Datos): Record<string, number | null> {
+  const probs: Record<string, number | null> = {};
+  for (const m of METRICAS) probs[m] = probabilidad(c, d.base, m);
+  return probs;
+}
+
+function evidencia(c: Candidato, fecha: string, d: Datos, efEmpresa: Map<string, Efecto>, efRed: Map<string, Efecto>, evento: EventoModelo | null, faltantes: Componente[]) {
+  const efE = [...efEmpresa.entries()].filter(([k]) => k === `tema:${c.tema}` || k === `formato:${c.formato}`);
+  const efR = [...efRed.entries()].filter(([k]) => k === `tema:${c.tema}` || k === `formato:${c.formato}`);
+  const tMismas = d.tendencias.filter((t) => t.tema === c.tema && t.score != null);
+  return {
+    empresa: efE.length ? { n: Math.round(efE.reduce((a, [, e]) => a + e.n, 0) / efE.length), media: efE.reduce((a, [, e]) => a + e.media, 0) / efE.length } : null,
+    red: efR.length ? { n: Math.round(efR.reduce((a, [, e]) => a + e.n, 0) / efR.length), media: efR.reduce((a, [, e]) => a + e.media, 0) / efR.length, ambito: d.ambitoRed } : null,
+    tendencias: tMismas.length ? { n: tMismas.length, media: tMismas.slice(0, 3).reduce((a, t) => a + (t.score ?? 0), 0) / Math.min(3, tMismas.length) } : null,
+    evento: evento ? { titulo: evento.title, dias: Math.max(0, Math.round((Date.parse(`${evento.starts_on}T12:00:00Z`) - Date.parse(`${fecha}T12:00:00Z`)) / 86_400_000)), local: evento.scope === 'ciudad', porConfirmar: evento.status !== 'confirmado' } : null,
+    acelPct: d.acelPorTema.has(c.tema) ? Math.round((d.acelPorTema.get(c.tema) as number) * 100) : null,
+    faltantes,
+  };
+}
+
 // ── Modo diario: una corrida ───────────────────────────────────────
 async function generarCorrida(svc: SupabaseClient, companyId: number, userId: string | null, forzar: boolean) {
   const inicio = Date.now();
@@ -368,19 +416,8 @@ async function generarCorrida(svc: SupabaseClient, companyId: number, userId: st
   if (cands.length < 5) return await fallar('La IA propuso muy pocas ideas válidas. Intenta de nuevo.');
 
   // Calificación por código.
-  const tieneCiudad = !!(d.empresa?.city && d.empresa?.state);
-  const hayEventosCiudad = d.eventos.some((e) => e.scope === 'ciudad');
   const calificados = cands.map((c) => {
-    const evento = d.eventos.find((e) => e.title === c.apoyo_evento) ?? null;
-    const subs: Record<Componente, SubScore> = {
-      industria: subscoreEfectos(c, efRed),
-      empresa: subscoreEfectos(c, efEmpresa),
-      tendencias: subscoreTendencias(c, d.tendencias),
-      temporalidad: subscoreTemporalidad({ ...c, evento }, manana, efEmpresa),
-      geografico: subscoreGeografico({ evento }, manana, tieneCiudad, hayEventosCiudad),
-      aceleracion: subscoreAceleracion(c, d.acelPorTema),
-    };
-    const comb = combinar(subs);
+    const { subs, comb, evento } = calificar(c, manana, d, efEmpresa, efRed);
     return { ...c, score: comb.score, nEffEmpresa: subs.empresa.nEff, _subs: subs, _comb: comb, _evento: evento } as Calificado & Record<string, any>;
   });
   // Las ideas que ya se mandaron al calendario conservan su lugar (rango).
@@ -390,13 +427,7 @@ async function generarCorrida(svc: SupabaseClient, companyId: number, userId: st
   const top = seleccionarTop(calificados, Math.min(20, rangos.length));
 
   const filas = top.map((c: any, i) => {
-    const probs: Record<string, number | null> = {};
-    for (const m of METRICAS) probs[m] = probabilidad(c, d.base, m);
-    const efE = [...efEmpresa.entries()].filter(([k]) => k === `tema:${c.tema}` || k === `formato:${c.formato}`);
-    const nE = efE.length ? Math.round(efE.reduce((a, [, e]) => a + e.n, 0) / efE.length) : 0;
-    const mediaE = efE.length ? efE.reduce((a, [, e]) => a + e.media, 0) / efE.length : 0;
-    const efR = [...efRed.entries()].filter(([k]) => k === `tema:${c.tema}` || k === `formato:${c.formato}`);
-    const tMismas = d.tendencias.filter((t) => t.tema === c.tema && t.score != null);
+    const probs = probabilidades(c, d);
     const subsGuardar: Record<string, number | null> = {};
     for (const k of COMPONENTES) subsGuardar[k] = c._subs[k].valor;
     return {
@@ -406,14 +437,7 @@ async function generarCorrida(svc: SupabaseClient, companyId: number, userId: st
       subscores: subsGuardar, score: c.score,
       confianza: senal.con_senal ? confianza(c.nEffEmpresa, c._comb.faltantes.length, !!c.exploracion) : 'experimental',
       probs, exploracion: !!c.exploracion,
-      reasons: razones(c, {
-        empresa: nE ? { n: nE, media: mediaE } : null,
-        red: efR.length ? { n: Math.round(efR.reduce((a, [, e]) => a + e.n, 0) / efR.length), media: efR.reduce((a, [, e]) => a + e.media, 0) / efR.length, ambito: d.ambitoRed } : null,
-        tendencias: tMismas.length ? { n: tMismas.length, media: tMismas.slice(0, 3).reduce((a, t) => a + (t.score ?? 0), 0) / Math.min(3, tMismas.length) } : null,
-        evento: c._evento ? { titulo: c._evento.title, dias: Math.max(0, Math.round((Date.parse(`${c._evento.starts_on}T12:00:00Z`) - Date.parse(`${manana}T12:00:00Z`)) / 86_400_000)), local: c._evento.scope === 'ciudad', porConfirmar: c._evento.status !== 'confirmado' } : null,
-        acelPct: d.acelPorTema.has(c.tema) ? Math.round((d.acelPorTema.get(c.tema) as number) * 100) : null,
-        faltantes: c._comb.faltantes,
-      }),
+      reasons: razones(c, evidencia(c, manana, d, efEmpresa, efRed, c._evento, c._comb.faltantes)),
     };
   });
   const { data: insertadas, error: errIns } = await svc.from('predictive_ideas').insert(filas).select('id, rank, score');
@@ -463,6 +487,8 @@ async function desarrollar(svc: SupabaseClient, companyId: number, ideaId: numbe
     `Título: ${idea.title}`, `Formato: ${idea.formato} · Red: ${idea.red} · Dificultad: ${idea.dificultad}`,
     `Tema: ${NOMBRE_TEMA[idea.tema] ?? idea.tema} · Gancho sugerido: ${idea.gancho} · CTA sugerido: ${idea.cta}`,
     idea.apoyo ? `Se apoya en: ${idea.apoyo}` : '', idea.resumen ? `Resumen: ${idea.resumen}` : '',
+    idea.fecha ? `Se publica: ${idea.fecha}${idea.hora ? ` a las ${String(idea.hora).slice(0, 5)}` : ''}` : '',
+    idea.objetivo ? `Objetivo principal: ${NOMBRE_OBJETIVO[idea.objetivo] ?? idea.objetivo}` : '',
     `Por qué se recomienda:\n${(idea.reasons ?? []).map((x: string) => `- ${x}`).join('\n')}`,
   ].filter(Boolean).join('\n');
   const contenido = `<idea>\n${escaparDatos(descIdea)}\n</idea>\n<negocio>\n${escaparDatos(negocio)}\n</negocio>`;
@@ -475,7 +501,7 @@ async function desarrollar(svc: SupabaseClient, companyId: number, ideaId: numbe
     costo += r.costo;
     const v = validarDetalle(r.texto, fuentes);
     if (v.ok) {
-      await svc.from('predictive_ideas').update({ detail: v.valor }).eq('id', ideaId);
+      await svc.from('predictive_ideas').update({ detail: v.valor, recursos: v.valor.recursos.length ? v.valor.recursos : null }).eq('id', ideaId);
       return { detail: v.valor, costo } as const;
     }
     motivo = v.motivo;
@@ -643,6 +669,262 @@ async function ajustarTodas(svc: SupabaseClient, inicio: number) {
   return resultados;
 }
 
+// ── Idea → actividad (ideas diarias y calendario) ──────────────────
+async function crearActividad(svc: SupabaseClient, companyId: number, idea: any, fecha: string, asignado: string | null, userId: string) {
+  const det = idea.detail;
+  const descripcion = [
+    `🔮 Idea de Contenido Predictivo (score ${idea.score}${idea.objetivo ? ` · objetivo: ${NOMBRE_OBJETIVO[idea.objetivo] ?? idea.objetivo}` : ''}${idea.hora ? ` · hora sugerida: ${String(idea.hora).slice(0, 5)}` : ''}). ${idea.resumen ?? ''}`.trim(),
+    det ? `Gancho: ${det.gancho}\n\nGuion:\n${det.guion.map((g: string, i: number) => `${i + 1}. ${g}`).join('\n')}\n\nTexto en pantalla: ${det.texto_pantalla.join(' / ')}\n\nCopy:\n${det.copy}\n\nCTA: ${det.cta}\nHashtags: ${det.hashtags.join(' ')}\nObjetivo: ${det.objetivo}${det.recursos?.length ? `\n\nRecursos necesarios:\n${det.recursos.map((r: string) => `- ${r}`).join('\n')}` : ''}` : '',
+    `Por qué:\n${(idea.reasons ?? []).map((x: string) => `- ${x}`).join('\n')}`,
+  ].filter(Boolean).join('\n\n').slice(0, 8000);
+  const { data: act, error } = await svc.from('actividades').insert({
+    company_id: companyId, titulo: idea.title.slice(0, 200), canal: idea.red, descripcion, fecha, status: 'pendiente',
+    progress_pct: 0, color: COLOR_CANAL[idea.red] ?? '#6366f1', assigned_to: asignado, predictive_idea_id: idea.id,
+  }).select('id').single();
+  if (error) throw error;
+  await svc.from('predictive_ideas').update({ status: 'publicar', activity_id: act.id, decided_by: userId, decided_at: new Date().toISOString() }).eq('id', idea.id);
+  return act.id as number;
+}
+
+// ── 🔮 Predictive Calendar (v54, RFC-001 fase B) ────────────────────
+// La petición solo encola; el worker avanza por pasos idempotentes
+// (candidatos por bloque de 7 días → asignación → guiones de la primera
+// semana) guardando el avance en progress. Un mes nunca choca con los 150 s.
+const DIAS_GUION_INMEDIATO = 7;
+const MAX_CALENDARIOS_DIA = 3;
+const MAX_ERRORES = 3;
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
+
+async function encolarCalendario(svc: SupabaseClient, companyId: number, userId: string | null, horizon: number, inicio: string, trigger: 'manual' | 'cron') {
+  const { data: ajustes } = await svc.from('predictive_settings').select('piezas_por_dia').eq('company_id', companyId).maybeSingle();
+  const porDia = Math.min(2, Math.max(1, Number(ajustes?.piezas_por_dia ?? 1)));
+  const { data, error } = await svc.from('predictive_runs').insert({
+    company_id: companyId, kind: 'calendario', run_date: fechaMx(), status: 'en_cola', horizon_days: horizon,
+    period_start: inicio, period_end: sumarDias(inicio, horizon - 1), created_by: userId, weights: PESOS_PO, step: 'candidatos',
+    progress: { por_dia: porDia, trigger, bloque: 0, pool: [], costo: 0, errores: 0, intentos: {} },
+  }).select('id').single();
+  if (error) throw error;
+  return data.id as number;
+}
+
+async function objetivoCampanaActiva(svc: SupabaseClient, companyId: number, fecha: string) {
+  const { data } = await svc.from('campaigns').select('objective, start_date, end_date').eq('company_id', companyId).eq('status', 'activa');
+  const vigente = (data ?? []).find((c: any) => (!c.start_date || c.start_date <= fecha) && (!c.end_date || c.end_date >= fecha) && c.objective);
+  return vigente?.objective ?? null;
+}
+
+/** Guarda el avance. `sigue` renueva el candado (el mismo worker continúa);
+ *  si no, lo suelta para que el siguiente minuto retome la corrida. */
+async function guardarAvance(svc: SupabaseClient, runId: number, campos: Record<string, unknown>, prog: any, sigue = false) {
+  const { lock_until: _l, ...resto } = prog;
+  const progress = sigue ? { ...resto, lock_until: new Date(Date.now() + 3 * 60_000).toISOString() } : resto;
+  await svc.from('predictive_runs').update({ ...campos, progress }).eq('id', runId);
+}
+
+async function notificar(svc: SupabaseClient, companyId: number, mensaje: string) {
+  const { data: miembros } = await svc.from('company_memberships').select('user_id').eq('company_id', companyId).eq('active', true).in('role', ['company_admin', 'director']);
+  const filas = (miembros ?? []).map((m: any) => ({ company_id: companyId, recipient_id: m.user_id, message: mensaje }));
+  if (filas.length) await svc.from('notifications').insert(filas);
+}
+
+/** Avanza un calendario lo más posible dentro del presupuesto. */
+async function pasoCalendario(svc: SupabaseClient, run: any, inicio: number) {
+  const companyId = run.company_id as number;
+  const prog = { ...(run.progress ?? {}) } as any;
+  prog.intentos ??= {}; prog.pool ??= []; prog.costo ??= 0; prog.errores ??= 0;
+  const userId = run.created_by ?? null;
+  const porDia = Number(prog.por_dia ?? 1);
+  const dias = diasPeriodo(run.period_start, run.horizon_days);
+  const bls = bloques(dias);
+  const fallar = async (msg: string) => {
+    await guardarAvance(svc, run.id, { status: 'fallida', error: msg.slice(0, 300), finished_at: new Date().toISOString(), cost_usd: Math.round(prog.costo * 1e6) / 1e6 }, prog);
+    if (prog.trigger === 'cron') await notificar(svc, companyId, `🔮 No se pudo generar el calendario predictivo de la semana: ${msg}`);
+  };
+  const quedaTiempo = (ms: number) => Date.now() - inicio < PRESUPUESTO_MS - ms;
+
+  const d = await datosEmpresa(svc, companyId, fechaMx());
+  const efEmpresa = calcularEfectos(d.base);
+  const efRed = calcularEfectos(d.red);
+  let step: string = run.step ?? 'candidatos';
+
+  // 1. Candidatos por bloque (una llamada a la IA por bloque de 7 días).
+  if (step === 'candidatos') {
+    const fPpal = formatoPrincipal(d.base);
+    const mezcla = mezclaSemanal(await objetivoCampanaActiva(svc, companyId, run.period_start));
+    const { data: recientes } = await svc.from('predictive_ideas').select('title').eq('company_id', companyId)
+      .gte('created_at', new Date(Date.now() - 14 * 86_400_000).toISOString());
+    while (prog.bloque < bls.length) {
+      if (!quedaTiempo(40_000)) { await guardarAvance(svc, run.id, { step }, prog); return; }
+      const b = prog.bloque, diasB = bls[b];
+      const exp: Experimento | null = diasB.length * porDia >= 5 ? experimentoDe(diasB[0], fPpal, d.base) : null;
+      const cuota = cuotas(mezcla, diasB.length * porDia);
+      const contexto = contextoCandidatos(d, diasB[0], efEmpresa) + `\n<plan>\n${escaparDatos(planBloque(diasB, porDia, cuota, d.eventos, exp))}\n</plan>`;
+      const r = await llamar(svc, companyId, { system: SISTEMA_CALENDARIO, contenido: contexto, esquema: ESQUEMA_CANDIDATOS as any, maxSalida: 9000, userId });
+      if ('error' in r) {
+        if (r.status === 402 || r.status === 503) return await fallar(r.error);
+        prog.errores++;
+        if (prog.errores >= MAX_ERRORES) return await fallar(r.error);
+        await guardarAvance(svc, run.id, { step }, prog); return;
+      }
+      prog.costo += r.costo;
+      const previos = [...(recientes ?? []).map((x: any) => x.title), ...prog.pool.flatMap((p: any) => p.cands.map((c: any) => c.titulo))];
+      const cands = validarCandidatos(r.texto, contexto, d.eventos.map((e) => e.title), previos);
+      if (cands.length < Math.min(3, diasB.length * porDia)) {
+        prog.errores++;
+        if (prog.errores >= MAX_ERRORES) return await fallar('La IA propuso muy pocas ideas válidas. Intenta de nuevo.');
+        await guardarAvance(svc, run.id, { step }, prog); return;
+      }
+      prog.pool.push({ bloque: b, exp, cuota, cands });
+      prog.bloque = b + 1;
+      await guardarAvance(svc, run.id, { step }, prog, true);
+    }
+    step = 'asignar';
+  }
+
+  // 2. Asignación idea × día (código).
+  if (step === 'asignar') {
+    const { data: modelo } = await svc.from('predictive_model_params').select('metrics').eq('company_id', companyId)
+      .order('version', { ascending: false }).limit(1).maybeSingle();
+    const senal = senalModelo(modelo?.metrics);
+    await svc.from('predictive_ideas').delete().eq('run_id', run.id);       // idempotente si se repite el paso
+    const filas: any[] = [];
+    let rank = 1;
+    for (const bloque of prog.pool) {
+      const diasB = bls[bloque.bloque];
+      const cc: CandidatoCal[] = bloque.cands.map((c: Candidato) => ({ ...c, objetivo: objetivoDe(c), evento: d.eventos.find((e) => e.title === c.apoyo_evento) ?? null }));
+      const cache = new Map<string, ReturnType<typeof calificar>>();
+      const cal = (i: number, f: string) => { const k = `${i}|${f}`; if (!cache.has(k)) cache.set(k, calificar(cc[i], f, d, efEmpresa, efRed)); return cache.get(k)!; };
+      const asign = asignar(cc, diasB, porDia, bloque.cuota, (i, f) => cal(i, f).comb.score, bloque.exp);
+      for (const a of asign) {
+        const c = cc[a.idx];
+        const { subs, comb, evento } = cal(a.idx, a.fecha);
+        const exp: Experimento | null = bloque.exp;
+        const hora = exp?.variable === 'franja' && a.experimento ? HORAS_FRANJA[a.experimento === 'a' ? exp.a : exp.b] : horaHabitual(d.base, c.red, c.formato);
+        const subsGuardar: Record<string, number | null> = {};
+        for (const k of COMPONENTES) subsGuardar[k] = subs[k].valor;
+        filas.push({
+          run_id: run.id, company_id: companyId, rank: rank++, title: c.titulo, formato: c.formato, red: c.red, tema: c.tema,
+          gancho: c.gancho, cta: c.cta, dificultad: c.dificultad, apoyo: c.apoyo_evento || c.apoyo_tendencia || null, resumen: c.resumen || null,
+          subscores: subsGuardar, score: comb.score,
+          confianza: senal.con_senal ? confianza(subs.empresa.nEff, comb.faltantes.length, false) : 'experimental',
+          probs: probabilidades(c, d), exploracion: !!a.experimento,
+          fecha: a.fecha, hora, objetivo: c.objetivo,
+          reasons: [...razonesCalendario(c, a.fecha, exp, a.experimento, senal.con_senal), ...razones(c, evidencia(c, a.fecha, d, efEmpresa, efRed, evento, comb.faltantes))],
+        });
+      }
+    }
+    if (!filas.length) return await fallar('No se pudo armar el calendario con las ideas propuestas.');
+    const { error } = await svc.from('predictive_ideas').insert(filas);
+    if (error) return await fallar(error.message);
+    const faltantes = COMPONENTES.filter((k) => filas.every((f) => f.subscores[k] == null));
+    const summary = {
+      tipo: 'calendario', senal, por_dia: porDia, piezas: filas.length, dias: dias.length, faltantes,
+      experimentos: prog.pool.filter((p: any) => p.exp).map((p: any) => ({
+        bloque: p.bloque, inicio: bls[p.bloque][0], fin: bls[p.bloque][bls[p.bloque].length - 1], ...p.exp,
+        piezas: filas.filter((f) => f.exploracion && f.fecha >= bls[p.bloque][0] && f.fecha <= bls[p.bloque][bls[p.bloque].length - 1]).length,
+      })),
+      objetivos: Object.fromEntries(['engagement', 'mensajes', 'alcance', 'comunidad'].map((g) => [g, filas.filter((f) => grupoObjetivo(f.objetivo) === g).length])),
+      piezas_propias: d.base.filter((p) => p.indice != null).length, eventos: d.eventos.filter((e) => e.ends_on >= dias[0] && e.starts_on <= dias[dias.length - 1]).length,
+    };
+    step = 'detalle';
+    await guardarAvance(svc, run.id, { step, summary }, prog, true);
+  }
+
+  // 3. Guiones de la primera semana (el resto, al abrir cada pieza).
+  if (step === 'detalle') {
+    const limite = sumarDias(run.period_start, DIAS_GUION_INMEDIATO);
+    const { data: pendientes } = await svc.from('predictive_ideas').select('id').eq('run_id', run.id).is('detail', null)
+      .lt('fecha', limite).order('fecha').order('rank');
+    for (const p of (pendientes ?? []).filter((x: any) => (prog.intentos[x.id] ?? 0) < 2)) {
+      if (!quedaTiempo(25_000)) { await guardarAvance(svc, run.id, { step }, prog); return; }
+      const r = await desarrollar(svc, companyId, p.id, userId, d);
+      if ('costo' in r && r.costo) prog.costo += r.costo;
+      if ('error' in r) {
+        prog.intentos[p.id] = (prog.intentos[p.id] ?? 0) + 1;
+        if (r.status === 402 || r.status === 503) break;      // sin presupuesto: el resto se genera al abrirlas
+      }
+      await guardarAvance(svc, run.id, { step }, prog, true);
+    }
+    await guardarAvance(svc, run.id, {
+      step: 'lista', status: 'lista', finished_at: new Date().toISOString(),
+      duration_ms: Date.now() - Date.parse(run.created_at), cost_usd: Math.round(prog.costo * 1e6) / 1e6,
+    }, prog);
+    if (prog.trigger === 'cron') await notificar(svc, companyId, `🔮 Tu calendario predictivo del ${run.period_start} al ${run.period_end} está listo para revisar en Calendario.`);
+  }
+}
+
+async function trabajar(svc: SupabaseClient, inicio: number) {
+  const hechos: number[] = [];
+  while (Date.now() - inicio < PRESUPUESTO_MS - 40_000) {
+    const { data: runs, error } = await svc.rpc('predictive_claim_run');
+    if (error) { console.warn('[predictivo] claim', error.message); break; }
+    const run = (runs ?? [])[0];
+    if (!run || hechos.includes(run.id)) break;
+    hechos.push(run.id);
+    try { await pasoCalendario(svc, run, inicio); }
+    catch (e) {
+      console.error('[predictivo] calendario', run.id, (e as Error).message);
+      const prog = { ...(run.progress ?? {}), errores: Number(run.progress?.errores ?? 0) + 1 };
+      await guardarAvance(svc, run.id, prog.errores >= MAX_ERRORES ? { status: 'fallida', error: (e as Error).message.slice(0, 300), finished_at: new Date().toISOString() } : {}, prog);
+    }
+  }
+  return hechos;
+}
+
+async function semanal(svc: SupabaseClient, inicio: number) {
+  const { data: activas } = await svc.from('predictive_settings').select('company_id').eq('auto_semanal', true);
+  const lunes = lunesSiguiente(fechaMx());
+  const encoladas = [];
+  for (const a of activas ?? []) {
+    const { data: ya } = await svc.from('predictive_runs').select('id').eq('company_id', a.company_id).eq('kind', 'calendario')
+      .eq('period_start', lunes).neq('status', 'fallida').limit(1);
+    if (ya?.length) continue;
+    encoladas.push(await encolarCalendario(svc, a.company_id, null, 7, lunes, 'cron'));
+  }
+  return { encoladas, trabajadas: await trabajar(svc, inicio) };
+}
+
+/** Otra idea para el mismo día, del mismo bloque, sin volver a llamar a la IA. */
+async function regenerarDia(svc: SupabaseClient, companyId: number, ideaId: number) {
+  const { data: idea } = await svc.from('predictive_ideas').select('id, run_id, fecha, hora, rank, objetivo, status, exploracion').eq('id', ideaId).eq('company_id', companyId).maybeSingle();
+  if (!idea?.fecha) return { error: 'No se encontró esa pieza del calendario.', status: 404 };
+  if (idea.status !== 'nueva') return { error: 'Esa pieza ya se decidió.', status: 409 };
+  const { data: run } = await svc.from('predictive_runs').select('id, kind, status, period_start, horizon_days, progress, summary').eq('id', idea.run_id).maybeSingle();
+  if (run?.kind !== 'calendario' || run.status !== 'lista') return { error: 'Ese calendario no se puede modificar.', status: 409 };
+  const bloque = (run.progress?.pool ?? []).find((p: any) => {
+    const b = bloques(diasPeriodo(run.period_start, run.horizon_days))[p.bloque] ?? [];
+    return b.includes(idea.fecha);
+  });
+  const { data: hermanas } = await svc.from('predictive_ideas').select('title, fecha, tema').eq('run_id', run.id);
+  const usados = new Set((hermanas ?? []).map((h: any) => h.title));
+  const d = await datosEmpresa(svc, companyId, fechaMx());
+  const efEmpresa = calcularEfectos(d.base), efRed = calcularEfectos(d.red);
+  const vecinos = new Set((hermanas ?? []).filter((h: any) => h.fecha === sumarDias(idea.fecha, -1) || h.fecha === sumarDias(idea.fecha, 1)).map((h: any) => h.tema));
+  const opciones = ((bloque?.cands ?? []) as Candidato[])
+    .filter((c) => !usados.has(c.titulo))
+    .map((c) => ({ c: { ...c, objetivo: objetivoDe(c), evento: d.eventos.find((e) => e.title === c.apoyo_evento) ?? null } as CandidatoCal }))
+    .filter(({ c }) => enVentanaEvento(idea.fecha, c.evento) && !vecinos.has(c.tema))
+    .map(({ c }) => ({ c, cal: calificar(c, idea.fecha, d, efEmpresa, efRed) }))
+    .sort((a, b) => Number(grupoObjetivo(b.c.objetivo) === grupoObjetivo(idea.objetivo ?? '')) - Number(grupoObjetivo(a.c.objetivo) === grupoObjetivo(idea.objetivo ?? '')) || b.cal.comb.score - a.cal.comb.score);
+  const mejor = opciones[0];
+  if (!mejor) return { error: 'No quedan ideas alternativas para ese día. Genera el calendario de nuevo.', status: 409 };
+  const { c, cal: { subs, comb, evento } } = mejor;
+  const senal = run.summary?.senal ?? { con_senal: false };
+  const subsGuardar: Record<string, number | null> = {};
+  for (const k of COMPONENTES) subsGuardar[k] = subs[k].valor;
+  const cambios = {
+    title: c.titulo, formato: c.formato, red: c.red, tema: c.tema, gancho: c.gancho, cta: c.cta, dificultad: c.dificultad,
+    apoyo: c.apoyo_evento || c.apoyo_tendencia || null, resumen: c.resumen || null, subscores: subsGuardar, score: comb.score,
+    confianza: senal.con_senal ? confianza(subs.empresa.nEff, comb.faltantes.length, false) : 'experimental',
+    probs: probabilidades(c, d), exploracion: false, objetivo: c.objetivo, hora: horaHabitual(d.base, c.red, c.formato),
+    detail: null, recursos: null,
+    reasons: [...razonesCalendario(c, idea.fecha, null, undefined, !!senal.con_senal), ...razones(c, evidencia(c, idea.fecha, d, efEmpresa, efRed, evento, comb.faltantes))],
+  };
+  const { error } = await svc.from('predictive_ideas').update(cambios).eq('id', idea.id);
+  if (error) throw error;
+  return { ok: true };
+}
+
 // ── Servidor ───────────────────────────────────────────────────────
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -650,7 +932,7 @@ Deno.serve(async (req) => {
   const inicio = Date.now();
   const svc = createClient(SUPABASE_URL, SERVICE_ROLE);
   const body = await req.json().catch(() => ({}));
-  const sinIA = ['evaluar', 'ajustar'].includes(body.modo) || body.action === 'confirmar_publicacion';
+  const sinIA = ['evaluar', 'ajustar'].includes(body.modo) || ['confirmar_publicacion', 'aceptar', 'regenerar_dia'].includes(body.action);
   if (!ANTHROPIC_KEY && !sinIA) return json({ error: 'La IA no está configurada' }, 503);
 
   const secreto = req.headers.get('x-cron-secret');
@@ -664,6 +946,12 @@ Deno.serve(async (req) => {
         const resultados = await evaluarTodas(svc, inicio);
         console.log('[predictivo] evaluar', JSON.stringify(resultados));
         return json({ ok: true, resultados });
+      }
+      if (body.modo === 'worker') return json({ ok: true, trabajadas: await trabajar(svc, inicio) });
+      if (body.modo === 'semanal') {
+        const r = await semanal(svc, inicio);
+        console.log('[predictivo] semanal', JSON.stringify(r));
+        return json({ ok: true, ...r });
       }
       if (body.modo === 'ajustar') {
         const resultados = await ajustarTodas(svc, inicio);
@@ -734,19 +1022,48 @@ Deno.serve(async (req) => {
         if (!p) return json({ error: 'Esa persona no pertenece a tu empresa.' }, 400);
         asignado = p.id;
       }
-      const det = idea.detail;
-      const descripcion = [
-        `🔮 Idea de Contenido Predictivo (score ${idea.score}). ${idea.resumen ?? ''}`.trim(),
-        det ? `Gancho: ${det.gancho}\n\nGuion:\n${det.guion.map((g: string, i: number) => `${i + 1}. ${g}`).join('\n')}\n\nTexto en pantalla: ${det.texto_pantalla.join(' / ')}\n\nCopy:\n${det.copy}\n\nCTA: ${det.cta}\nHashtags: ${det.hashtags.join(' ')}\nObjetivo: ${det.objetivo}` : '',
-        `Por qué:\n${(idea.reasons ?? []).map((x: string) => `- ${x}`).join('\n')}`,
-      ].filter(Boolean).join('\n\n').slice(0, 8000);
-      const { data: act, error } = await svc.from('actividades').insert({
-        company_id: companyId, titulo: idea.title.slice(0, 200), canal: idea.red, descripcion, fecha, status: 'pendiente',
-        progress_pct: 0, color: COLOR_CANAL[idea.red] ?? '#6366f1', assigned_to: asignado, predictive_idea_id: idea.id,
-      }).select('id').single();
-      if (error) throw error;
-      await svc.from('predictive_ideas').update({ status: 'publicar', activity_id: act.id, decided_by: user.id, decided_at: new Date().toISOString() }).eq('id', idea.id);
-      return json({ ok: true, activity_id: act.id });
+      const actId = await crearActividad(svc, companyId, idea, fecha, asignado, user.id);
+      return json({ ok: true, activity_id: actId });
+    }
+    if (body.action === 'calendario') {
+      if (!decide) return json({ error: 'Solo el administrador o el director pueden generar el calendario.' }, 403);
+      const horizon = Number(body.horizon_days);
+      if (!(HORIZONTES as readonly number[]).includes(horizon)) return json({ error: 'Elige semana, quincena o mes.' }, 400);
+      const hoy = fechaMx();
+      const inicioPeriodo = /^\d{4}-\d{2}-\d{2}$/.test(String(body.start_date ?? '')) ? String(body.start_date) : lunesSiguiente(hoy);
+      if (inicioPeriodo < hoy || inicioPeriodo > sumarDias(hoy, 60)) return json({ error: 'La fecha de inicio debe ser de hoy a 60 días.' }, 400);
+      const { data: previos } = await svc.from('predictive_runs').select('status, created_at').eq('company_id', companyId).eq('kind', 'calendario')
+        .gte('created_at', new Date(Date.now() - 24 * 3600_000).toISOString());
+      if ((previos ?? []).some((r: any) => ['en_cola', 'generando'].includes(r.status) && Date.now() - Date.parse(r.created_at) < 20 * 60_000)) {
+        return json({ error: 'Ya se está generando un calendario.' }, 409);
+      }
+      if ((previos ?? []).length >= MAX_CALENDARIOS_DIA) return json({ error: 'Ya generaste 3 calendarios en las últimas 24 horas.' }, 429);
+      const runId = await encolarCalendario(svc, companyId, user.id, horizon, inicioPeriodo, 'manual');
+      const tarea = trabajar(svc, Date.now()).catch((e) => console.error('[predictivo] worker', (e as Error).message));
+      if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(tarea);
+      return json({ ok: true, run_id: runId });
+    }
+    if (body.action === 'aceptar') {
+      if (!decide) return json({ error: 'Solo el administrador o el director pueden aceptar piezas.' }, 403);
+      const ids = (Array.isArray(body.idea_ids) ? body.idea_ids : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, 62);
+      if (!ids.length) return json({ error: 'No elegiste piezas.' }, 400);
+      const asign: Record<string, string> = body.asignaciones && typeof body.asignaciones === 'object' ? body.asignaciones : {};
+      const personas = [...new Set(Object.values(asign).filter((v) => typeof v === 'string' && v))];
+      const { data: validas } = personas.length ? await svc.from('profiles').select('id').eq('company_id', companyId).in('id', personas) : { data: [] as any[] };
+      const permitidas = new Set((validas ?? []).map((p: any) => p.id));
+      const { data: ideas } = await svc.from('predictive_ideas').select('*').eq('company_id', companyId).in('id', ids).eq('status', 'nueva').not('fecha', 'is', null);
+      const creadas: number[] = [];
+      for (const idea of ideas ?? []) {
+        const quien = asign[String(idea.id)];
+        creadas.push(await crearActividad(svc, companyId, idea, idea.fecha, quien && permitidas.has(quien) ? quien : null, user.id));
+      }
+      return json({ ok: true, creadas: creadas.length });
+    }
+    if (body.action === 'regenerar_dia') {
+      if (!decide) return json({ error: 'Solo el administrador o el director pueden cambiar piezas.' }, 403);
+      const r = await regenerarDia(svc, companyId, Number(body.idea_id));
+      if ('error' in r) return json({ error: r.error }, r.status as number);
+      return json({ ok: true });
     }
     if (body.action === 'confirmar_publicacion') {
       if (!decide) return json({ error: 'Solo el administrador o el director pueden confirmar publicaciones.' }, 403);

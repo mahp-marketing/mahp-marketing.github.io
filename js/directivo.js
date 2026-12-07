@@ -19,6 +19,7 @@ import { renderPanelMetaInsights } from './shared/metaInsights.js';
 import { renderPanelMetaAds } from './shared/metaAds.js';
 import { renderContactos } from './shared/contactos.js';
 import { renderInspiracion } from './shared/inspiracion.js';
+import { renderCalendarioPredictivo } from './shared/calendarioPredictivo.js';
 import { renderSocialHub } from './shared/socialHub.js';
 import { renderSeguimientoRespuestas } from './shared/respuestas.js';
 import { renderAsistenteIA } from './shared/asistenteIA.js';
@@ -149,6 +150,7 @@ window.editarCampania = (campaignId) => editarCampania(supabaseClient, campaignI
   await Promise.all([
     renderizarResumen(supabaseClient, companyId, 'resumenGrid'),
     cargarActividadesCalendario(),
+    renderCalendarioPredictivo(supabaseClient, companyId, 'calendarioPredictivo', cargarActividadesCalendario),
     cargarKpis(),
     cargarCampaniasYColaboradores(),
     cargarEstrategias(supabaseClient, companyId, 'listaEstrategias'),

@@ -3252,3 +3252,44 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #4f46e5); out
 /* Compuerta de señal (RFC-001 §16.13) */
 .pred-aviso { padding: 10px 12px; border-radius: 10px; background: var(--amber-light); border: 1px solid #FCD34D; font-size: 13px; color: var(--slate-900); line-height: 1.45; }
 .pred-prob-azar dd { color: var(--text-muted); font-weight: 600; font-size: 12px; }
+/* ── 🔮 Calendario predictivo (v54) ───────────────────────────── */
+.cal-pred { display: grid; gap: 12px; }
+.cal-pred-controles { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; border: 0.5px solid var(--border); border-radius: 12px; background: var(--surface); }
+.cal-pred-horizonte { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--slate-100); }
+.cal-pred-tab { width: auto; margin: 0; padding: 6px 14px; font-size: 13px; background: transparent; color: var(--text-secondary); border-radius: 8px; }
+.cal-pred-tab:hover { background: var(--surface); color: var(--slate-900); }
+.cal-pred-tab.activo { background: var(--surface); color: var(--indigo-dark); font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, .08); }
+.cal-pred-campo { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); }
+.cal-pred-campo input[type="date"], .cal-pred-campo select { width: auto; margin: 0; padding: 5px 8px; font-size: 13px; }
+.cal-pred-campo input[type="checkbox"] { width: auto; margin: 0; }
+.cal-pred-generar { margin-top: 0; }
+.cal-pred-ajustes { flex-basis: 100%; font-size: 13px; }
+.cal-pred-ajustes summary { cursor: pointer; color: var(--indigo-dark); }
+.cal-pred-ajustes[open] { display: grid; gap: 8px; }
+.cal-pred-progreso { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 12px; background: var(--indigo-light); font-size: 13px; }
+.cal-pred-giro { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 2px solid var(--indigo); border-right-color: transparent; animation: cal-pred-giro .8s linear infinite; }
+@keyframes cal-pred-giro { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .cal-pred-giro { animation: none; } }
+.cal-pred-cab { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
+.cal-pred-exp { padding: 10px 12px; border-radius: 10px; background: var(--indigo-light); border: 1px solid #C7D2FE; font-size: 13px; line-height: 1.45; }
+.cal-pred-dias { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.cal-pred-dia { display: grid; grid-template-columns: 86px 1fr; gap: 10px; align-items: start; }
+.cal-pred-fecha { padding-top: 12px; font-size: 13px; font-weight: 600; text-transform: capitalize; color: var(--text-secondary); }
+.cal-pred-piezas { display: grid; gap: 8px; }
+.cal-pred-pieza { display: grid; gap: 6px; padding: 12px; border: 0.5px solid var(--border); border-radius: 12px; background: var(--surface); font-size: 13px; }
+.cal-pred-pieza.decidida { opacity: .7; }
+.cal-pred-pieza-cab { display: flex; align-items: flex-start; gap: 10px; }
+.cal-pred-pieza-cab input[type="checkbox"] { width: 18px; height: 18px; margin: 2px 0 0; flex: none; }
+.cal-pred-asignar { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 12px; color: var(--text-secondary); }
+.cal-pred-asignar select { width: auto; margin: 0; padding: 4px 6px; font-size: 12px; }
+.cal-pred-detalle { display: grid; gap: 8px; }
+.cal-pred-pie { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 0 2px; background: var(--surface); border-top: 0.5px solid var(--border); }
+@media (max-width: 640px) {
+  .cal-pred-dia { grid-template-columns: 1fr; gap: 4px; }
+  .cal-pred-fecha { padding-top: 0; }
+  .cal-pred-asignar { margin-left: 0; }
+}
+.cal-pred-sec { background: var(--surface); color: var(--indigo-dark); box-shadow: inset 0 0 0 1px var(--indigo); }
+.cal-pred-sec:hover { background: var(--indigo-light); }
+.cal-pred-sec:disabled { opacity: .5; cursor: not-allowed; }
+.cal-pred-generar:disabled { opacity: .55; cursor: not-allowed; }

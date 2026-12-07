@@ -10,6 +10,22 @@
 
 ---
 
+## 2026-12-07 — Producto: 🔮 Calendario predictivo (v54, RFC-001 fase B)
+
+- **[DB]** `supabase_schema_v54.sql`:
+  - RPC `predictive_claim_run()` (solo service role): toma una corrida de calendario en cola o a medias con `FOR UPDATE SKIP LOCKED` y un candado de 3 minutos en `progress.lock_until`;
+  - cron `predictivo-worker` cada minuto (solo llama si hay cola) y `predictivo-semanal` los domingos 12:00 UTC (6 am del centro de México).
+- **Función `predictivo`:**
+  - acción `calendario` (admin/director; semana, quincena o mes; inicia el lunes siguiente o en la fecha elegida; máximo 3 al día): solo encola y arranca el worker en segundo plano;
+  - worker por pasos que guarda su avance: **candidatos** (una llamada a la IA por bloque de 7 días, con el plan de días, eventos, cuotas de objetivo y el experimento) → **asignar** (código: idea × día, sin repetir tema en días seguidos, ≤ 60 % del mismo formato, ventanas de eventos, cuotas de objetivo; hora habitual de la empresa o la franja del experimento) → **detalle** (guiones de la primera semana; los demás se escriben al abrirlos);
+  - con generación automática, admin y director reciben una notificación cuando el calendario está listo o si falló;
+  - `aceptar` crea las actividades en lote, con responsable opcional; `regenerar_dia` cambia la pieza de un día por otra candidata del mismo bloque, sin volver a llamar a la IA;
+  - el guion incluye **recursos necesarios**.
+- **Un experimento por semana** (`_shared/ai/calendario.ts`, pruebas 168/168): rota entre gancho, franja horaria y CTA; 2 piezas con la opción A y 2 con la B en el formato principal; se marcan con 🧪.
+- **Mezcla de objetivos:** sale del objetivo de la campaña activa; sin campaña, 3 engagement · 2 mensajes · 1 alcance · 1 comunidad por semana.
+- **Pestaña Calendario** (admin y director): tarjeta "🔮 Calendario predictivo" con periodo, fecha de inicio, ajustes (publicaciones por día, generación automática los domingos), avance en vivo, aviso de score orientativo, aviso del experimento, piezas por día con hora, red, objetivo, score y confianza (🟢🟡🟠🔴), guion con porqué, "Otra idea", descartar, responsable y "Aceptar seleccionadas / todo".
+- **C6:** el nivel "bajo" del score pasa de 🔴 a ⚪, para que 🔴 solo signifique confianza experimental.
+
 ## 2026-12-07 — Producto: compuerta de señal del Contenido Predictivo (RFC-001 §16.13)
 
 - **Laboratorio con los datos reales** (exportados en solo lectura; validación temporal): ninguna señal disponible (tema, gancho, CTA, día, franja horaria, promo, precio, personas, largo del texto, hashtags, red, formato, tendencia reciente) le gana a decir siempre 50 por más de 1.5 puntos. El modelo combinado empeora en la empresa 1 (−3.4).
