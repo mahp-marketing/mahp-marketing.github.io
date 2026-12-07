@@ -1,6 +1,6 @@
 # RFC-001 — Predictive Calendar (Content Intelligence)
 
-> Estado: **revisado el 2026-12-05 (§16); decisiones C1–C8 aprobadas por el PO el mismo día.** Las fases 0 y 1 del motor están en producción como pestaña de Inspiración (v52, `RFC-002`). **Fase A (medición) construida** (v53: emparejar, medir, validación retroactiva, Predictive Accuracy). Fases B–D pendientes.
+> Estado: **revisado el 2026-12-05 (§16); decisiones C1–C8 aprobadas por el PO el mismo día.** Las fases 0 y 1 del motor están en producción como pestaña de Inspiración (v52, `RFC-002`). **Fase A (medición) en producción** (v53: emparejar, medir, validación retroactiva, Predictive Accuracy). La validación mostró que el modelo aún no le gana a adivinar; desde el 2026-12-07 una compuerta de señal limita la confianza (§16.13). Fases B–D pendientes.
 > Fecha: 2026-12-01 · revisión 2026-12-05.
 >
 > Cuando §16 contradice una sección anterior, manda §16. Las decisiones P1–P8 de `RFC-002` reemplazan a D1 y D3–D7 de §14.
@@ -794,3 +794,58 @@ Las acciones `generar`, `detalle`, `publicar`, `descartar` y `contexto` de v52 s
 - Conversiones reales: solo el proxy rotulado (P4).
 - Clima: Open-Meteo requiere plan comercial; queda para la fase D.
 - Scores muy separados desde el primer día: con los datos actuales se agrupan entre 45 y 60, y la interfaz debe decirlo.
+
+### 16.13 Laboratorio de señales (2026-12-06/07) y compuerta de señal
+
+**Primera validación retroactiva en producción (v53):**
+
+| | Piezas evaluadas | Error del modelo | Error de decir siempre 50 | Brier de las P (50 % fijo = 0.25) |
+|---|---|---|---|---|
+| Empresa 1 | 63 | ±19.4 | ±19.1 | 0.23–0.27 |
+| Empresa 2 | 79 | ±23.2 | ±23.4 | 0.24–0.28 |
+
+La "precisión" de 81 % y 77 % sonaba bien, pero el modelo **no le gana a adivinar**. Desde ese día, la validación guarda `mae_base` y la interfaz muestra siempre las dos cifras juntas.
+
+**Laboratorio** (fuera de producción, con los datos reales exportados en solo lectura; validación temporal; cada señal sola, encogimiento k = 5). Ganancia en puntos frente a decir siempre 50; positivo = mejor:
+
+| Señal | Empresa 1 | Empresa 2 |
+|---|---|---|
+| tema | −0.8 | +0.3 |
+| gancho | −0.8 | +0.7 |
+| CTA | −0.8 | 0 |
+| día de la semana | −0.1 | +0.7 |
+| franja horaria | −0.1 | −0.1 |
+| promo / precio / personas | −1.2 a −1.5 | −0.2 a +0.2 |
+| largo del texto, hashtags, pregunta | −1.3 a −1.5 | −0.3 a −0.4 |
+| red, formato | −1.4 | −0.3 a −0.5 |
+| tendencia reciente de la cuenta (`momentum`) | **+0.6** | −0.2 |
+| modelo actual combinado | **−3.4** | +1.0 |
+
+Lectura:
+
+- **Ninguna señal pasa de ±1.5 puntos**, que es ruido con 63–79 piezas.
+- **El formato no puede aportar por construcción:** el índice es un percentil *dentro* de su red y formato.
+- **Lo que decide el rendimiento no está en el texto** (caption) ni en el calendario: está en lo visual (los primeros segundos del video, la imagen) y en el reparto del algoritmo, que hoy no se observa.
+- **Empresa 1 muestra un efecto de época:** las piezas de hace 60+ días promedian 66 y las de menos de 30 días, 49. O la cuenta rendía mejor antes, o las viejas acumularon más. Dos consecuencias:
+  - la tendencia reciente es la única señal con algo de ganancia;
+  - medir una pieza a 7 días contra piezas maduras puede sesgarla a la baja. Cuando `content_metric_snapshots` (v40, desde el 2026-11-30) tenga historia suficiente, se medirá contra las demás **a la misma edad**.
+
+**Compuerta de señal (en producción desde el 2026-12-07):**
+
+- `senalModelo()` (`_shared/ai/medicion.ts`): hay señal solo si la validación tiene ≥ 30 piezas **y** el modelo le gana a decir siempre 50 por ≥ 1 punto.
+- Sin señal:
+  - la confianza de todas las ideas es 🔴 *experimental*, tanto en el servidor como en la interfaz, incluso para corridas anteriores;
+  - la pestaña muestra el aviso "el score todavía es orientativo", con las dos cifras;
+  - cada probabilidad cuyo Brier retroactivo no baje de 0.23 se muestra como "≈ azar" en vez de un porcentaje (el valor calculado queda en la ayuda).
+- La compuerta se abre sola cuando los datos muestren señal; no hace falta tocar código.
+
+**Consecuencias para la fase B (calendario):**
+
+1. **El calendario no se vende como predicción mientras la compuerta esté cerrada.** Su valor real hoy:
+   - planeación con fechas y eventos con fuente;
+   - variedad de formatos y temas;
+   - guion, copy, CTA y recursos listos;
+   - aceptar en lote.
+   El score se muestra como orientativo y solo desempata.
+2. **Diseñar el calendario para aprender.** Si las piezas varían a propósito una sola cosa a la vez (gancho, franja, CTA) y todas se miden, cada semana da evidencia limpia en vez de anécdotas. Es la forma más rápida de que la compuerta se abra.
+3. **Siguiente señal candidata, a probar en el laboratorio antes de producción:** rasgos visuales de la miniatura o portada con visión de Claude (persona en cámara, producto en primer plano, texto en pantalla). Solo entra al modelo si gana ≥ 1 punto en la validación retroactiva de ambas empresas.

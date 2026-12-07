@@ -2,7 +2,7 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1.0.13';
 import {
   aciertos, candidatasPara, cuantil, decidir, elegirK, fechaLocal, formatoCompatible, type PiezaHistorica, precisionPieza,
-  type Publicacion, similitud, validacionRetroactiva, ventanaCerrada,
+  type Publicacion, senalModelo, similitud, validacionRetroactiva, ventanaCerrada,
 } from './medicion.ts';
 
 const pub = (media_id: string, published_at: string, caption: string, formato = 'reel', channel = 'instagram'): Publicacion =>
@@ -67,6 +67,15 @@ Deno.test('Aciertos: Brier solo con probabilidad y resultado', () => {
   assertEquals(Object.keys(a), ['engagement', 'compartidos']);
   assertEquals(a.engagement.brier, 0.09);
   assertEquals(a.compartidos.brier, 0.36);
+});
+
+Deno.test('Compuerta de señal: hace falta ganarle a adivinar por 1 punto y con 30+ piezas', () => {
+  assertEquals(senalModelo(null).con_senal, false);
+  assertEquals(senalModelo({ n: 63, mae: 19.4, mae_base: 19.1 }).con_senal, false);   // empresa 1 real
+  assertEquals(senalModelo({ n: 79, mae: 23.2, mae_base: 23.4 }).ganancia, 0.2);
+  assertEquals(senalModelo({ n: 79, mae: 23.2, mae_base: 23.4 }).con_senal, false);   // empresa 2 real
+  assertEquals(senalModelo({ n: 40, mae: 15, mae_base: 20 }).con_senal, true);
+  assertEquals(senalModelo({ n: 20, mae: 15, mae_base: 20 }).con_senal, false);       // muy pocas
 });
 
 Deno.test('Cuantiles', () => {

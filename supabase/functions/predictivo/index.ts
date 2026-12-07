@@ -40,7 +40,7 @@ import {
   subscoreAceleracion, subscoreEfectos, subscoreGeografico, subscoreTemporalidad, subscoreTendencias, type TendenciaModelo,
   validarCandidatos, validarDetalle, validarEventos, validarFeatures,
 } from '../_shared/ai/predictivo.ts';
-import { aciertos, candidatasPara, decidir, elegirK, precisionPieza, type Publicacion, ventanaCerrada } from '../_shared/ai/medicion.ts';
+import { aciertos, candidatasPara, decidir, elegirK, precisionPieza, type Publicacion, senalModelo, ventanaCerrada } from '../_shared/ai/medicion.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -350,6 +350,11 @@ async function generarCorrida(svc: SupabaseClient, companyId: number, userId: st
   };
 
   const d = await datosEmpresa(svc, companyId, hoy);
+  // Compuerta (RFC-001 §16.13): si la validación retroactiva no muestra que
+  // el modelo le gane a adivinar, ninguna idea pasa de "experimental".
+  const { data: modelo } = await svc.from('predictive_model_params').select('metrics').eq('company_id', companyId)
+    .order('version', { ascending: false }).limit(1).maybeSingle();
+  const senal = senalModelo(modelo?.metrics);
   const efEmpresa = calcularEfectos(d.base);
   const efRed = calcularEfectos(d.red);
   const { data: recientes } = await svc.from('predictive_ideas').select('title, status').eq('company_id', companyId)
@@ -399,7 +404,7 @@ async function generarCorrida(svc: SupabaseClient, companyId: number, userId: st
       gancho: c.gancho, cta: c.cta, dificultad: c.dificultad,
       apoyo: c.apoyo_evento || c.apoyo_tendencia || null, resumen: c.resumen || null,
       subscores: subsGuardar, score: c.score,
-      confianza: confianza(c.nEffEmpresa, c._comb.faltantes.length, !!c.exploracion),
+      confianza: senal.con_senal ? confianza(c.nEffEmpresa, c._comb.faltantes.length, !!c.exploracion) : 'experimental',
       probs, exploracion: !!c.exploracion,
       reasons: razones(c, {
         empresa: nE ? { n: nE, media: mediaE } : null,
@@ -439,6 +444,7 @@ async function generarCorrida(svc: SupabaseClient, companyId: number, userId: st
     piezas_propias: d.base.filter((p) => p.indice != null).length, piezas_red: d.red.length, ambito_red: d.ambitoRed,
     tendencias: d.tendencias.length, eventos: d.eventos.length, candidatos: cands.length,
     ciudad: d.empresa?.city ? `${d.empresa.city}, ${d.empresa.state}` : null,
+    senal,
   };
   await svc.from('predictive_runs').update({
     status: 'lista', summary, missing: faltantes, cost_usd: Math.round(costo * 1e6) / 1e6,

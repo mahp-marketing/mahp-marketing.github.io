@@ -166,6 +166,27 @@ export function validacionRetroactiva(piezas: PiezaHistorica[], k = K_ENCOGIMIEN
 
 export const REJILLA_K = [3, 5, 8, 12];
 
+// ── Compuerta de señal (RFC-001 §16.13) ────────────────────────────
+/** Puntos que el modelo debe ganarle a "decir siempre 50" para contar como señal. */
+export const GANANCIA_MINIMA = 1;
+export const MIN_VALIDACION = 30;
+/** Brier por debajo del cual una probabilidad informa (decir siempre 50 % da 0.25). */
+export const BRIER_UTIL = 0.23;
+
+export interface Senal { con_senal: boolean; ganancia: number | null; n: number; mae: number | null; mae_base: number | null }
+/**
+ * ¿El modelo predice mejor que adivinar? Se decide con la última
+ * validación retroactiva. Sin validación suficiente: sin señal.
+ */
+// deno-lint-ignore no-explicit-any
+export function senalModelo(metrics: any): Senal {
+  const n = Number(metrics?.n ?? 0);
+  const mae = metrics?.mae == null ? null : Number(metrics.mae);
+  const base = metrics?.mae_base == null ? null : Number(metrics.mae_base);
+  const ganancia = mae != null && base != null ? Math.round((base - mae) * 10) / 10 : null;
+  return { con_senal: n >= MIN_VALIDACION && ganancia != null && ganancia >= GANANCIA_MINIMA, ganancia, n, mae, mae_base: base };
+}
+
 /** El k de menor error retroactivo (empate → el de producción). */
 export function elegirK(piezas: PiezaHistorica[], rejilla = REJILLA_K): { mejor: Retroactivo; todos: Retroactivo[] } {
   const todos = rejilla.map((k) => validacionRetroactiva(piezas, k));

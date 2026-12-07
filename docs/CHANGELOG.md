@@ -10,6 +10,13 @@
 
 ---
 
+## 2026-12-07 — Producto: compuerta de señal del Contenido Predictivo (RFC-001 §16.13)
+
+- **Laboratorio con los datos reales** (exportados en solo lectura; validación temporal): ninguna señal disponible (tema, gancho, CTA, día, franja horaria, promo, precio, personas, largo del texto, hashtags, red, formato, tendencia reciente) le gana a decir siempre 50 por más de 1.5 puntos. El modelo combinado empeora en la empresa 1 (−3.4).
+- **`senalModelo()`** (`_shared/ai/medicion.ts`, pruebas 158/158): hay señal solo con ≥ 30 piezas validadas y ≥ 1 punto de ganancia.
+- **Sin señal:** la corrida diaria marca todas las ideas como *experimentales* y guarda `summary.senal`; la pestaña muestra el aviso "el score todavía es orientativo" con las dos cifras, aplica la misma confianza a corridas anteriores y muestra "≈ azar" en las probabilidades cuyo Brier retroactivo no baja de 0.23.
+- **Fase B replanteada** en el RFC: el calendario aporta planeación y aprendizaje; el score solo desempata mientras la compuerta esté cerrada.
+
 ## 2026-12-05 — Producto: 🎯 medición del Contenido Predictivo (v53, RFC-001 fase A)
 
 - **Decisiones del PO:** C1–C8 de RFC-001 §16.10 aprobadas; C8 = medición primero.

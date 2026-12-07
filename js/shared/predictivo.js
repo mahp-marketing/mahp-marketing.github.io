@@ -120,6 +120,8 @@ function pintar() {
   const sum = r?.summary ?? {};
   const visibles = est.ideas.filter(i => (!est.filtroRed || i.red === est.filtroRed) && (!est.filtroFormato || i.formato === est.filtroFormato));
   const estrella = est.ideas.find(i => i.status === 'nueva') ?? null;
+  const sn = senalUI(sum);
+  est.sinSenal = !!sn && !sn.con_senal;
 
   est.el.innerHTML = `
     <div class="pred">
@@ -133,6 +135,7 @@ function pintar() {
       ${tarjetaContexto()}
       ${fallida && !enCurso ? `<p class="insp-proximo">⚠️ La última generación no terminó: ${s(fallida.error || 'error desconocido')}</p>` : ''}
       ${!r ? `<div class="insp-proximo">${enCurso ? '⏳ Se están generando las ideas (tarda 1–2 minutos)…' : 'Aún no hay ideas. Se generan solas cada día a las 5:30 am (hora del centro)' + (decide() ? ', o puedes generarlas ahora.' : '.')}</div>` : `
+        ${avisoSenal(sum)}
         ${estrella ? bloqueEstrella(estrella, sum) : ''}
         <div class="pred-dos">
           ${bloqueEmergentes(sum)}
@@ -197,16 +200,42 @@ function etiquetas(i) {
     <span class="badge">${s(FORMATOS[i.formato] ?? i.formato)}</span>
     <span class="badge">${s(REDES[i.red] ?? i.red)}</span>
     ${i.dificultad ? `<span class="badge">${s(DIFICULTAD[i.dificultad] ?? i.dificultad)}</span>` : ''}
-    <span class="badge" title="Confianza: cuántos datos propios respaldan el score">${s(CONFIANZA[i.confianza] ?? i.confianza)}</span>
+    <span class="badge" title="Confianza: cuántos datos propios respaldan el score${est.sinSenal ? ' (limitada: el modelo aún no le gana a adivinar)' : ''}">${s(CONFIANZA[est.sinSenal ? 'experimental' : i.confianza] ?? i.confianza)}</span>
     ${i.exploracion ? '<span class="badge badge-amber" title="Idea para probar algo nuevo; aún no hay datos que la respalden">🧪 Exploración</span>' : ''}
     ${i.status === 'publicar' ? '<span class="badge badge-green">📅 En calendario</span>' : ''}
   </div>`;
 }
 
+// Una probabilidad solo se muestra como cifra si la validación con el
+// historial dice que informa (Brier < 0.23; decir siempre 50 % da 0.25).
+const BRIER_UTIL = 0.23;
+function probUtil(m) {
+  const b = est.precision?.retroactivo?.brier?.[m];
+  return b ? Number(b.valor) < BRIER_UTIL : null;   // null = aún sin validación
+}
 function probabilidades(i) {
   const p = i.probs ?? {};
   if (!METRICAS.some(([k]) => p[k] != null)) return '<p class="mi-tile-nota">Probabilidades: se calculan cuando haya al menos 5 publicaciones medidas.</p>';
-  return `<dl class="pred-probs">${METRICAS.map(([k, t, proxy]) => `<div><dt>${t}${proxy ? '*' : ''}</dt><dd>${p[k] == null ? '—' : `${p[k]}%`}</dd></div>`).join('')}</dl>`;
+  const celda = (k, t, proxy) => {
+    const util = probUtil(k);
+    if (p[k] == null) return `<div><dt>${t}${proxy ? '*' : ''}</dt><dd>—</dd></div>`;
+    if (util === false) return `<div class="pred-prob-azar" title="Con tus datos, esta probabilidad aún no acierta más que tirar una moneda (validación con tu historial). Valor calculado: ${p[k]}%."><dt>${t}${proxy ? '*' : ''}</dt><dd>≈ azar</dd></div>`;
+    return `<div><dt>${t}${proxy ? '*' : ''}</dt><dd>${p[k]}%</dd></div>`;
+  };
+  return `<dl class="pred-probs">${METRICAS.map(([k, t, proxy]) => celda(k, t, proxy)).join('')}</dl>`;
+}
+
+// Aviso cuando la validación dice que el score aún no le gana a adivinar.
+function senalUI(sum) {
+  const rt = est.precision?.retroactivo;
+  return sum?.senal ?? (rt?.mae != null && rt?.mae_base != null
+    ? { con_senal: rt.n >= 30 && rt.mae_base - rt.mae >= 1, n: rt.n, mae: rt.mae, mae_base: rt.mae_base } : null);
+}
+function avisoSenal(sum) {
+  const sn = senalUI(sum);
+  if (!sn || sn.con_senal) return '';
+  const cifras = sn.mae != null && sn.mae_base != null ? ` (se equivoca ±${sn.mae} puntos; decir siempre 50 se equivocaría ±${sn.mae_base}, en ${sn.n} publicaciones pasadas)` : '';
+  return `<div class="pred-aviso" role="note">⚠️ <strong>El score todavía es orientativo.</strong> Con tus datos actuales aún no predice mejor que adivinar${cifras}. Usa las ideas por sus fechas, variedad y guion, no por el número. Mejorará conforme se midan más publicaciones; mientras tanto, la confianza de todas las ideas es <em>experimental</em>.</div>`;
 }
 
 // Barras horizontales de los 6 componentes (un solo tono; el valor va en texto).
