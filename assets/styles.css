@@ -3480,3 +3480,4 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #6D28D9); out
   .hash-panel { position: static; max-height: none; }
 }
 .insp-cols.insp-completa { grid-template-columns: 1fr; }
+.hash-agregar.hash-lleno { opacity: .6; }

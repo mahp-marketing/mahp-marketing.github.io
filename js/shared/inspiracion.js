@@ -314,7 +314,7 @@ function filaHashtag(h) {
       <span class="hash-tag">#${s(h.tag)}</span>
       <span class="hash-score ${claseHash(h.score)}" title="Score de 0 a 100">${h.score}</span>
       ${editaFuentes() ? (siguiendo ? '<span class="badge badge-green">✓ Siguiendo</span>'
-        : `<button class="mi-actualizar hash-agregar" data-accion="agregar-hashtag" data-tag="${s(h.tag)}" ${lleno ? 'disabled title="Ya sigues 8 fuentes: quita una para agregar otra"' : ''}>+ Agregar</button>`) : ''}
+        : `<button class="mi-actualizar hash-agregar${lleno ? ' hash-lleno' : ''}" data-accion="agregar-hashtag" data-tag="${s(h.tag)}">+ Agregar</button>`) : ''}
     </div>
     <div class="hash-meta">
       <span>${s(h.categoria)}</span>
@@ -364,6 +364,7 @@ function panelHashtags() {
     </div>
     ${est.industria ? `<p class="mi-tile-nota">Para ${s(GIROS[est.industria] ?? est.industria)}${est.ciudad ? ` · ${s(est.ciudad)}` : ''}${run && !run.error ? ` · ${s(new Date(run.created_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}` : ''}</p>` : ''}
     ${run?.aviso ? `<p class="mi-tile-nota hash-aviso">⚠️ ${s(run.aviso)}</p>` : ''}
+    ${editaFuentes() && est.hashtags.length && est.fuentes.length >= 8 ? '<p class="mi-tile-nota hash-aviso">Ya sigues 8 fuentes, el máximo. Para agregar un hashtag, primero quita una fuente con la ✕ en Tendencias externas.</p>' : ''}
     ${cuerpo}
     <p class="mi-tile-nota">Score = relevancia con tu giro 40 % + popularidad 30 % + tendencia 20 % + ciudad 10 %, más un ajuste de ±10 por tus propios resultados. Popularidad y tendencia vienen de la búsqueda oficial de Instagram (sus publicaciones destacadas y recientes); Instagram no da vistas ni el total de publicaciones de un hashtag.${run?.usados_semana != null ? ` Consultas de Instagram esta semana: ${run.usados_semana} de 30.` : ''}</p>
   </aside>`;
@@ -480,7 +481,15 @@ async function manejarClic(e) {
     return;
   }
   if (accion === 'recalcular-hashtags') { b.disabled = true; await recalcularHashtags(); return; }
-  if (accion === 'agregar-hashtag') { b.disabled = true; await agregarFuente('instagram_hashtag', b.dataset.tag); return; }
+  if (accion === 'agregar-hashtag') {
+    if (est.fuentes.length >= 8) {
+      showToast('Ya sigues 8 fuentes, el máximo. Quita una con la ✕ en Tendencias externas y vuelve a intentar.', 'error');
+      return;
+    }
+    b.disabled = true;
+    await agregarFuente('instagram_hashtag', b.dataset.tag);
+    return;
+  }
   if (accion === 'ver-terminos') { abrirTerminos(); return; }
   if (['agregar-fuente', 'sugerencia', 'quitar-fuente', 'actualizar-externas', 'analizar-externa', 'ocultar-externa'].includes(accion)) {
     b.disabled = true;
