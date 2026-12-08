@@ -204,6 +204,13 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 - **`predictive_settings`:** ajustes del calendario (admin/director).
 - **`get_predictive_accuracy(company_id, days)`:** security invoker; precisión real, Brier, acierto direccional, pendientes y la última validación retroactiva.
 
+**v57 (motor inteligente de hashtags, RFC-003 §7):**
+- `companies.industry` admite `bar` y `hotel`.
+- **`hashtag_metrics.coocurrentes`** (jsonb): `[{tag, n, interacciones}]`, otros hashtags en las publicaciones destacadas.
+- **`hashtag_metrics_history`** (pk `tag, semana`): `top_n`, `mediana_interacciones`, `recientes_7d`, `nuevas_24h`. Base del crecimiento semana a semana.
+- **`hashtag_industry_performance`** (pk `industry, tag`): `empresas` (≥ 3), `publicaciones`, `indice`. Sin acceso desde el navegador; nunca guarda qué negocios.
+- **`hashtag_recommendations`**: `grupo` (`industria`, `complementarios`, `tendencias`, `estacionales`, `geograficos`, `emergentes`), `compatibilidad`, `crecimiento`, `nivel_tendencia`, `viral_n`; `capa` deja de ser obligatoria.
+
 **v56:** `trend_sources_limite` permite 20 fuentes por empresa (antes 8), de ellas máximo 5 `youtube_busqueda`.
 
 **v55 (hashtags recomendados, RFC-003):**

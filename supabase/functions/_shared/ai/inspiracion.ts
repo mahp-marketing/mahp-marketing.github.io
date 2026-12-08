@@ -10,7 +10,7 @@ import { numerosSinFuente } from './contenido.ts';
 
 export const GIROS: Record<string, string> = {
   restaurante: 'Restaurante', cafeteria: 'Cafetería', retail: 'Retail', belleza: 'Belleza', servicios: 'Servicios',
-  salud: 'Salud', educacion: 'Educación', inmobiliaria: 'Inmobiliaria', automotriz: 'Automotriz', otro: 'Otro',
+  salud: 'Salud', educacion: 'Educación', inmobiliaria: 'Inmobiliaria', automotriz: 'Automotriz', bar: 'Bar', hotel: 'Hotel', otro: 'Otro',
 };
 
 export interface ItemInspiracion {

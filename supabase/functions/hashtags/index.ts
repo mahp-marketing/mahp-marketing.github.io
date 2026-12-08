@@ -1,4 +1,4 @@
-// #️⃣ Descubrimiento inteligente de hashtags (v55, RFC-003).
+// #️⃣ Motor inteligente de descubrimiento de hashtags (v55 → v57, RFC-003).
 //
 // Formas de llamarla:
 //   * pg_cron los lunes: { modo: 'semanal' } + x-cron-secret → recalcula las
@@ -7,10 +7,13 @@
 //   * Con la sesión del usuario: { company_id?, action: 'recomendar' }
 //     → recalcula ahora (admin o director; una vez cada 6 h salvo que
 //       haya cambiado el giro o la ciudad).
-// Pasos: la IA propone hashtags en tres capas → se miden con la búsqueda
+// Pasos: contenido viral relacionado (tendencias externas y co-ocurrencias)
+// → la IA propone hashtags en cinco grupos → se miden con la búsqueda
 // oficial de Instagram los ~10 más relevantes sin medición vigente, sin
 // pasar el límite de Meta (30 distintos por cuenta en 7 días) → el código
-// calcula el score (40/30/20/10 + aprendizaje propio ±10).
+// calcula compatibilidad, crecimiento y score (40/30/20/10 + aprendizaje
+// propio ±10). El aprendizaje por industria (≥ 3 negocios que comparten)
+// se guarda en hashtag_industry_performance.
 // Nunca se hace scraping ni se simula la app de Instagram.
 // Se despliega con --no-verify-jwt; la autorización se valida aquí.
 // deno-lint-ignore-file no-explicit-any
@@ -21,8 +24,9 @@ import { costoMaximoUsd, costoUsd } from '../_shared/ai/models.ts';
 import { escaparDatos, estimarTokens } from '../_shared/ai/context.ts';
 import { calcularIndices, normalizarAjustes } from '../_shared/ai/contenido.ts';
 import {
-  elegirParaMedir, ESQUEMA_HASHTAGS, type Evidencia, evidenciaPropia, evidenciaRed, type Medicion, medir,
-  MIN_USOS_APRENDIZAJE, normalizarTag, type Propuesta, recomendar, SISTEMA_HASHTAGS, validarPropuesta, VIGENCIA_MEDICION_DIAS,
+  type Coocurrente, crecimiento, elegirParaMedir, ESQUEMA_HASHTAGS, type Evidencia, evidenciaPropia, evidenciaRed, type Grupo, hashtagsVirales,
+  type Medicion, medir, MIN_USOS_APRENDIZAJE, normalizarTag, type Propuesta, recomendar, rendimientoIndustria, SISTEMA_HASHTAGS,
+  validarPropuesta, VIGENCIA_MEDICION_DIAS,
 } from '../_shared/ai/hashtags.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -34,7 +38,7 @@ const ESPERA_MANUAL_MS = 6 * 3600_000;
 const PRESUPUESTO_MS = 120_000;
 const GIROS: Record<string, string> = {
   restaurante: 'Restaurante', cafeteria: 'Cafetería', retail: 'Retail / tienda', belleza: 'Belleza / estética', servicios: 'Servicios',
-  salud: 'Salud / fitness', educacion: 'Educación', inmobiliaria: 'Bienes raíces', automotriz: 'Automotriz', otro: 'Otro',
+  salud: 'Salud / fitness', educacion: 'Educación', inmobiliaria: 'Bienes raíces', automotriz: 'Automotriz', bar: 'Bar', hotel: 'Hotel', otro: 'Otro',
 };
 
 const corsHeaders = {
@@ -63,35 +67,55 @@ function fechaMx(dias = 0) {
 }
 
 // ── Datos ───────────────────────────────────────────────────────────
+type Ajustes = ReturnType<typeof normalizarAjustes>;
+/** Índice v40 de cada pieza madura, calculado dentro de su empresa. */
+function conIndice(piezas: any[], ajustes: Ajustes) {
+  const indices = calcularIndices(piezas as any, ajustes);
+  return piezas.map((p: any) => {
+    const i = indices.get(p.media_id);
+    return { company_id: p.company_id, caption: p.caption as string | null, indice: i?.maduro ? i.indice : null };
+  });
+}
+
 async function evidencias(svc: SupabaseClient, companyId: number, industry: string) {
   const desde = new Date(Date.now() - 180 * 86_400_000).toISOString();
   const [{ data: ajustes }, { data: piezas }, { data: terminos }] = await Promise.all([
     svc.from('content_hub_settings').select('weights, threshold, min_age_hours').eq('company_id', companyId).maybeSingle(),
-    svc.from('meta_content_insights').select('channel, media_id, media_type, caption, published_at, metrics').eq('company_id', companyId).gte('published_at', desde),
+    svc.from('meta_content_insights').select('company_id, channel, media_id, media_type, caption, published_at, metrics').eq('company_id', companyId).gte('published_at', desde),
     svc.from('platform_terms').select('id').order('published_at', { ascending: false }).limit(1).maybeSingle(),
   ]);
-  const indices = calcularIndices((piezas ?? []) as any, normalizarAjustes(ajustes));
-  const propia = evidenciaPropia((piezas ?? []).map((p: any) => {
-    const i = indices.get(p.media_id);
-    return { caption: p.caption, indice: i?.maduro ? i.indice : null };
-  }));
+  const propia = evidenciaPropia(conIndice(piezas ?? [], normalizarAjustes(ajustes)));
 
-  // Red MAHP: solo si esta empresa y las demás aceptaron compartir (términos vigentes) y son del mismo giro.
+  // Red MAHP y aprendizaje por industria: solo empresas del mismo giro que
+  // aceptaron los términos vigentes (y solo si esta empresa también aceptó).
   let red = new Map<string, number>();
+  let industria = new Map<string, { empresas: number; publicaciones: number; indice: number }>();
   if (terminos?.id) {
     const { data: acept } = await svc.from('company_terms_acceptance').select('company_id').eq('terms_id', terminos.id);
     const aceptan = new Set((acept ?? []).map((a: any) => a.company_id));
     if (aceptan.has(companyId)) {
-      const { data: mismas } = await svc.from('companies').select('id').eq('industry', industry).eq('active', true).neq('id', companyId);
+      const { data: mismas } = await svc.from('companies').select('id').eq('industry', industry).eq('active', true);
       const ids = (mismas ?? []).map((c: any) => c.id).filter((id: number) => aceptan.has(id));
-      if (ids.length >= 2) {
-        const { data: otras } = await svc.from('meta_content_insights').select('company_id, caption').in('company_id', ids)
-          .gte('published_at', new Date(Date.now() - 90 * 86_400_000).toISOString()).limit(3000);
-        red = evidenciaRed((otras ?? []) as any);
+      const otras = ids.filter((id: number) => id !== companyId);
+      if (otras.length >= 2) {
+        const { data: filas } = await svc.from('meta_content_insights').select('company_id, channel, media_id, media_type, caption, published_at, metrics')
+          .in('company_id', ids).gte('published_at', desde).limit(6000);
+        const porEmpresa = new Map<number, any[]>();
+        for (const f of filas ?? []) porEmpresa.set(f.company_id, [...(porEmpresa.get(f.company_id) ?? []), f]);
+        const todas = [...porEmpresa.values()].flatMap((xs) => conIndice(xs, normalizarAjustes(null)));
+        red = evidenciaRed(todas.filter((p) => p.company_id !== companyId));
+        industria = rendimientoIndustria(todas);
+        // Se guarda industria + hashtag + rendimiento (sin empresas) para las siguientes corridas.
+        await svc.from('hashtag_industry_performance').delete().eq('industry', industry);
+        if (industria.size) {
+          await svc.from('hashtag_industry_performance').insert([...industria.entries()].map(([tag, v]) => ({
+            industry, tag, empresas: v.empresas, publicaciones: v.publicaciones, indice: v.indice, updated_at: new Date().toISOString(),
+          })));
+        }
       }
     }
   }
-  return { propia, red };
+  return { propia, red, industria };
 }
 
 async function eventosProximos(svc: SupabaseClient, companyId: number, city: string | null, state: string | null) {
@@ -107,13 +131,30 @@ async function eventosProximos(svc: SupabaseClient, companyId: number, city: str
   return [...(nac ?? []), ...(ciu ?? [])].filter((e: any) => !fuera.has(e.id)).slice(0, 15);
 }
 
+/** Contenido viral relacionado: tendencias externas de la empresa + co-ocurrencias medidas. */
+async function contenidoViral(svc: SupabaseClient, companyId: number, conocidos: string[]) {
+  const desde = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const [{ data: tend }, { data: cooc }] = await Promise.all([
+    svc.from('external_trends').select('title, score').eq('company_id', companyId).is('hidden_at', null)
+      .gte('published_at', desde).order('score', { ascending: false, nullsFirst: false }).limit(60),
+    conocidos.length
+      ? svc.from('hashtag_metrics').select('coocurrentes').in('tag', conocidos).gte('measured_at', new Date(Date.now() - 14 * 86_400_000).toISOString())
+      : Promise.resolve({ data: [] as any[] }),
+  ]);
+  return hashtagsVirales(
+    (tend ?? []).map((t: any) => ({ caption: t.title, score: t.score })),
+    (cooc ?? []).flatMap((m: any) => (Array.isArray(m.coocurrentes) ? m.coocurrentes : []) as Coocurrente[]),
+    new Set(conocidos),
+  );
+}
+
 // ── IA ──────────────────────────────────────────────────────────────
 async function proponer(svc: SupabaseClient, companyId: number, userId: string | null, contenido: string) {
   const ledger = new SupabaseLedger(svc);
   const limites = await ledger.limits(companyId);
   if (!limites || limites.suspended) return { error: 'La IA está suspendida para esta empresa.', status: 503 };
   const modelo = limites.defaultModel;
-  const maxSalida = 3500;
+  const maxSalida = 4500;
   const reserva = await ledger.reserve({
     companyId, useCase: 'inspiracion', modelId: modelo.modelId, userId,
     estCostUsd: costoMaximoUsd(modelo, estimarTokens(SISTEMA_HASHTAGS + contenido), maxSalida + modelo.reasoningAllowance),
@@ -140,11 +181,21 @@ async function medirHashtag(ig: { page_id: string; page_access_token: string }, 
   const pedir = (borde: string, campos: string) => getJson(`${GRAPH}/${id}/${borde}?${new URLSearchParams({
     user_id: ig.page_id, limit: '50', fields: campos, access_token: ig.page_access_token })}`);
   const [top, rec] = await Promise.all([
-    pedir('top_media', 'like_count,comments_count,timestamp,media_type'),
+    pedir('top_media', 'like_count,comments_count,timestamp,media_type,caption'),
     pedir('recent_media', 'timestamp').catch(() => ({ data: [] })),
   ]);
-  return medir(top.data ?? [], rec.data ?? []);
+  return medir(top.data ?? [], rec.data ?? [], Date.now(), tag);
 }
+
+/** Lunes de la semana (hora del centro de México). */
+function lunesDe(dias = 0) {
+  const f = fechaMx(dias);
+  const dow = new Date(`${f}T12:00:00Z`).getUTCDay();
+  const d = new Date(`${f}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((dow + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+const CAPA_DE: Record<Grupo, number | null> = { industria: 1, complementarios: 2, tendencias: 2, estacionales: 3, geograficos: 3, emergentes: null };
 
 // ── Cálculo de una empresa ──────────────────────────────────────────
 async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual' | 'cron', userId: string | null) {
@@ -152,22 +203,30 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
   if (!empresa?.industry) return { error: 'Primero elige el giro de tu negocio.', status: 400 };
   const log = { company_id: companyId, trigger, industry: empresa.industry, city: empresa.city, state: empresa.state, created_by: userId };
 
-  const [{ propia, red }, eventos, { data: fuentes }, { data: ig }] = await Promise.all([
+  const [{ propia, red, industria }, eventos, { data: fuentes }, { data: ig }, { data: previas }] = await Promise.all([
     evidencias(svc, companyId, empresa.industry),
     eventosProximos(svc, companyId, empresa.city, empresa.state),
     svc.from('trend_sources').select('value').eq('company_id', companyId).eq('kind', 'instagram_hashtag').eq('active', true),
     svc.from('company_meta_pages').select('page_id, page_access_token').eq('company_id', companyId).eq('channel', 'instagram').eq('active', true).maybeSingle(),
+    svc.from('hashtag_recommendations').select('tag').eq('company_id', companyId).eq('medido', true),
   ]);
   const siguiendo = (fuentes ?? []).map((f: any) => normalizarTag(f.value)).filter(Boolean) as string[];
   const buenosPropios = [...propia.entries()].filter(([, v]) => v.n >= 2).sort((a, b) => b[1].indice - a[1].indice).slice(0, 12);
+  const buenosIndustria = [...industria.entries()].sort((a, b) => b[1].indice - a[1].indice).slice(0, 15);
 
-  // 1. Propuesta de la IA en tres capas.
+  // 1. Antes de recomendar: contenido viral relacionado.
+  const virales = await contenidoViral(svc, companyId, [...new Set([...siguiendo, ...(previas ?? []).map((p: any) => p.tag)])]);
+  const viralN = new Map(virales.map((v) => [v.tag, v.n]));
+
+  // 2. Propuesta de la IA por grupos.
   const mes = new Date().toLocaleDateString('es-MX', { month: 'long', year: 'numeric', timeZone: 'America/Mexico_City' });
   const contenido = [
     `<negocio>\nGiro: ${escaparDatos(GIROS[empresa.industry] ?? empresa.industry)}\nCiudad: ${escaparDatos(empresa.city ?? 'sin definir')}\nEstado: ${escaparDatos(empresa.state ?? 'sin definir')}\nMes actual: ${mes}\n</negocio>`,
     `<eventos_proximos>\n${eventos.map((e: any) => `- ${escaparDatos(e.title)} (${e.starts_on} a ${e.ends_on})`).join('\n') || '(sin eventos registrados)'}\n</eventos_proximos>`,
     `<hashtags_que_ya_sigue>\n${siguiendo.map((t) => `#${t}`).join(' ') || '(ninguno)'}\n</hashtags_que_ya_sigue>`,
+    `<hashtags_en_contenido_viral>\n${virales.map((v) => `#${v.tag} (en ${v.n} publicaciones destacadas)`).join('\n') || '(sin datos todavía)'}\n</hashtags_en_contenido_viral>`,
     `<sus_hashtags_con_mejor_rendimiento>\n${buenosPropios.map(([t, v]) => `#${t} (índice ${v.indice} en ${v.n} publicaciones)`).join('\n') || '(sin datos)'}\n</sus_hashtags_con_mejor_rendimiento>`,
+    `<mejores_hashtags_de_su_industria>\n${buenosIndustria.map(([t, v]) => `#${t} (índice ${v.indice}, ${v.empresas} negocios)`).join('\n') || '(sin datos suficientes)'}\n</mejores_hashtags_de_su_industria>`,
   ].join('\n');
   const r = await proponer(svc, companyId, userId, contenido);
   if ('error' in r) {
@@ -175,10 +234,15 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
     return { error: r.error, status: r.status };
   }
   const propuestas: Propuesta[] = validarPropuesta(r.texto!);
-  // Lo que ya le funciona y la IA no incluyó entra en la capa 1.
+  // Lo que ya le funciona (a la empresa o a su industria) entra aunque la IA no lo incluya.
   for (const [tag, v] of propia) {
     if (v.n >= MIN_USOS_APRENDIZAJE && v.indice >= 60 && !propuestas.some((p) => p.tag === tag)) {
-      propuestas.push({ tag, capa: 1, afinidad: 'alta', local: false, motivo: `Ya lo usas y te funciona: índice ${v.indice} en ${v.n} publicaciones.` });
+      propuestas.push({ tag, grupo: 'industria', afinidad: 'alta', local: false, motivo: `Ya lo usas y te funciona: índice ${v.indice} en ${v.n} publicaciones.` });
+    }
+  }
+  for (const [tag, v] of industria) {
+    if (v.indice >= 65 && !propuestas.some((p) => p.tag === tag)) {
+      propuestas.push({ tag, grupo: 'industria', afinidad: 'alta', local: false, motivo: `Le funciona a ${v.empresas} negocios de tu giro en la comunidad MAHP.` });
     }
   }
   if (propuestas.length < 5) {
@@ -186,26 +250,37 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
     return { error: 'La IA propuso muy pocos hashtags válidos. Intenta de nuevo.', status: 502 };
   }
 
-  // 2. Medición con Instagram, sin pasar el límite semanal de Meta.
+  const evDe = (t: string): Evidencia => ({
+    propias_n: propia.get(t)?.n ?? 0, propias_indice: propia.get(t)?.indice ?? null, red_empresas: red.get(t) ?? 0,
+    industria_empresas: industria.get(t)?.empresas ?? 0, industria_indice: industria.get(t)?.indice ?? null, viral_n: viralN.get(t) ?? 0,
+  });
+
+  // 3. Medición con Instagram, sin pasar el límite semanal de Meta.
   const tags = propuestas.map((p) => p.tag);
   const hace7 = new Date(Date.now() - VIGENCIA_MEDICION_DIAS * 86_400_000).toISOString();
-  const { data: cache } = await svc.from('hashtag_metrics').select('*').in('tag', tags);
+  const { data: cache } = await svc.from('hashtag_metrics').select('tag, measured_at').in('tag', tags);
   // Medido hace menos de 7 días (aunque no haya tenido resultados): no se vuelve a gastar cupo.
   const vigentes = new Set((cache ?? []).filter((m: any) => m.measured_at >= hace7).map((m: any) => m.tag));
   let usados = new Set<string>(siguiendo);
   let avisoMeta: string | null = null;
   let medidos = 0;
+  const semana = lunesDe();
   if (ig) {
     const { data: consultas } = await svc.from('hashtag_queries').select('tag').eq('ig_user_id', ig.page_id).gte('queried_at', hace7);
     usados = new Set([...usados, ...(consultas ?? []).map((q: any) => q.tag)]);
-    const evRel = (t: string): Evidencia => ({ propias_n: propia.get(t)?.n ?? 0, propias_indice: propia.get(t)?.indice ?? null, red_empresas: red.get(t) ?? 0 });
-    const relDe = (p: Propuesta) => recomendar(p, evRel(p.tag), null, empresa.city, empresa.state).relevancia;
-    for (const tag of elegirParaMedir(propuestas.map((p) => ({ tag: p.tag, relevancia: relDe(p) })), vigentes, usados)) {
+    const compatDe = (p: Propuesta) => recomendar(p, evDe(p.tag), null, empresa.city, empresa.state).compatibilidad + (viralN.get(p.tag) ? 5 : 0);
+    for (const tag of elegirParaMedir(propuestas.map((p) => ({ tag: p.tag, relevancia: compatDe(p) })), vigentes, usados)) {
       if (!usados.has(tag)) await svc.from('hashtag_queries').insert({ ig_user_id: ig.page_id, tag });
       usados.add(tag);
       try {
         const m = await medirHashtag(ig, tag);
-        await svc.from('hashtag_metrics').upsert({ tag, ...m, error: m.top_n ? null : 'Sin publicaciones destacadas', measured_at: new Date().toISOString() });
+        const ahoraIso = new Date().toISOString();
+        await svc.from('hashtag_metrics').upsert({ tag, ...m, coocurrentes: m.coocurrentes ?? [], error: m.top_n ? null : 'Sin publicaciones destacadas', measured_at: ahoraIso });
+        if (m.top_n) {
+          await svc.from('hashtag_metrics_history').upsert({
+            tag, semana, top_n: m.top_n, mediana_interacciones: m.mediana_interacciones, recientes_7d: m.recientes_7d, nuevas_24h: m.nuevas_24h, measured_at: ahoraIso,
+          });
+        }
         medidos++;
       } catch (e) {
         if (esPermiso(e)) { avisoMeta = 'Pendiente de aprobación de Meta (Instagram Public Content Access).'; break; }
@@ -217,8 +292,14 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
     avisoMeta = 'Conecta Instagram para medir la popularidad de los hashtags.';
   }
 
-  // 3. Score con datos reales.
-  const { data: medidas } = await svc.from('hashtag_metrics').select('*').in('tag', tags).gte('measured_at', hace7).is('error', null);
+  // 4. Score con datos reales (incluye crecimiento contra la semana anterior).
+  const [{ data: medidas }, { data: historia }] = await Promise.all([
+    svc.from('hashtag_metrics').select('*').in('tag', tags).gte('measured_at', hace7).is('error', null),
+    svc.from('hashtag_metrics_history').select('tag, semana, mediana_interacciones').in('tag', tags)
+      .lt('semana', semana).gte('semana', lunesDe(-21)).order('semana', { ascending: false }),
+  ]);
+  const anterior = new Map<string, number>();
+  for (const h of historia ?? []) if (!anterior.has(h.tag) && h.mediana_interacciones != null) anterior.set(h.tag, Number(h.mediana_interacciones));
   const porTag = new Map((medidas ?? []).map((m: any) => [m.tag, {
     top_n: m.top_n, mediana_interacciones: m.mediana_interacciones == null ? null : Number(m.mediana_interacciones),
     p75_interacciones: m.p75_interacciones == null ? null : Number(m.p75_interacciones),
@@ -226,8 +307,14 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
   } as Medicion]));
   const ahora = new Date().toISOString();
   const filas = propuestas.map((p) => {
-    const ev: Evidencia = { propias_n: propia.get(p.tag)?.n ?? 0, propias_indice: propia.get(p.tag)?.indice ?? null, red_empresas: red.get(p.tag) ?? 0 };
-    return { company_id: companyId, ...recomendar(p, ev, porTag.get(p.tag) ?? null, empresa.city, empresa.state), computed_at: ahora };
+    const m = porTag.get(p.tag) ?? null;
+    const rec = recomendar(p, evDe(p.tag), m, empresa.city, empresa.state, crecimiento(m?.mediana_interacciones ?? null, anterior.get(p.tag) ?? null));
+    return {
+      company_id: companyId, tag: rec.tag, grupo: rec.grupo, capa: CAPA_DE[rec.grupo], motivo: rec.motivo,
+      relevancia: rec.compatibilidad, compatibilidad: rec.compatibilidad, popularidad: rec.popularidad, tendencia: rec.tendencia,
+      crecimiento: rec.crecimiento, nivel_tendencia: rec.nivel_tendencia, geo: rec.geo, aprendizaje: rec.aprendizaje,
+      score: rec.score, categoria: rec.categoria, medido: rec.medido, viral_n: rec.evidencia.viral_n, evidencia: rec.evidencia, computed_at: ahora,
+    };
   });
   await svc.from('hashtag_recommendations').delete().eq('company_id', companyId);
   const { error } = await svc.from('hashtag_recommendations').insert(filas);

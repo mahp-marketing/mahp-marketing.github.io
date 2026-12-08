@@ -1,6 +1,6 @@
 # RFC-003 — Descubrimiento inteligente de hashtags
 
-> Estado: **aprobado por el PO el 2026-12-08** (6 puntos, sin scraping, medición compartida entre empresas). Construido en v55.
+> Estado: **aprobado por el PO el 2026-12-08** (6 puntos, sin scraping, medición compartida entre empresas). Construido en v55. **v57 (motor inteligente, §7) aprobado el mismo día**: clasificación 95/80/65/50 y giros nuevos Bar y Hotel.
 
 ## 1. Objetivo
 
@@ -44,3 +44,17 @@ La evidencia de la red solo se calcula si la empresa y las demás aceptaron los 
 ## 6. Aviso honesto
 
 El laboratorio de señales (RFC-001 §16.13) no encontró que los hashtags predigan el rendimiento propio. Por eso el aprendizaje está acotado a ±10 y se muestra en el desglose.
+
+## 7. v57 — Motor inteligente
+
+**Decisiones del PO (2026-12-08):** clasificación 95 Excelente · 80 Muy alta · 65 Alta · 50 Media · < 50 Baja (reemplaza la de §3); giros nuevos **Bar** y **Hotel** (los demás tipos de negocio caben en los giros existentes: estética → Belleza, dentista y fitness → Salud, moda → Retail, bienes raíces → Inmobiliaria).
+
+Sigue sin poder mostrarse el total de publicaciones ni las vistas de un hashtag (la API oficial no los da; sin scraping). Se agrega el **crecimiento** semana a semana.
+
+1. **Contenido viral antes de recomendar.** Hashtags presentes en las tendencias externas de la empresa (peso = su score) y en las publicaciones destacadas de los hashtags ya medidos (co-ocurrencias, peso = interacciones; sale de la misma consulta a Instagram, sin cupo extra). La IA decide cuáles tienen relación con el giro.
+2. **Seis grupos.** La IA propone en cinco: industria, complementarios, tendencias del momento (de la lista viral), estacionales y geográficos. **Emergentes** lo decide el código: interacciones +25 % o más contra la semana anterior (con ≥ 9 destacadas).
+3. **Compatibilidad (0–100 %)** = coincidencia semántica 50 % (afinidad de la IA: directa 100, alta 80, media 55; −5 complementarios y tendencias, −10 estacionales y geográficos) + historia en la industria 20 % (índice promedio del hashtag en negocios del giro) + uso en cuentas similares 15 % (25 por negocio, desde 2) + engagement observado 15 % (popularidad). Los factores sin dato reparten su peso.
+4. **Score** = compatibilidad 40 % + popularidad 30 % + tendencia 20 % + geografía 10 % + aprendizaje propio ±10. La tendencia incluye el crecimiento: 40 % frescura + 30 % ritmo + 30 % empuje (−50 % → 0, +50 % → 100).
+5. **Aprendizaje por industria** (`hashtag_industry_performance`): industria, hashtag, número de negocios y de publicaciones, índice promedio. Se recalcula en cada corrida con las publicaciones de los negocios del giro que aceptaron compartir; solo hashtags usados por ≥ 3 negocios y nunca cuáles. Los que rinden ≥ 65 entran a las recomendaciones del giro aunque la IA no los proponga.
+6. **Historial** (`hashtag_metrics_history`): una foto por hashtag y semana; el crecimiento y los emergentes aparecen desde la segunda semana de mediciones.
+

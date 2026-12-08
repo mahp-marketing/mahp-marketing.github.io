@@ -18,7 +18,7 @@ const ESTADOS = ['Aguascalientes', 'Baja California', 'Baja California Sur', 'Ca
   'Tlaxcala', 'Veracruz', 'Yucatán', 'Zacatecas'];
 const GIROS = {
   restaurante: 'Restaurante', cafeteria: 'Cafetería', retail: 'Retail', belleza: 'Belleza', servicios: 'Servicios',
-  salud: 'Salud', educacion: 'Educación', inmobiliaria: 'Inmobiliaria', automotriz: 'Automotriz', otro: 'Otro',
+  salud: 'Salud', educacion: 'Educación', inmobiliaria: 'Inmobiliaria', automotriz: 'Automotriz', bar: 'Bar', hotel: 'Hotel', otro: 'Otro',
 };
 const FORMATOS = { reel: '🎬 Reel', carrusel: '🗂️ Carrusel', imagen: '🖼️ Imagen', historia: '⏱️ Historia', video: '🎥 Video' };
 const REDES = { instagram: 'Instagram', facebook: 'Facebook' };

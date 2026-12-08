@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-08 — Producto: #️⃣ motor inteligente de hashtags (v57, RFC-003 §7)
+
+- **Decisiones del PO:** clasificación 95/80/65/50 (antes 90/75/60/40); giros nuevos Bar y Hotel.
+- **[DB]** `supabase_schema_v57.sql`: `companies.industry` admite `bar` y `hotel`; `hashtag_metrics.coocurrentes`; `hashtag_metrics_history` (foto semanal); `hashtag_industry_performance` (aprendizaje por industria, ≥ 3 negocios, solo service role); `hashtag_recommendations` con `grupo`, `compatibilidad`, `crecimiento`, `nivel_tendencia`, `viral_n`.
+- **Función `hashtags`:** antes de recomendar analiza el contenido viral relacionado (tendencias externas y co-ocurrencias en las destacadas); la IA propone en cinco grupos; el código calcula compatibilidad (semántica 50 + industria 20 + cuentas similares 15 + engagement 15), crecimiento semana a semana, "Emergentes" (+25 %) y el aprendizaje por industria (`_shared/ai/hashtags.ts`, 14 pruebas).
+- **UI:** grupos Industria, Complementarios, Tendencias del momento, Estacionales, Geográficos y Emergentes con su conteo; tarjetas con 🔥, compatibilidad %, nivel de tendencia con crecimiento, interacciones y Agregar; "¿Por qué?" desglosa compatibilidad y score. Bar y Hotel en el selector de giro.
+- Instagram sigue sin dar vistas ni el total de publicaciones de un hashtag: no se muestran.
+
 ## 2026-12-08 — Producto: hasta 20 fuentes de tendencias (v56)
 
 - **Pedido del PO:** seguir al menos 20 fuentes (antes 8).
