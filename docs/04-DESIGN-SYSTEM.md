@@ -29,7 +29,7 @@ MAHP debe transmitir profesionalismo, claridad, rapidez, confianza, inteligencia
 
 1. **Color como señal, nunca decoración** — semáforo verde/ámbar/rojo con significado fijo en todo el sistema (`UI-UX.md` §4), reafirmado aquí como regla absoluta.
 2. **Jerarquía tipográfica de máximo 4 niveles por pantalla** — título de sección, subtítulo/etiqueta, cuerpo, texto secundario/muted. Introducir un quinto nivel es señal de que la pantalla necesita reestructurarse, no un token nuevo.
-3. **Un solo acento de marca (indigo) por vista**, con el resto de la paleta reservada para estado — evita que la interfaz compita visualmente consigo misma.
+3. **Un solo acento de marca (morado del logo, `--indigo`) por vista**, con el resto de la paleta reservada para estado — evita que la interfaz compita visualmente consigo misma.
 4. **Los componentes se reconocen por forma antes que por color** — un botón primario y uno secundario deben distinguirse incluso en escala de grises (radio, peso, borde), no solo por el relleno indigo.
 5. **Nada se anima sin una razón funcional** (revelar, confirmar, indicar carga) — nunca decorativo puro, ver §14.
 

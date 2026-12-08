@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-08 — Producto: identidad visual de MAHP, fase 1 (logo, nombre y colores)
+
+- **Logo:** `assets/mahp-mark.svg` (símbolo del logo, flecha con degradado) en la barra superior de los 4 paneles ("MAHP | empresa"), en el login, en la landing, en el aviso de privacidad y en la simulación de instalación. Sustituye a los emojis 🏢 🛠️ ✅ 📊 📅. Favicon nuevo con el símbolo sobre el fondo oscuro de la marca.
+- **Nombre:** el login decía "Plan Integral de Marketing y Operaciones"; ahora "MAHP · Marketing Activity Hub Pro". Pestañas del navegador: "… – MAHP".
+- **Colores** (los del logo): el acento índigo `#6366F1` pasa al morado `#7C3AED` en toda la app, la landing y los JS (mismos papeles, solo otro tono; verde/ámbar/rojo siguen solo para estados). Barra superior y login con el fondo del logo `#2A2E38` y una línea con el degradado azul → morado → rosa → naranja. Botón de iniciar sesión y el principal de la landing con degradado. Tokens nuevos en `04A-DESIGN-TOKENS.md` §1.
+- Sin cambios de textos de botones ni de navegación (la revisión de Meta sigue en curso y sus instrucciones citan esos nombres).
+- Siguiente: fase 2, app más didáctica (explicación por sección, pantallas vacías que dicen qué hacer, guía de primeros pasos).
+
 ## 2026-12-07 — Producto: 🔮 Calendario predictivo (v54, RFC-001 fase B)
 
 - **[DB]** `supabase_schema_v54.sql`:

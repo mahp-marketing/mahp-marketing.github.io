@@ -68,7 +68,7 @@
       '<div class="gi-barra-estado"><span>9:41</span><span><i class="fa-solid fa-signal"></i> <i class="fa-solid fa-wifi"></i> <i class="fa-solid fa-battery-three-quarters"></i></span></div>' +
       // Página de inicio de sesión (simplificada)
       '<div class="gi-capa gi-pagina" data-capa="pagina">' +
-        '<div class="gi-p-cabeza"><div class="gi-p-logo">📅</div><div class="gi-p-titulo">Plan Integral de Marketing</div><div class="gi-p-sub">y Operaciones</div></div>' +
+        '<div class="gi-p-cabeza"><img class="gi-p-logo" src="assets/mahp-mark.svg" alt="" width="30" height="30"><div class="gi-p-titulo">MAHP</div><div class="gi-p-sub">Marketing Activity Hub Pro</div></div>' +
         '<div class="gi-p-tarjeta"><div class="gi-p-h">Iniciar sesión</div><div class="gi-p-campo">Correo electrónico</div><div class="gi-p-campo">Contraseña</div><div class="gi-p-btn">Iniciar sesión</div></div>' +
       '</div>' +
       // Android: barra de Chrome arriba

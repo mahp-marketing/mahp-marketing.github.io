@@ -327,7 +327,7 @@ export async function publicarCalendario(actividades, campaignId, companyId, sup
     fecha:        a.fecha,
     status:       'pendiente',
     progress_pct: 0,
-    color:        CANAL_CAL_COLOR[a.canal?.toLowerCase()] ?? '#6366f1',
+    color:        CANAL_CAL_COLOR[a.canal?.toLowerCase()] ?? '#7C3AED',
   }));
 
   const { error } = await supabase.from('actividades').insert(filas);

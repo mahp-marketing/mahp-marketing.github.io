@@ -1,6 +1,6 @@
 import { sHtml as s } from '../ui.js';
 
-const COLORES_AVATAR = ['#6366f1', '#8b5cf6', '#a78bfa'];
+const COLORES_AVATAR = ['#7C3AED', '#8b5cf6', '#a78bfa'];
 
 function iniciales(nombre) {
   return (nombre || '?').split(' ').slice(0, 2).map(w => w[0]).join('').toUpperCase();

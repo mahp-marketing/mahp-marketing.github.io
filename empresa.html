@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="MAHP">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <script src="js/pwa.js" defer></script>
-  <title>Panel de Empresa – Plan de Marketing</title>
+  <title>Panel de Empresa – MAHP</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">
@@ -41,8 +41,8 @@
       margin-top: 0;
     }
     .modo-fecha-tabs button.activo {
-      background: var(--indigo, #6366F1);
-      border-color: var(--indigo, #6366F1);
+      background: var(--indigo, #7C3AED);
+      border-color: var(--indigo, #7C3AED);
       color: #fff;
     }
 
@@ -94,9 +94,9 @@
       gap: 6px;
       padding: 6px 12px;
       border-radius: 8px;
-      border: 1.5px dashed var(--indigo, #6366F1);
-      background: var(--indigo-light, #EEF2FF);
-      color: var(--indigo, #6366F1);
+      border: 1.5px dashed var(--indigo, #7C3AED);
+      background: var(--indigo-light, #F5F3FF);
+      color: var(--indigo, #7C3AED);
       font-size: 12px;
       font-weight: 500;
       cursor: pointer;
@@ -105,7 +105,7 @@
       transition: background .15s;
       margin-bottom: 10px;
     }
-    .btn-agregar-fecha:hover { background: #E0E7FF; }
+    .btn-agregar-fecha:hover { background: #EDE9FE; }
 
     .rango-diaria {
       display: grid;
@@ -115,13 +115,13 @@
     .rango-diaria label { font-size: 11px; }
 
     .fechas-preview {
-      background: var(--indigo-light, #EEF2FF);
-      border: 1px solid rgba(99,102,241,.2);
+      background: var(--indigo-light, #F5F3FF);
+      border: 1px solid rgba(124, 58, 237,.2);
       border-radius: 8px;
       padding: 10px 12px;
       margin-bottom: 10px;
       font-size: 11px;
-      color: var(--indigo-dark, #4F46E5);
+      color: var(--indigo-dark, #6D28D9);
       display: none;
     }
     .fechas-preview strong { display: block; margin-bottom: 4px; }
@@ -145,7 +145,11 @@
 
   <div class="topbar">
     <div class="topbar-brand">
-      <div class="topbar-logo">🏢</div>
+      <div class="topbar-marca" title="MAHP · Marketing Activity Hub Pro">
+        <img src="assets/mahp-mark.svg" alt="MAHP" width="30" height="30">
+        <span class="topbar-marca-texto">MAHP</span>
+      </div>
+      <span class="topbar-separador" aria-hidden="true"></span>
       <span class="titulo" id="nombreEmpresaTitulo">Panel de Empresa</span>
     </div>
     <div class="topbar-actions">

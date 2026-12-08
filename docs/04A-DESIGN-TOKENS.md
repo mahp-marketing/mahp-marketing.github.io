@@ -24,9 +24,12 @@
 | `--surface` | `#FFFFFF` | `--surface-1` | Tarjetas, superficies elevadas |
 | `--surface-2` | `#F8FAFC` | — | Superficies secundarias (headers de tabla, sidebars internos) |
 | `--border` | `#E2E8F0` | — | Bordes de contenedor |
-| `--indigo` | `#6366F1` | — | Acento de marca primario |
-| `--indigo-dark` | `#4F46E5` | — | Hover de acento primario |
-| `--indigo-light` | `#EEF2FF` | — | Fondos tintados de acento |
+| `--indigo` | `#7C3AED` | — | Acento de marca primario (morado del logo; antes `#6366F1`, el nombre se conserva) |
+| `--indigo-dark` | `#6D28D9` | — | Hover de acento primario |
+| `--indigo-light` | `#F5F3FF` | — | Fondos tintados de acento |
+| `--brand-dark` | `#2A2E38` | — | Fondo del logo: barra superior y login |
+| `--brand-gradient` | `#3B82F6 → #8B5CF6 → #EC4899 → #F59E0B` | — | Degradado del logo: línea bajo la barra superior. Solo decorativo |
+| `--brand-gradient-btn` | `#4F46E5 → #7C3AED → #DB2777` | — | Botón principal con texto blanco (`.btn-marca`, iniciar sesión); sin el naranja para mantener contraste |
 | `--green` / `-light` | `#10B981` / `#ECFDF5` | — | Estado positivo (semáforo) |
 | `--amber` / `-light` | `#F59E0B` / `#FFFBEB` | — | Estado de atención (semáforo) |
 | `--red` / `-light` | `#EF4444` / `#FEF2F2` | — | Estado negativo/error (semáforo) |
@@ -41,10 +44,13 @@
 | `--lp-border` | `#e2e8f0` |
 | `--lp-text` | `#0f172a` |
 | `--lp-text-muted` | `#64748b` |
-| `--lp-accent` | `#6366f1` *(mismo indigo de marca)* |
+| `--lp-accent` | `#7C3AED` *(mismo morado de marca)* |
+| `--lp-brand-gradient` / `--lp-brand-gradient-btn` | mismos degradados que la app (línea del encabezado y botón principal del hero) |
 | `--lp-accent-dark` | `#4f46e5` |
 
-**Colores de gamificación/podio** (`gamificacion.js`, no tokenizados hoy — **[NUEVO]** candidatos a promoverse a variables): `#6366f1` / `#8b5cf6` / `#a78bfa` (1º/2º/3º lugar).
+**Colores de gamificación/podio** (`gamificacion.js`, no tokenizados hoy — **[NUEVO]** candidatos a promoverse a variables): `#7C3AED` / `#8b5cf6` / `#a78bfa` (1º/2º/3º lugar).
+
+**Logo** (2026-12-08): `assets/mahp-icon-1024.png` es el logo completo (símbolo + "MAHP" sobre `#2A2E38`), usado en los íconos de la app instalable. `assets/mahp-mark.svg` es solo el símbolo, sin fondo, para la barra superior, el login y la landing. `assets/favicon.svg` es el símbolo sobre `#2A2E38`. Los íconos SVG llevan `width`/`height` en el HTML para que nunca se vean gigantes si la hoja de estilos no carga.
 
 **Regla de uso**: código nuevo en la app usa siempre el alias semántico (`--text-primary`, no `--slate-900`); estado (verde/ámbar/rojo/azul) nunca se usa decorativamente, solo con significado de semáforo (`04-DESIGN-SYSTEM.md` §3).
 

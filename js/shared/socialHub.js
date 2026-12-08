@@ -1,6 +1,6 @@
 import { sHtml as s, showToast } from '../ui.js';
 
-const COLORES_AVATAR = ['#6366f1', '#8b5cf6', '#a78bfa', '#ec4899', '#f59e0b'];
+const COLORES_AVATAR = ['#7C3AED', '#8b5cf6', '#a78bfa', '#ec4899', '#f59e0b'];
 
 let _canalActivo = 'facebook';
 
@@ -502,7 +502,7 @@ async function abrirConversacion(supabase, convId, companyId, perfil, { sinSincr
           ${conv.ia_sentimiento ? `<span class="ia-tag tag-sentimiento-${conv.ia_sentimiento === 'positivo' ? 'pos' : conv.ia_sentimiento === 'negativo' ? 'neg' : 'neu'}">${s(conv.ia_sentimiento)}</span>` : ''}
           ${conv.ia_urgencia ? `<span class="ia-tag tag-urgencia-${conv.ia_urgencia}">${s(conv.ia_urgencia)}</span>` : ''}
         </div>
-        ${conv.ia_explicacion ? `<div style="font-size:11px;color:#4338ca;margin-bottom:6px;">💡 ${s(conv.ia_explicacion)}</div>` : ''}
+        ${conv.ia_explicacion ? `<div style="font-size:11px;color:#5B21B6;margin-bottom:6px;">💡 ${s(conv.ia_explicacion)}</div>` : ''}
         ${sugerenciaIA ? `
         <div class="ia-sugerencia" onclick="window.usarSugerenciaIA('${convId}','${sugerenciaIA.id}')">
           <span>${s(sugerenciaIA.draft)}</span>
@@ -510,7 +510,7 @@ async function abrirConversacion(supabase, convId, companyId, perfil, { sinSincr
             const n = Array.isArray(sugerenciaIA.retrieved)
               ? sugerenciaIA.retrieved.filter(f => f?.usada).reduce((t, f) => t + (Number(f.archivos) || 0), 0) : 0;
             const tope = Math.min(n, 3);
-            return tope ? `<div style="font-size:11px;color:#4338ca;margin-top:4px;">📎 Al enviarla se adjuntan ${tope} archivo${tope > 1 ? 's' : ''} guardado${tope > 1 ? 's' : ''} con esta respuesta</div>` : '';
+            return tope ? `<div style="font-size:11px;color:#5B21B6;margin-top:4px;">📎 Al enviarla se adjuntan ${tope} archivo${tope > 1 ? 's' : ''} guardado${tope > 1 ? 's' : ''} con esta respuesta</div>` : '';
           })()}
           <span class="ia-sugerencia-usar">Usar respuesta →</span>
         </div>` : ''}

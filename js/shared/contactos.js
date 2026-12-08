@@ -113,7 +113,7 @@ function pintarLista() {
       <thead><tr><th>Contacto</th><th>Red</th><th>Seguidores</th><th>Te sigue</th><th>Último mensaje</th><th>Etiquetas</th><th>Promociones</th></tr></thead>
       <tbody>${visibles.map(fila).join('')}</tbody>
     </table></div>
-    <p class="mi-tile-nota">${visibles.length} de ${lista.length} contactos${lista.length > visibles.length ? ` · <button class="cm-link" style="color:var(--indigo,#4f46e5);" data-accion="mas">Ver más</button>` : ''}</p>`;
+    <p class="mi-tile-nota">${visibles.length} de ${lista.length} contactos${lista.length > visibles.length ? ` · <button class="cm-link" style="color:var(--indigo,#6D28D9);" data-accion="mas">Ver más</button>` : ''}</p>`;
   div.querySelectorAll('[data-avatar]').forEach(sp => {
     const url = sp.dataset.avatar;
     if (!/^https:\/\//.test(url)) return;
@@ -138,7 +138,7 @@ function fila(c) {
     <td>${sigue}</td>
     <td>${s(hace(c.last_inbound_at))}${abierta(c) ? ' <span class="badge badge-green" title="Puede recibir una promoción ahora">24 h</span>' : ''}</td>
     <td><div class="ct-tags">${tags.map(t => `<span class="ct-tag">${s(t)}<button class="cm-link" data-accion="quitar-tag" data-cliente="${c.customer?.id}" data-tag="${s(t)}" aria-label="Quitar etiqueta ${s(t)}">✕</button></span>`).join('')}
-      ${c.customer ? `<button class="cm-link" style="color:var(--indigo,#4f46e5);" data-accion="agregar-tag" data-cliente="${c.customer.id}">+ etiqueta</button>` : ''}</div></td>
+      ${c.customer ? `<button class="cm-link" style="color:var(--indigo,#6D28D9);" data-accion="agregar-tag" data-cliente="${c.customer.id}">+ etiqueta</button>` : ''}</div></td>
     <td>${c.customer ? `<label class="cm-control" title="Si la persona pidió no recibir promociones"><input type="checkbox" data-optout="${c.customer.id}" ${c.customer.promo_opt_out ? 'checked' : ''}> No enviar</label>` : ''}</td>
   </tr>`;
 }

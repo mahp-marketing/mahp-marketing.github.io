@@ -1,6 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#6366f1"/>
-  <rect x="14" y="34" width="9" height="18" rx="2" fill="#ffffff"/>
-  <rect x="27.5" y="24" width="9" height="28" rx="2" fill="#ffffff"/>
-  <rect x="41" y="14" width="9" height="38" rx="2" fill="#ffffff"/>
+  <!-- Favicon: símbolo de MAHP sobre el fondo oscuro de la marca (#2A2E38). -->
+  <defs>
+    <linearGradient id="g" x1="8" y1="52" x2="56" y2="8" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3B82F6"/>
+      <stop offset=".35" stop-color="#8B5CF6"/>
+      <stop offset=".7" stop-color="#EC4899"/>
+      <stop offset="1" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#2A2E38"/>
+  <g transform="translate(1 4) scale(.9)">
+    <path d="M9 50 C12.5 38 16 27.5 21.5 27.5 C27 27.5 27.5 42 33.5 42 C39 42 43 29 50.5 21.5"
+          fill="none" stroke="url(#g)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M43.5 13.5 L59 9.5 L55 25 Z" fill="#F59E0B" stroke="#F59E0B" stroke-width="2.5" stroke-linejoin="round"/>
+  </g>
 </svg>

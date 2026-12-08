@@ -136,7 +136,7 @@ function avisos() {
   } else {
     // Punto 9 de los términos: salir en cualquier momento (v48).
     partes.push(`<p class="mi-tile-nota" style="margin:0 0 8px;">✅ Tu empresa participa en la comunidad MAHP (términos versión ${s(est.terminos.version)}).
-      <button class="cm-link" style="color:var(--indigo,#4f46e5);" data-accion="ver-terminos">Ver términos</button>
+      <button class="cm-link" style="color:var(--indigo,#6D28D9);" data-accion="ver-terminos">Ver términos</button>
       ${esAdmin() ? '<button class="cm-link" data-accion="salir">Dejar de participar</button>' : ''}</p>`);
   }
   return partes.join('');
@@ -247,7 +247,7 @@ function columnaExterna() {
         <input type="text" id="insp-valor-fuente" maxlength="80" placeholder="p. ej. #cafeteria, @cuenta o una búsqueda" style="margin:0; width:auto; min-width:180px;">
         <button class="mi-actualizar" data-accion="agregar-fuente">Agregar</button>
       </div>
-      ${sugeridas.length && fuentes.length < 8 ? `<div class="mi-tile-nota">Hashtags sugeridos para tu giro: ${sugeridas.map(q => `<button class="cm-link" style="color:var(--indigo,#4f46e5);" data-accion="sugerencia" data-q="${s(q)}">+ #${s(q)}</button>`).join(' ')}</div>` : ''}` : ''}
+      ${sugeridas.length && fuentes.length < 8 ? `<div class="mi-tile-nota">Hashtags sugeridos para tu giro: ${sugeridas.map(q => `<button class="cm-link" style="color:var(--indigo,#6D28D9);" data-accion="sugerencia" data-q="${s(q)}">+ #${s(q)}</button>`).join(' ')}</div>` : ''}` : ''}
     ${est.tendencias.length ? `<div class="insp-lista" style="margin-top:8px;">${est.tendencias.map(tarjetaExterna).join('')}</div>`
       : `<p class="mi-rango">${fuentes.length ? 'Sin resultados todavía: pulsa ↻ Actualizar o espera la actualización diaria.' : 'Agrega búsquedas de YouTube o cuentas de Instagram de referencia para ver qué está funcionando.'}</p>`}
     <p class="mi-tile-nota">Contenido público con más interacción de los <strong>hashtags de Instagram</strong> de tu giro (búsqueda oficial de Instagram; requiere la aprobación de Meta "Instagram Public Content Access"), de las cuentas de Instagram que elijas y, opcional, de YouTube Shorts. Instagram no da visualizaciones ni autor del contenido por hashtag. Los buscadores de Facebook y TikTok no permiten acceso a apps.</p>`;

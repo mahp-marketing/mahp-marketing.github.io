@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="MAHP">
+  <!-- Símbolo de MAHP (flecha de crecimiento del logo mahp-icon-1024.png), sin fondo. -->
+  <defs>
+    <linearGradient id="mahp-g" x1="8" y1="52" x2="56" y2="8" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3B82F6"/>
+      <stop offset=".35" stop-color="#8B5CF6"/>
+      <stop offset=".7" stop-color="#EC4899"/>
+      <stop offset="1" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <path d="M9 50 C12.5 38 16 27.5 21.5 27.5 C27 27.5 27.5 42 33.5 42 C39 42 43 29 50.5 21.5"
+        fill="none" stroke="url(#mahp-g)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M43.5 13.5 L59 9.5 L55 25 Z" fill="#F59E0B" stroke="#F59E0B" stroke-width="2.5" stroke-linejoin="round"/>
+</svg>
