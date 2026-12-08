@@ -204,6 +204,8 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 - **`predictive_settings`:** ajustes del calendario (admin/director).
 - **`get_predictive_accuracy(company_id, days)`:** security invoker; precisión real, Brier, acierto direccional, pendientes y la última validación retroactiva.
 
+**v56:** `trend_sources_limite` permite 20 fuentes por empresa (antes 8), de ellas máximo 5 `youtube_busqueda`.
+
 **v55 (hashtags recomendados, RFC-003):**
 - **`hashtag_metrics`** (pk `tag`): `top_n`, `mediana_interacciones`, `p75_interacciones`, `recientes_7d`, `nuevas_24h`, `reels_pct`, `error`, `measured_at`. Dato público del hashtag, compartido entre empresas; lectura para cualquier usuario autenticado, escritura solo de la función.
 - **`hashtag_queries`**: `ig_user_id`, `tag`, `queried_at`. Lleva la cuenta del límite de Meta (30 hashtags distintos por cuenta en 7 días). Sin acceso desde el navegador.

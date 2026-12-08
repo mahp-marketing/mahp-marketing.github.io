@@ -37,6 +37,7 @@ const ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_API_KEY') ?? '';
 const YOUTUBE_KEY = Deno.env.get('YOUTUBE_API_KEY') ?? '';
 const GRAPH = 'https://graph.facebook.com/v26.0';
 const ESPERA_MS = 30 * 60_000;
+const CONCURRENCIA = 4;
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -117,7 +118,10 @@ async function deHashtagInstagram(svc: SupabaseClient, companyId: number, tag: s
 async function actualizarEmpresa(svc: SupabaseClient, companyId: number) {
   const { data: fuentes } = await svc.from('trend_sources').select('id, kind, value').eq('company_id', companyId).eq('active', true);
   let total = 0;
-  for (const f of fuentes ?? []) {
+  // Hasta 20 fuentes por empresa (v56): se consultan de 4 en 4 para no pasar los 150 s.
+  const lista = fuentes ?? [];
+  for (let i = 0; i < lista.length; i += CONCURRENCIA) {
+    await Promise.all(lista.slice(i, i + CONCURRENCIA).map(async (f: any) => {
     let filas: Tendencia[] = [];
     let error: string | null = null;
     try {
@@ -143,6 +147,7 @@ async function actualizarEmpresa(svc: SupabaseClient, companyId: number) {
       else total += filas.length;
     }
     await svc.from('trend_sources').update({ last_run_at: new Date().toISOString(), last_error: error }).eq('id', f.id);
+    }));
   }
   // Limpieza: lo publicado hace más de 45 días ya no es tendencia.
   await svc.from('external_trends').delete().eq('company_id', companyId).lt('published_at', new Date(Date.now() - 45 * 86_400_000).toISOString());

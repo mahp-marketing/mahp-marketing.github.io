@@ -41,6 +41,8 @@ const SUGERENCIAS = {
   automotriz: ['tallermecanico', 'autosmexico'],
   otro: ['negociolocal', 'emprendedoresmexicanos'],
 };
+// Fuentes por empresa (v56; antes 8). La base lo valida igual.
+const MAX_FUENTES = 20;
 const FUENTE = { instagram_hashtag: '#', instagram_cuenta: '📸', youtube_busqueda: '▶ YouTube' };
 const fmt = n => (n == null ? '—' : Number(n).toLocaleString('es-MX', { maximumFractionDigits: 1 }));
 const compacto = n => (n == null ? '—' : Number(n).toLocaleString('es-MX', { notation: 'compact', maximumFractionDigits: 1 }));
@@ -80,7 +82,7 @@ async function cargarExternas() {
   const [{ data: fuentes }, { data: tendencias }, { data: hashtags }, { data: corridas }] = await Promise.all([
     sb.from('trend_sources').select('id, kind, value, active, last_error, last_run_at').eq('company_id', est.companyId).order('created_at'),
     sb.from('external_trends').select('id, platform, author, title, title_es, thumbnail_url, url, published_at, metrics, engagement, per_day, score, analysis')
-      .eq('company_id', est.companyId).is('hidden_at', null).order('score', { ascending: false }).limit(10),
+      .eq('company_id', est.companyId).is('hidden_at', null).order('score', { ascending: false }).limit(20),
     sb.from('hashtag_recommendations').select('tag, capa, motivo, relevancia, popularidad, tendencia, geo, aprendizaje, score, categoria, medido, evidencia, computed_at')
       .eq('company_id', est.companyId).order('score', { ascending: false }),
     sb.from('hashtag_runs').select('created_at, trigger, propuestas, medidos, usados_semana, aviso, error')
@@ -253,13 +255,14 @@ function columnaExterna() {
     <div class="insp-col-cab"><h3>🔥 Tendencias externas</h3>
       ${editaFuentes() && fuentes.length ? '<button class="mi-actualizar" data-accion="actualizar-externas">↻ Actualizar</button>' : ''}</div>
     <div class="insp-fuentes">${fuentes.map(chip).join('') || '<span class="mi-tile-nota">Aún no sigues ninguna fuente.</span>'}</div>
+    ${fuentes.length ? `<p class="mi-tile-nota">${fuentes.length} de ${MAX_FUENTES} fuentes. Instagram permite consultar 30 hashtags distintos por semana: si quitas y agregas muchos en pocos días, los nuevos pueden esperar hasta la semana siguiente.</p>` : ''}
     ${errores.length ? `<p class="mi-tile-nota" style="color:#c2410c;">⚠️ ${errores.map(f => `${s(f.value)}: ${s(f.last_error)}`).join(' · ')}</p>` : ''}
     ${editaFuentes() ? `<div class="mi-filtros" style="margin:6px 0;">
         <select id="insp-tipo-fuente" style="margin:0; width:auto;"><option value="instagram_hashtag"># Hashtag de Instagram</option><option value="instagram_cuenta">📸 Cuenta de Instagram</option><option value="youtube_busqueda">▶ Búsqueda en YouTube Shorts</option></select>
         <input type="text" id="insp-valor-fuente" maxlength="80" placeholder="p. ej. #cafeteria, @cuenta o una búsqueda" style="margin:0; width:auto; min-width:180px;">
         <button class="mi-actualizar" data-accion="agregar-fuente">Agregar</button>
       </div>
-      ${sugeridas.length && fuentes.length < 8 && !est.hashtags.length ? `<div class="mi-tile-nota">Hashtags sugeridos para tu giro: ${sugeridas.map(q => `<button class="cm-link" style="color:var(--indigo,#6D28D9);" data-accion="sugerencia" data-q="${s(q)}">+ #${s(q)}</button>`).join(' ')}</div>` : ''}` : ''}
+      ${sugeridas.length && fuentes.length < MAX_FUENTES && !est.hashtags.length ? `<div class="mi-tile-nota">Hashtags sugeridos para tu giro: ${sugeridas.map(q => `<button class="cm-link" style="color:var(--indigo,#6D28D9);" data-accion="sugerencia" data-q="${s(q)}">+ #${s(q)}</button>`).join(' ')}</div>` : ''}` : ''}
     ${est.tendencias.length ? `<div class="insp-lista" style="margin-top:8px;">${est.tendencias.map(tarjetaExterna).join('')}</div>`
       : `<p class="mi-rango">${fuentes.length ? 'Sin resultados todavía: pulsa ↻ Actualizar o espera la actualización diaria.' : 'Agrega búsquedas de YouTube o cuentas de Instagram de referencia para ver qué está funcionando.'}</p>`}
     <p class="mi-tile-nota">Contenido público con más interacción de los <strong>hashtags de Instagram</strong> de tu giro (búsqueda oficial de Instagram; requiere la aprobación de Meta "Instagram Public Content Access"), de las cuentas de Instagram que elijas y, opcional, de YouTube Shorts. Instagram no da visualizaciones ni autor del contenido por hashtag. Los buscadores de Facebook y TikTok no permiten acceso a apps.</p>`;
@@ -306,7 +309,7 @@ const tagFuente = v => String(v ?? '').trim().replace(/^#+/, '').toLowerCase().n
 function filaHashtag(h) {
   const ev = h.evidencia ?? {};
   const siguiendo = est.fuentes.some(f => f.kind === 'instagram_hashtag' && tagFuente(f.value) === tagFuente(h.tag));
-  const lleno = est.fuentes.length >= 8;
+  const lleno = est.fuentes.length >= MAX_FUENTES;
   const abierto = est.hashAbiertos.has(h.tag);
   const comp = [['Relevancia con tu giro', h.relevancia, '40 %'], ['Popularidad', h.popularidad, '30 %'], ['Tendencia actual', h.tendencia, '20 %'], ['Afinidad con tu ciudad', h.geo, '10 %']];
   return `<li class="hash-fila">
@@ -364,7 +367,7 @@ function panelHashtags() {
     </div>
     ${est.industria ? `<p class="mi-tile-nota">Para ${s(GIROS[est.industria] ?? est.industria)}${est.ciudad ? ` · ${s(est.ciudad)}` : ''}${run && !run.error ? ` · ${s(new Date(run.created_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}` : ''}</p>` : ''}
     ${run?.aviso ? `<p class="mi-tile-nota hash-aviso">⚠️ ${s(run.aviso)}</p>` : ''}
-    ${editaFuentes() && est.hashtags.length && est.fuentes.length >= 8 ? '<p class="mi-tile-nota hash-aviso">Ya sigues 8 fuentes, el máximo. Para agregar un hashtag, primero quita una fuente con la ✕ en Tendencias externas.</p>' : ''}
+    ${editaFuentes() && est.hashtags.length && est.fuentes.length >= MAX_FUENTES ? '<p class="mi-tile-nota hash-aviso">Ya sigues 20 fuentes, el máximo. Para agregar un hashtag, primero quita una fuente con la ✕ en Tendencias externas.</p>' : ''}
     ${cuerpo}
     <p class="mi-tile-nota">Score = relevancia con tu giro 40 % + popularidad 30 % + tendencia 20 % + ciudad 10 %, más un ajuste de ±10 por tus propios resultados. Popularidad y tendencia vienen de la búsqueda oficial de Instagram (sus publicaciones destacadas y recientes); Instagram no da vistas ni el total de publicaciones de un hashtag.${run?.usados_semana != null ? ` Consultas de Instagram esta semana: ${run.usados_semana} de 30.` : ''}</p>
   </aside>`;
@@ -482,8 +485,8 @@ async function manejarClic(e) {
   }
   if (accion === 'recalcular-hashtags') { b.disabled = true; await recalcularHashtags(); return; }
   if (accion === 'agregar-hashtag') {
-    if (est.fuentes.length >= 8) {
-      showToast('Ya sigues 8 fuentes, el máximo. Quita una con la ✕ en Tendencias externas y vuelve a intentar.', 'error');
+    if (est.fuentes.length >= MAX_FUENTES) {
+      showToast('Ya sigues 20 fuentes, el máximo. Quita una con la ✕ en Tendencias externas y vuelve a intentar.', 'error');
       return;
     }
     b.disabled = true;

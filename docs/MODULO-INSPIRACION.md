@@ -81,7 +81,7 @@
 
 ## 8. Fase 3 — Tendencias externas (v49)
 
-- **Fuentes.** Cada empresa sigue hasta 8 fuentes en `trend_sources`. Las agregan y quitan el admin y el director; leen todos los miembros. Hay dos tipos:
+- **Fuentes.** Cada empresa sigue hasta 20 fuentes en `trend_sources` (v56; antes 8), de ellas máximo 5 búsquedas de YouTube. Las agregan y quitan el admin y el director; leen todos los miembros. Hay dos tipos:
   - **Búsqueda en YouTube Shorts:** YouTube Data API v3 con la clave `YOUTUBE_API_KEY`, guardada como secreto de Supabase.
     - `search.list`: videos cortos de los últimos 14 días, región MX, en español, ordenados por visualizaciones, hasta 15 por búsqueda.
     - `videos.list`: estadísticas y duración; solo Shorts de 3 min o menos.

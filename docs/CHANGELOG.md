@@ -10,6 +10,13 @@
 
 ---
 
+## 2026-12-08 — Producto: hasta 20 fuentes de tendencias (v56)
+
+- **Pedido del PO:** seguir al menos 20 fuentes (antes 8).
+- **[DB]** `supabase_schema_v56.sql`: el trigger `trend_sources_limite` permite 20 fuentes por empresa, de ellas máximo 5 búsquedas de YouTube (cada búsqueda gasta 100 de las 10 000 unidades diarias que comparte la plataforma).
+- **Función `tendencias`:** consulta las fuentes de 4 en 4 para que la actualización diaria no pase de 150 s.
+- **UI:** contador "N de 20 fuentes", aviso del límite semanal de Meta (30 hashtags distintos por cuenta), 20 tendencias visibles (antes 10); "+ Agregar" del panel de hashtags explica qué hacer cuando ya no caben más fuentes, en vez de quedar deshabilitado sin aviso.
+
 ## 2026-12-08 — Producto: #️⃣ Hashtags recomendados (v55, RFC-003)
 
 - **Decisiones del PO:** los 6 puntos de RFC-003; sin scraping (vistas → interacciones); la medición pública de cada hashtag se comparte entre empresas.
