@@ -1,4 +1,4 @@
-// #️⃣ Motor inteligente de descubrimiento de hashtags (v55 → v57, RFC-003).
+// #️⃣ Motor inteligente de descubrimiento de hashtags (v55 → v59, RFC-003).
 //
 // Formas de llamarla:
 //   * pg_cron los lunes: { modo: 'semanal' } + x-cron-secret → recalcula las
@@ -14,6 +14,10 @@
 // calcula compatibilidad, crecimiento y score (40/30/20/10 + aprendizaje
 // propio ±10). El aprendizaje por industria (≥ 3 negocios que comparten)
 // se guarda en hashtag_industry_performance.
+// v59 Hashtag Opportunities: además del score, un Opportunity Score
+// (35/25/20/10/10) con competencia estimada, etiqueta y probabilidad de
+// crecimiento a 30 días (≥ 4 semanas de historia). Las predicciones se
+// guardan y el cron las compara con lo que pasó.
 // Nunca se hace scraping ni se simula la app de Instagram.
 // Se despliega con --no-verify-jwt; la autorización se valida aquí.
 // deno-lint-ignore-file no-explicit-any
@@ -24,9 +28,10 @@ import { costoMaximoUsd, costoUsd } from '../_shared/ai/models.ts';
 import { escaparDatos, estimarTokens } from '../_shared/ai/context.ts';
 import { calcularIndices, normalizarAjustes } from '../_shared/ai/contenido.ts';
 import {
-  type Coocurrente, crecimiento, elegirParaMedir, ESQUEMA_HASHTAGS, type Evidencia, evidenciaPropia, evidenciaRed, type Grupo, hashtagsVirales,
-  type Medicion, medir, MIN_USOS_APRENDIZAJE, normalizarTag, type Propuesta, recomendar, rendimientoIndustria, SISTEMA_HASHTAGS,
-  validarPropuesta, VIGENCIA_MEDICION_DIAS,
+  type Afinidad, type Coocurrente, crecimiento, elegirParaMedir, ESQUEMA_HASHTAGS, type Evidencia, evidenciaPropia, evidenciaRed, type Grupo,
+  type GrupoIA, GRUPOS_IA, hashtagsVirales, HORIZONTE_DIAS, MAX_SEGUIMIENTO, type Medicion, medir, MIN_USOS_APRENDIZAJE, normalizarTag,
+  prediccionCrecimiento, type Propuesta, recomendar, rendimientoIndustria, SISTEMA_HASHTAGS, subidasSeguidas, validarPropuesta,
+  VIGENCIA_MEDICION_DIAS, VIGENCIA_MEDICION_HORAS,
 } from '../_shared/ai/hashtags.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -184,7 +189,7 @@ async function medirHashtag(ig: { page_id: string; page_access_token: string }, 
     user_id: ig.page_id, limit: '50', fields: campos, access_token: ig.page_access_token })}`);
   const [top, rec] = await Promise.all([
     pedir('top_media', 'like_count,comments_count,timestamp,media_type,caption'),
-    pedir('recent_media', 'timestamp').catch(() => ({ data: [] })),
+    pedir('recent_media', 'like_count,comments_count,timestamp').catch(() => ({ data: [] })),
   ]);
   return medir(top.data ?? [], rec.data ?? [], Date.now(), tag);
 }
@@ -197,7 +202,7 @@ function lunesDe(dias = 0) {
   d.setUTCDate(d.getUTCDate() - ((dow + 6) % 7));
   return d.toISOString().slice(0, 10);
 }
-const CAPA_DE: Record<Grupo, number | null> = { industria: 1, complementarios: 2, tendencias: 2, estacionales: 3, geograficos: 3, emergentes: null };
+const CAPA_DE: Record<Grupo, number | null> = { industria: 1, micronicho: 2, complementarios: 2, tendencias: 2, estacionales: 3, geograficos: 3, emergentes: null };
 
 // ── Cálculo de una empresa ──────────────────────────────────────────
 async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual' | 'cron', userId: string | null) {
@@ -211,7 +216,7 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
     eventosProximos(svc, companyId, empresa.city, empresa.state),
     svc.from('trend_sources').select('value').eq('company_id', companyId).eq('kind', 'instagram_hashtag').eq('active', true),
     svc.from('company_meta_pages').select('page_id, page_access_token').eq('company_id', companyId).eq('channel', 'instagram').eq('active', true).maybeSingle(),
-    svc.from('hashtag_recommendations').select('tag').eq('company_id', companyId).eq('medido', true),
+    svc.from('hashtag_recommendations').select('tag, grupo, motivo, geo, oportunidad, score, evidencia').eq('company_id', companyId).eq('medido', true),
   ]);
   const siguiendo = (fuentes ?? []).map((f: any) => normalizarTag(f.value)).filter(Boolean) as string[];
   const buenosPropios = [...propia.entries()].filter(([, v]) => v.n >= 2).sort((a, b) => b[1].indice - a[1].indice).slice(0, 12);
@@ -248,6 +253,15 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
       propuestas.push({ tag, grupo: 'industria', afinidad: 'alta', local: false, motivo: `Le funciona a ${v.empresas} negocios de tu giro en la comunidad MAHP.` });
     }
   }
+  // Seguimiento: los mejores medidos la semana pasada siguen aunque la IA no
+  // los repita, para medir su crecimiento semana a semana (v59).
+  const arrastre = [...(previas ?? [])].sort((a: any, b: any) => (b.oportunidad ?? b.score ?? 0) - (a.oportunidad ?? a.score ?? 0));
+  for (const pr of arrastre.slice(0, MAX_SEGUIMIENTO)) {
+    if (propuestas.some((p) => p.tag === pr.tag)) continue;
+    const grupo: GrupoIA = GRUPOS_IA.includes(pr.grupo) ? pr.grupo : 'industria';
+    const afinidad: Afinidad = ['directa', 'alta', 'media'].includes(pr.evidencia?.afinidad) ? pr.evidencia.afinidad : 'alta';
+    propuestas.push({ tag: pr.tag, grupo, afinidad, local: (pr.geo ?? 0) >= 80, motivo: pr.motivo ?? '' });
+  }
   if (propuestas.length < 5) {
     await svc.from('hashtag_runs').insert({ ...log, propuestas: propuestas.length, error: 'La IA propuso muy pocos hashtags válidos.', cost_usd: r.costo });
     return { error: 'La IA propuso muy pocos hashtags válidos. Intenta de nuevo.', status: 502 };
@@ -261,18 +275,25 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
   // 3. Medición con Instagram, sin pasar el límite semanal de Meta.
   const tags = propuestas.map((p) => p.tag);
   const hace7 = new Date(Date.now() - VIGENCIA_MEDICION_DIAS * 86_400_000).toISOString();
-  const { data: cache } = await svc.from('hashtag_metrics').select('tag, measured_at').in('tag', tags);
-  // Medido hace menos de 7 días (aunque no haya tenido resultados): no se vuelve a gastar cupo.
-  const vigentes = new Set((cache ?? []).filter((m: any) => m.measured_at >= hace7).map((m: any) => m.tag));
+  const vigencia = new Date(Date.now() - VIGENCIA_MEDICION_HORAS * 3600_000).toISOString();
+  const semana = lunesDe();
+  const [{ data: cache }, { data: conHistoria }] = await Promise.all([
+    svc.from('hashtag_metrics').select('tag, measured_at').in('tag', tags),
+    svc.from('hashtag_metrics_history').select('tag').in('tag', tags).lt('semana', semana).gte('semana', lunesDe(-21)),
+  ]);
+  // Medido hace menos de ~5.5 días (aunque no haya tenido resultados): no se vuelve a gastar cupo.
+  const vigentes = new Set((cache ?? []).filter((m: any) => m.measured_at >= vigencia).map((m: any) => m.tag));
+  const seguimiento = new Set<string>((conHistoria ?? []).map((h: any) => h.tag));
   let usados = new Set<string>(siguiendo);
   let avisoMeta: string | null = null;
   let medidos = 0;
-  const semana = lunesDe();
   if (ig) {
     const { data: consultas } = await svc.from('hashtag_queries').select('tag').eq('ig_user_id', ig.page_id).gte('queried_at', hace7);
     usados = new Set([...usados, ...(consultas ?? []).map((q: any) => q.tag)]);
-    const compatDe = (p: Propuesta) => recomendar(p, evDe(p.tag), null, empresa.city, empresa.state).compatibilidad + (viralN.get(p.tag) ? 5 : 0);
-    for (const tag of elegirParaMedir(propuestas.map((p) => ({ tag: p.tag, relevancia: compatDe(p) })), vigentes, usados)) {
+    // Los micro nichos se priorizan: son la apuesta de oportunidad (v59).
+    const compatDe = (p: Propuesta) => recomendar(p, evDe(p.tag), null, empresa.city, empresa.state).compatibilidad
+      + (viralN.get(p.tag) ? 5 : 0) + (p.grupo === 'micronicho' ? 8 : 0);
+    for (const tag of elegirParaMedir(propuestas.map((p) => ({ tag: p.tag, relevancia: compatDe(p) })), vigentes, usados, seguimiento)) {
       if (!usados.has(tag)) await svc.from('hashtag_queries').insert({ ig_user_id: ig.page_id, tag });
       usados.add(tag);
       try {
@@ -281,7 +302,8 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
         await svc.from('hashtag_metrics').upsert({ tag, ...m, coocurrentes: m.coocurrentes ?? [], error: m.top_n ? null : 'Sin publicaciones destacadas', measured_at: ahoraIso });
         if (m.top_n) {
           await svc.from('hashtag_metrics_history').upsert({
-            tag, semana, top_n: m.top_n, mediana_interacciones: m.mediana_interacciones, recientes_7d: m.recientes_7d, nuevas_24h: m.nuevas_24h, measured_at: ahoraIso,
+            tag, semana, top_n: m.top_n, mediana_interacciones: m.mediana_interacciones, recientes_7d: m.recientes_7d, nuevas_24h: m.nuevas_24h,
+            p25_interacciones: m.p25_interacciones ?? null, mediana_recientes: m.mediana_recientes ?? null, measured_at: ahoraIso,
           });
         }
         medidos++;
@@ -299,24 +321,39 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
   const [{ data: medidas }, { data: historia }] = await Promise.all([
     svc.from('hashtag_metrics').select('*').in('tag', tags).gte('measured_at', hace7).is('error', null),
     svc.from('hashtag_metrics_history').select('tag, semana, mediana_interacciones').in('tag', tags)
-      .lt('semana', semana).gte('semana', lunesDe(-21)).order('semana', { ascending: false }),
+      .lte('semana', semana).gte('semana', lunesDe(-70)).order('semana', { ascending: true }),
   ]);
+  // Serie semanal (más vieja primero) y la semana anterior más reciente.
+  const serie = new Map<string, number[]>();
   const anterior = new Map<string, number>();
-  for (const h of historia ?? []) if (!anterior.has(h.tag) && h.mediana_interacciones != null) anterior.set(h.tag, Number(h.mediana_interacciones));
+  for (const h of historia ?? []) {
+    if (h.mediana_interacciones == null) continue;
+    serie.set(h.tag, [...(serie.get(h.tag) ?? []), Number(h.mediana_interacciones)]);
+    if (h.semana < semana) anterior.set(h.tag, Number(h.mediana_interacciones));
+  }
   const porTag = new Map((medidas ?? []).map((m: any) => [m.tag, {
     top_n: m.top_n, mediana_interacciones: m.mediana_interacciones == null ? null : Number(m.mediana_interacciones),
     p75_interacciones: m.p75_interacciones == null ? null : Number(m.p75_interacciones),
     recientes_7d: m.recientes_7d, nuevas_24h: m.nuevas_24h, reels_pct: m.reels_pct,
+    p25_interacciones: m.p25_interacciones == null ? null : Number(m.p25_interacciones),
+    mediana_recientes: m.mediana_recientes == null ? null : Number(m.mediana_recientes), recientes_n: m.recientes_n ?? 0,
   } as Medicion]));
+  const predicciones: any[] = [];
+  const horizonte = new Date(Date.parse(`${fechaMx()}T12:00:00Z`) + HORIZONTE_DIAS * 86_400_000).toISOString().slice(0, 10);
   const ahora = new Date().toISOString();
   const filas = propuestas.map((p) => {
     const m = porTag.get(p.tag) ?? null;
-    const rec = recomendar(p, evDe(p.tag), m, empresa.city, empresa.state, crecimiento(m?.mediana_interacciones ?? null, anterior.get(p.tag) ?? null));
+    const s = serie.get(p.tag) ?? [];
+    const rec = recomendar(p, evDe(p.tag), m, empresa.city, empresa.state, crecimiento(m?.mediana_interacciones ?? null, anterior.get(p.tag) ?? null), subidasSeguidas(s));
+    const pred = rec.medido ? prediccionCrecimiento(s) : null;
+    if (pred) predicciones.push({ tag: p.tag, semana, prob: pred.prob, confianza: pred.confianza, semanas: pred.semanas, base_mediana: s[s.length - 1], horizonte });
     return {
       company_id: companyId, tag: rec.tag, grupo: rec.grupo, capa: CAPA_DE[rec.grupo], motivo: rec.motivo,
       relevancia: rec.compatibilidad, compatibilidad: rec.compatibilidad, popularidad: rec.popularidad, tendencia: rec.tendencia,
       crecimiento: rec.crecimiento, nivel_tendencia: rec.nivel_tendencia, geo: rec.geo, aprendizaje: rec.aprendizaje,
       score: rec.score, categoria: rec.categoria, medido: rec.medido, viral_n: rec.evidencia.viral_n, evidencia: rec.evidencia, computed_at: ahora,
+      oportunidad: rec.oportunidad, competencia: rec.competencia, engagement_reciente: rec.engagement_reciente, etiqueta: rec.etiqueta,
+      prob_crecimiento: pred?.prob ?? null, confianza: pred?.confianza ?? null, semanas_historia: rec.medido ? s.length : null,
     };
   });
   await svc.from('hashtag_recommendations').delete().eq('company_id', companyId);
@@ -325,11 +362,44 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
     await svc.from('hashtag_runs').insert({ ...log, propuestas: filas.length, medidos, error: error.message, cost_usd: r.costo });
     return { error: 'No se pudieron guardar las recomendaciones.', status: 500 };
   }
+  // Una predicción por hashtag y semana (compartida): el cron la compara con lo que pasó.
+  if (predicciones.length) await svc.from('hashtag_growth_predictions').upsert(predicciones, { onConflict: 'tag,semana', ignoreDuplicates: true });
   await svc.from('hashtag_runs').insert({ ...log, propuestas: filas.length, medidos, usados_semana: ig ? usados.size : null, cost_usd: r.costo, aviso: avisoMeta });
   return { ok: true, propuestas: filas.length, medidos, aviso: avisoMeta, usados_semana: ig ? usados.size : null };
 }
 
+/**
+ * Cierra las predicciones cuyo horizonte ya pasó: compara la base con la
+ * primera medición semanal desde el horizonte (si el hashtag se siguió midiendo).
+ */
+async function resolverPredicciones(svc: SupabaseClient) {
+  const { data: abiertas } = await svc.from('hashtag_growth_predictions').select('tag, semana, base_mediana, horizonte')
+    .is('resolved_at', null).lte('horizonte', fechaMx()).limit(500);
+  if (!abiertas?.length) return 0;
+  const desde = abiertas.reduce((a: string, p: any) => (p.horizonte < a ? p.horizonte : a), abiertas[0].horizonte);
+  const { data: hist } = await svc.from('hashtag_metrics_history').select('tag, semana, mediana_interacciones')
+    .in('tag', [...new Set(abiertas.map((p: any) => p.tag))]).gte('semana', lunesDe(-7 - Math.round((Date.now() - Date.parse(desde)) / 86_400_000)))
+    .order('semana', { ascending: true });
+  let n = 0;
+  for (const p of abiertas) {
+    const h = (hist ?? []).find((x: any) => x.tag === p.tag && x.semana >= lunesDeFecha(p.horizonte) && x.mediana_interacciones != null);
+    if (!h) continue;
+    const actual = Number(h.mediana_interacciones);
+    await svc.from('hashtag_growth_predictions').update({ actual_mediana: actual, crecio: actual > Number(p.base_mediana), resolved_at: new Date().toISOString() })
+      .eq('tag', p.tag).eq('semana', p.semana);
+    n++;
+  }
+  return n;
+}
+
+function lunesDeFecha(f: string) {
+  const d = new Date(`${f}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
 async function semanal(svc: SupabaseClient, inicio: number) {
+  try { await resolverPredicciones(svc); } catch (e) { console.warn('[hashtags] predicciones', (e as Error).message); }
   const { data: empresas } = await svc.from('companies').select('id').eq('active', true).not('industry', 'is', null);
   const hace6 = new Date(Date.now() - 6 * 86_400_000).toISOString();
   const { data: recientes } = await svc.from('hashtag_runs').select('company_id').gte('created_at', hace6).is('error', null);

@@ -12,10 +12,10 @@
 // da vistas ni el total de publicaciones; por eso se usan interacciones.
 // "Emergentes" lo decide el código (crecimiento semana a semana).
 
-export type Grupo = 'industria' | 'complementarios' | 'tendencias' | 'estacionales' | 'geograficos' | 'emergentes';
+export type Grupo = 'industria' | 'micronicho' | 'complementarios' | 'tendencias' | 'estacionales' | 'geograficos' | 'emergentes';
 export type GrupoIA = Exclude<Grupo, 'emergentes'>;
 export type Afinidad = 'directa' | 'alta' | 'media';
-export const GRUPOS_IA: GrupoIA[] = ['industria', 'complementarios', 'tendencias', 'estacionales', 'geograficos'];
+export const GRUPOS_IA: GrupoIA[] = ['industria', 'micronicho', 'complementarios', 'tendencias', 'estacionales', 'geograficos'];
 
 export interface Propuesta { tag: string; grupo: GrupoIA; afinidad: Afinidad; local: boolean; motivo: string }
 
@@ -29,6 +29,9 @@ export interface Medicion {
   nuevas_24h: number;              // publicaciones recientes (tope 50 de Meta)
   reels_pct: number | null;
   coocurrentes?: Coocurrente[];    // otros hashtags en las destacadas, con sus interacciones
+  p25_interacciones?: number | null;  // barrera de entrada a las destacadas (v59)
+  mediana_recientes?: number | null;  // interacciones típicas de una publicación reciente (v59)
+  recientes_n?: number;               // publicaciones recientes con interacciones (v59)
 }
 
 export interface Evidencia {
@@ -47,14 +50,20 @@ export interface Recomendacion {
   evidencia: Evidencia & {
     semantica: number; historica: number | null; similares: number | null; engagement: number | null;
     mediana_interacciones: number | null; nuevas_24h: number | null; recientes_7d: number | null; top_n: number | null;
+    afinidad?: Afinidad; p25_interacciones?: number | null; mediana_recientes?: number | null;
+    crecimiento_pts?: number | null; competencia_inv?: number | null; engagement_reciente?: number | null;
   };
+  // Hashtag Opportunities (v59)
+  oportunidad: number | null; competencia: Competencia | null; engagement_reciente: number | null; etiqueta: Etiqueta | null;
 }
 
 export const PESOS = { compatibilidad: 0.4, popularidad: 0.3, tendencia: 0.2, geo: 0.1 } as const;
 export const PESOS_COMPAT = { semantica: 0.5, historica: 0.2, similares: 0.15, engagement: 0.15 } as const;
 export const LIMITE_META_SEMANA = 30;       // hashtags distintos por cuenta en 7 días
 export const MARGEN_CUOTA = 3;              // se deja libre para fuentes nuevas
-export const MAX_MEDIR = 10;                // mediciones por empresa y semana
+export const MAX_MEDIR = 14;                // mediciones por empresa y semana (v59: antes 10)
+export const MAX_SEGUIMIENTO = 8;           // de ellas, se vuelven a medir cada semana para tener crecimiento
+export const VIGENCIA_MEDICION_HORAS = 6 * 24 - 12;  // el cron del lunes siguiente ya la vuelve a medir
 export const VIGENCIA_MEDICION_DIAS = 7;
 export const MIN_USOS_APRENDIZAJE = 3;
 export const TOPE_APRENDIZAJE = 10;
@@ -87,7 +96,7 @@ const acota = (x: number) => Math.max(0, Math.min(100, Math.round(x)));
 
 // ── Compatibilidad con la industria ─────────────────────────────────
 const SEMANTICA: Record<Afinidad, number> = { directa: 100, alta: 80, media: 55 };
-const AJUSTE_GRUPO: Record<GrupoIA, number> = { industria: 0, complementarios: -5, tendencias: -5, estacionales: -10, geograficos: -10 };
+const AJUSTE_GRUPO: Record<GrupoIA, number> = { industria: 0, micronicho: 0, complementarios: -5, tendencias: -5, estacionales: -10, geograficos: -10 };
 
 /** Promedio ponderado que reparte el peso de los componentes sin dato. */
 function ponderar(partes: [number | null, number][]): number {
@@ -187,9 +196,13 @@ export function coocurrencias(top: MediaMeta[], propio: string, max = 15): Coocu
   return [...acc.values()].filter((c) => c.n >= 2).sort((a, b) => b.interacciones - a.interacciones).slice(0, max);
 }
 
-export function medir(top: MediaMeta[], recientes: { timestamp?: string }[], ahora = Date.now(), propio = ''): Medicion {
-  const inter = top.map((m) => Number(m.like_count ?? 0) + Number(m.comments_count ?? 0)).sort((a, b) => a - b);
-  const q = (p: number) => (inter.length ? inter[Math.min(inter.length - 1, Math.floor(p * (inter.length - 1) + 0.5))] : null);
+const cuantil = (xs: number[], p: number) => (xs.length ? xs[Math.min(xs.length - 1, Math.floor(p * (xs.length - 1) + 0.5))] : null);
+
+export function medir(top: MediaMeta[], recientes: MediaMeta[], ahora = Date.now(), propio = ''): Medicion {
+  const interDe = (m: MediaMeta) => Number(m.like_count ?? 0) + Number(m.comments_count ?? 0);
+  const inter = top.map(interDe).sort((a, b) => a - b);
+  const q = (p: number) => cuantil(inter, p);
+  const conInter = recientes.filter((m) => m.like_count != null || m.comments_count != null).map(interDe).sort((a, b) => a - b);
   const hace = (ts?: string) => (ts ? ahora - Date.parse(ts) : Infinity);
   return {
     top_n: top.length,
@@ -199,7 +212,104 @@ export function medir(top: MediaMeta[], recientes: { timestamp?: string }[], aho
     nuevas_24h: recientes.filter((m) => hace(m.timestamp) <= 86_400_000).length,
     reels_pct: top.length ? Math.round(100 * top.filter((m) => m.media_type === 'VIDEO').length / top.length) : null,
     coocurrentes: coocurrencias(top, propio),
+    p25_interacciones: q(0.25),
+    mediana_recientes: conInter.length >= 5 ? cuantil(conInter, 0.5) : null,
+    recientes_n: conInter.length,
   };
+}
+
+// ── Hashtag Opportunities (v59) ─────────────────────────────────────
+// No busca el hashtag más grande sino el de mejor oportunidad: compatible,
+// creciendo, con buen engagement y competencia moderada. Instagram no da el
+// total de publicaciones de un hashtag: la competencia es una estimación.
+export type Competencia = 'Baja' | 'Media' | 'Alta' | 'Muy alta';
+export type Etiqueta = 'rendimiento' | 'emergente' | 'acelerada' | 'constante' | 'saturado' | 'sobreutilizado';
+export const PESOS_OPORTUNIDAD = { compatibilidad: 0.35, crecimiento: 0.25, engagement: 0.2, geo: 0.1, competencia: 0.1 } as const;
+const REF_RECIENTE = 500;                     // interacciones de una publicación reciente que dan 100
+export const MIN_SEMANAS_PREDICCION = 4;
+export const HORIZONTE_DIAS = 30;
+
+/** Crecimiento % → puntos 0–100: −50 % o menos = 0, estable = 40, +100 % o más = 100. */
+export function puntosCrecimiento(crec: number | null): number | null {
+  if (crec == null) return null;
+  return acota(crec <= 0 ? 40 + 0.8 * crec : 40 + 0.6 * crec);
+}
+
+/** Engagement promedio: interacciones típicas de una publicación reciente con el hashtag (escala log). */
+export function engagementReciente(m: Medicion): number | null {
+  if (m.mediana_recientes == null) return null;
+  return acota(100 * Math.log10(1 + m.mediana_recientes) / Math.log10(1 + REF_RECIENTE));
+}
+
+/**
+ * Competencia estimada: volumen de publicaciones nuevas en 24 h (Meta topa en
+ * 50) y barrera de entrada a las destacadas (interacciones del cuartil bajo).
+ */
+export function competencia(m: Medicion): { nivel: Competencia; inversa: number } | null {
+  if (m.top_n < 3) return null;
+  const volumen = Math.min(1, m.nuevas_24h / 50);
+  const barreraBase = m.p25_interacciones ?? m.mediana_interacciones;
+  const barrera = barreraBase == null ? volumen : Math.min(1, Math.log10(1 + barreraBase) / Math.log10(1 + REF_POPULAR));
+  const presion = 0.5 * volumen + 0.5 * barrera;
+  const nivel: Competencia = presion >= 0.8 ? 'Muy alta' : presion >= 0.6 ? 'Alta' : presion >= 0.35 ? 'Media' : 'Baja';
+  return { nivel, inversa: acota(100 * (1 - presion)) };
+}
+
+/** Opportunity Score 0–100 (35/25/20/10/10 + aprendizaje). Sin medición de Instagram no hay score. */
+export function oportunidad(
+  compat: number, crecPts: number | null, eng: number | null, geo: number, compInv: number | null, ajuste: number,
+): number | null {
+  if (compInv == null) return null;
+  const P = PESOS_OPORTUNIDAD;
+  return acota(ponderar([[compat, P.compatibilidad], [crecPts, P.crecimiento], [eng, P.engagement], [geo, P.geo], [compInv, P.competencia]]) + ajuste);
+}
+
+/** Semanas seguidas con subida al final de la serie (más vieja primero). */
+export function subidasSeguidas(serie: number[]): number {
+  let n = 0;
+  for (let i = serie.length - 1; i > 0 && serie[i] > serie[i - 1]; i--) n++;
+  return n;
+}
+
+/** Etiqueta inteligente (primera regla que se cumple). Los resultados reales mandan sobre la estimación. */
+export function etiquetar(a: {
+  compat: number; crec: number | null; comp: Competencia | null; subidas: number;
+  propias_n: number; propias_indice: number | null; industria_empresas: number; industria_indice: number | null;
+}): Etiqueta | null {
+  if ((a.propias_n >= MIN_USOS_APRENDIZAJE && (a.propias_indice ?? 0) >= 65) ||
+      (a.industria_empresas >= MIN_EMPRESAS_INDUSTRIA && (a.industria_indice ?? 0) >= 65)) return 'rendimiento';
+  if (a.comp === 'Muy alta') return a.compat < 60 || (a.crec != null && a.crec < 0) ? 'sobreutilizado' : 'saturado';
+  if (a.compat >= 80 && a.crec != null && a.crec >= CRECIMIENTO_EMERGENTE && (a.comp === 'Baja' || a.comp === 'Media')) return 'emergente';
+  if (a.crec != null && a.crec >= 50) return 'acelerada';
+  if (a.subidas >= 3) return 'constante';
+  return null;
+}
+
+// Φ(z) (Abramowitz-Stegun 26.2.17)
+function normalCdf(z: number): number {
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const d = 0.3989422804014327 * Math.exp(-z * z / 2);
+  const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return z >= 0 ? 1 - p : p;
+}
+
+/**
+ * Probabilidad de que las interacciones sigan creciendo en 30 días, con la
+ * historia semanal (más vieja primero). Paseo aleatorio con deriva: la deriva
+ * se encoge hacia 0 con pocas semanas y la volatilidad tiene piso, para no
+ * prometer de más. Solo con ≥ 4 semanas; tope 5–95 %.
+ */
+export function prediccionCrecimiento(serie: number[]): { prob: number; confianza: 'Baja' | 'Media' | 'Alta'; semanas: number } | null {
+  const xs = serie.filter((x) => x != null && x > 0);
+  if (xs.length < MIN_SEMANAS_PREDICCION) return null;
+  const d = xs.slice(1).map((x, i) => Math.log(x / xs[i]));
+  const n = d.length;
+  const media = d.reduce((a, b) => a + b, 0) / n;
+  const sd = Math.max(0.15, Math.sqrt(d.reduce((a, b) => a + (b - media) ** 2, 0) / Math.max(1, n - 1)));
+  const deriva = media * n / (n + 3);
+  const h = HORIZONTE_DIAS / 7;
+  const prob = Math.max(5, Math.min(95, Math.round(100 * normalCdf(deriva * Math.sqrt(h) / sd))));
+  return { prob, confianza: xs.length >= 8 ? 'Alta' : xs.length >= 6 ? 'Media' : 'Baja', semanas: xs.length };
 }
 
 // ── Contenido viral relacionado (antes de recomendar) ───────────────
@@ -279,27 +389,34 @@ export function cupoDisponible(usadosSemana: Set<string>): number {
 }
 
 /**
- * Qué medir: los de mayor compatibilidad sin medición vigente. Los que ya se
- * consultaron esta semana (fuentes o mediciones previas) no gastan cupo.
+ * Qué medir: primero el seguimiento (hashtags con historia, hasta 8, para
+ * calcular su crecimiento semana a semana), luego los nuevos de mayor
+ * compatibilidad. Los que ya se consultaron en 7 días no gastan cupo.
  */
-export function elegirParaMedir(cands: { tag: string; relevancia: number }[], vigentes: Set<string>, usadosSemana: Set<string>): string[] {
+export function elegirParaMedir(
+  cands: { tag: string; relevancia: number }[], vigentes: Set<string>, usadosSemana: Set<string>, seguimiento: Set<string> = new Set(),
+): string[] {
   let cupo = cupoDisponible(usadosSemana);
   const out: string[] = [];
-  for (const c of [...cands].sort((a, b) => b.relevancia - a.relevancia)) {
-    if (vigentes.has(c.tag)) continue;
-    if (usadosSemana.has(c.tag)) { if (out.length < MAX_MEDIR) out.push(c.tag); continue; }
-    if (cupo <= 0) continue;
+  const tomar = (c: { tag: string }) => {
+    if (out.length >= MAX_MEDIR || vigentes.has(c.tag) || out.includes(c.tag)) return;
+    if (usadosSemana.has(c.tag)) { out.push(c.tag); return; }
+    if (cupo <= 0) return;
     out.push(c.tag);
     cupo--;
-  }
-  return out.slice(0, MAX_MEDIR);
+  };
+  const orden = [...cands].sort((a, b) => b.relevancia - a.relevancia);
+  orden.filter((c) => seguimiento.has(c.tag)).slice(0, MAX_SEGUIMIENTO).forEach(tomar);
+  orden.filter((c) => !seguimiento.has(c.tag)).forEach(tomar);
+  return out;
 }
 
 // ── IA: propuesta por grupos ────────────────────────────────────────
-export const MAX_PROPUESTAS = 48;
+export const MAX_PROPUESTAS = 64;
 export const SISTEMA_HASHTAGS = `Eres estratega de Instagram para negocios locales en México.
-Propón hashtags para que el negocio descubra qué contenido funciona en su nicho, en cinco grupos:
+Propón hashtags para que el negocio descubra qué contenido funciona en su nicho, en seis grupos. Busca oportunidades, no solo los más grandes:
 - industria: hashtags directos del giro (en español y los más usados en inglés);
+- micronicho: nichos derivados y específicos del giro con menos competencia (subcategoría, estilo, ocasión o subcategoría + ciudad; p. ej. para un restaurante #cocinadeautor o #brunchmexicano, no #food ni #restaurant);
 - complementarios: intereses cercanos a su cliente ideal (planes, ocasiones, estilos de vida);
 - tendencias: de la lista <hashtags_en_contenido_viral>, SOLO los que tengan relación con el negocio; descarta los genéricos sin nicho (#viral, #fyp, #explore, #reels) o de otro tema;
 - estacionales: temporada actual y eventos próximos (usa SOLO los eventos que te doy);
@@ -353,7 +470,7 @@ export function validarPropuesta(texto: string, bloqueados: Set<string> = new Se
 
 /** Arma la recomendación final de un hashtag. */
 export function recomendar(
-  p: Propuesta, ev: Evidencia, m: Medicion | null, ciudad: string | null, estado: string | null, crec: number | null = null,
+  p: Propuesta, ev: Evidencia, m: Medicion | null, ciudad: string | null, estado: string | null, crec: number | null = null, subidas = 0,
 ): Recomendacion {
   const pop = m ? popularidad(m) : null;
   const ten = m ? tendencia(m, crec) : null;
@@ -362,6 +479,14 @@ export function recomendar(
   const ajuste = aprendizaje(ev);
   const r = puntuar(c.valor, pop, ten, geo, ajuste);
   const grupo: Grupo = r.medido && crec != null && crec >= CRECIMIENTO_EMERGENTE && (m?.top_n ?? 0) >= 9 ? 'emergentes' : p.grupo;
+  const comp = r.medido && m ? competencia(m) : null;
+  const eng = r.medido && m ? engagementReciente(m) : null;
+  const crecPts = r.medido ? puntosCrecimiento(crec) : null;
+  const op = r.medido ? oportunidad(c.valor, crecPts, eng, geo, comp?.inversa ?? null, ajuste) : null;
+  const etiqueta = op == null ? null : etiquetar({
+    compat: c.valor, crec, comp: comp?.nivel ?? null, subidas, propias_n: ev.propias_n, propias_indice: ev.propias_indice,
+    industria_empresas: ev.industria_empresas, industria_indice: ev.industria_indice,
+  });
   return {
     tag: p.tag, grupo, motivo: p.motivo, compatibilidad: c.valor, popularidad: pop, tendencia: ten, crecimiento: r.medido ? crec : null,
     geo, aprendizaje: ajuste, score: r.score, categoria: r.categoria, nivel_tendencia: nivelTendencia(ten), medido: r.medido,
@@ -369,6 +494,9 @@ export function recomendar(
       ...ev, semantica: c.semantica, historica: c.historica, similares: c.similares, engagement: c.engagement,
       mediana_interacciones: m?.mediana_interacciones ?? null, nuevas_24h: m?.nuevas_24h ?? null,
       recientes_7d: m?.recientes_7d ?? null, top_n: m?.top_n ?? null,
+      afinidad: p.afinidad, p25_interacciones: m?.p25_interacciones ?? null, mediana_recientes: m?.mediana_recientes ?? null,
+      crecimiento_pts: crecPts, competencia_inv: comp?.inversa ?? null, engagement_reciente: eng,
     },
+    oportunidad: op, competencia: comp?.nivel ?? null, engagement_reciente: eng, etiqueta,
   };
 }

@@ -10,6 +10,16 @@
 
 ---
 
+## 2026-12-08 — Producto: 🚀 Hashtag Opportunities (v59, RFC-003 §8)
+
+- Selector **Recomendados | Oportunidades** en el panel de hashtags. Oportunidades ordena por **Opportunity Score** (compatibilidad 35 %, crecimiento 25 %, engagement promedio 20 %, ciudad 10 %, competencia inversa 10 %): prioriza hashtags compatibles que crecen y aún no están saturados.
+- **Competencia estimada** (Instagram no da el total de publicaciones): publicaciones nuevas en 24 h + interacciones necesarias para entrar a las destacadas.
+- **Etiquetas**: 🏆 Alto rendimiento comprobado (decisión del PO en lugar de "Alta Conversión"), 🚀 Oportunidad Emergente, 🔥 Tendencia Acelerada, 📈 Crecimiento Constante, ⚠️ Saturado, ❌ Sobreutilizado; filtro por etiqueta.
+- **Micro nichos**: grupo nuevo de la IA, con prioridad al medir.
+- **Seguimiento semanal** (hasta 8 de 14 mediciones) para tener crecimiento; **probabilidad de crecimiento a 30 días** con confianza, desde 4 semanas de historia. Las predicciones se guardan y se comparan con lo que pasó.
+
+---
+
 ## 2026-12-08 — Producto: 🏷️ giro "Otro" con categoría escrita (v58)
 
 - Al elegir **Otro** como giro del negocio aparece un campo para escribir la categoría (p. ej. "Veterinaria"); se guarda con el botón o Enter.

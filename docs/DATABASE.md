@@ -204,6 +204,11 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 - **`predictive_settings`:** ajustes del calendario (admin/director).
 - **`get_predictive_accuracy(company_id, days)`:** security invoker; precisión real, Brier, acierto direccional, pendientes y la última validación retroactiva.
 
+**v59 (Hashtag Opportunities, RFC-003 §8):**
+- **`hashtag_metrics`** y **`hashtag_metrics_history`**: `p25_interacciones` (barrera de entrada a las destacadas), `mediana_recientes`; `hashtag_metrics.recientes_n`.
+- **`hashtag_recommendations`**: grupo `micronicho`; `oportunidad`, `competencia` (Baja/Media/Alta/Muy alta, estimada), `engagement_reciente`, `etiqueta` (`rendimiento`, `emergente`, `acelerada`, `constante`, `saturado`, `sobreutilizado`), `prob_crecimiento`, `confianza`, `semanas_historia`.
+- **`hashtag_growth_predictions`** (pk `tag, semana`): `prob`, `confianza`, `semanas`, `base_mediana`, `horizonte` (+30 días), `actual_mediana`, `crecio`, `resolved_at`. Dato público compartido; sin acceso desde el navegador.
+
 **v58 (giro "Otro" con categoría escrita):**
 - **`companies.industry_other`** (2–60 caracteres): la categoría que escribe el negocio cuando `industry = 'otro'` (p. ej. "Veterinaria"). Se borra al elegir otro giro.
 - **`set_company_industry(company_id, industry, other default null)`**: reemplaza la versión de 2 parámetros; con `otro` exige el texto. Mismos permisos (company_admin de la empresa o super_admin).

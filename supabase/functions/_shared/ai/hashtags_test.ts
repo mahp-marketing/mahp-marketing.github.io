@@ -3,6 +3,7 @@ import {
   aprendizaje, categoria, compatibilidad, coocurrencias, crecimiento, cupoDisponible, elegirParaMedir, evidenciaPropia, evidenciaRed,
   geografia, hashtagsDe, hashtagsVirales, medir, nivelTendencia, normalizarTag, popularidad, puntuar, recomendar, rendimientoIndustria,
   tendencia, validarPropuesta,
+  competencia, engagementReciente, etiquetar, oportunidad, prediccionCrecimiento, puntosCrecimiento, subidasSeguidas,
 } from './hashtags.ts';
 
 const sinEv = { propias_n: 0, propias_indice: null, red_empresas: 0, industria_empresas: 0, industria_indice: null, viral_n: 0 };
@@ -138,7 +139,7 @@ Deno.test('Contenido viral: hashtags de tendencias y co-ocurrencias, sin los ya 
 });
 
 Deno.test('Cuota de Meta: no pasa de 30 por semana y reutiliza lo ya consultado', () => {
-  assertEquals(cupoDisponible(new Set()), 10);
+  assertEquals(cupoDisponible(new Set()), 14);
   assertEquals(cupoDisponible(new Set(Array.from({ length: 20 }, (_, i) => `t${i}`))), 7);
   assertEquals(cupoDisponible(new Set(Array.from({ length: 29 }, (_, i) => `t${i}`))), 0);
   const cands = [{ tag: 'a', relevancia: 90 }, { tag: 'b', relevancia: 80 }, { tag: 'c', relevancia: 70 }, { tag: 'd', relevancia: 60 }];
@@ -175,4 +176,90 @@ Deno.test('Recomendación: medida, sin medir y emergente por crecimiento', () =>
   assertEquals([s.medido, s.popularidad, s.grupo, s.crecimiento], [false, null, 'geograficos', null]);
   const e = recomendar(p, sinEv, m, 'Aguascalientes', 'Aguascalientes', 40);
   assertEquals([e.grupo, e.crecimiento], ['emergentes', 40]);
+});
+
+// ── Hashtag Opportunities (v59) ─────────────────────────────────────
+const medicion = (o: Partial<Parameters<typeof competencia>[0]> = {}) => ({
+  top_n: 30, mediana_interacciones: 1000, p75_interacciones: 3000, recientes_7d: 10, nuevas_24h: 20, reels_pct: 50,
+  p25_interacciones: 300, mediana_recientes: 20, recientes_n: 40, ...o,
+});
+
+Deno.test('Oportunidades: medición de recientes, engagement y competencia estimada', () => {
+  const ahora = Date.parse('2026-12-08T12:00:00Z');
+  const rec = [1, 2, 3, 4, 5, 6].map((h) => ({ timestamp: new Date(ahora - h * 3600_000).toISOString(), like_count: h * 10, comments_count: 0 }));
+  const m = medir([], rec, ahora);
+  assertEquals(m.mediana_recientes, 40);
+  assertEquals(m.recientes_n, 6);
+  assertEquals(medir([], rec.slice(0, 4), ahora).mediana_recientes, null);       // menos de 5: sin dato
+  assertEquals(engagementReciente(medicion({ mediana_recientes: 500 })), 100);
+  assertEquals(engagementReciente(medicion({ mediana_recientes: null })), null);
+  assertEquals(competencia(medicion({ nuevas_24h: 50, p25_interacciones: 20000 }))!.nivel, 'Muy alta');
+  assertEquals(competencia(medicion({ nuevas_24h: 50, p25_interacciones: 20000 }))!.inversa, 0);
+  assertEquals(competencia(medicion({ nuevas_24h: 3, p25_interacciones: 15 }))!.nivel, 'Baja');
+  assertEquals(competencia(medicion({ nuevas_24h: 20, p25_interacciones: 300 }))!.nivel, 'Media');
+  assertEquals(competencia(medicion({ top_n: 2 })), null);
+});
+
+Deno.test('Opportunity Score: 35/25/20/10/10, el nicho creciente gana al saturado', () => {
+  assertEquals(puntosCrecimiento(0), 40);
+  assertEquals(puntosCrecimiento(-50), 0);
+  assertEquals(puntosCrecimiento(100), 100);
+  assertEquals(puntosCrecimiento(null), null);
+  assertEquals(oportunidad(100, 100, 100, 100, 100, 0), 100);
+  assertEquals(oportunidad(80, null, 60, 0, 50, 0), 60);                           // sin crecimiento: se reparte el peso
+  assertEquals(oportunidad(80, 70, 60, 0, null, 0), null);                         // sin medición no hay score
+  const saturado = oportunidad(100, puntosCrecimiento(60), 40, 0, 10, 0)!;         // #restaurante
+  const nicho = oportunidad(91, puntosCrecimiento(88), 60, 30, 55, 0)!;            // #winebarmexico
+  assert(nicho > saturado, `${nicho} > ${saturado}`);
+});
+
+Deno.test('Etiquetas inteligentes: resultados reales primero, luego saturación y crecimiento', () => {
+  const base = { compat: 85, crec: 30, comp: 'Media' as const, subidas: 0, propias_n: 0, propias_indice: null, industria_empresas: 0, industria_indice: null };
+  assertEquals(etiquetar(base), 'emergente');
+  assertEquals(etiquetar({ ...base, propias_n: 3, propias_indice: 70, comp: 'Muy alta' }), 'rendimiento');
+  assertEquals(etiquetar({ ...base, industria_empresas: 3, industria_indice: 66 }), 'rendimiento');
+  assertEquals(etiquetar({ ...base, comp: 'Muy alta' }), 'saturado');
+  assertEquals(etiquetar({ ...base, comp: 'Muy alta', compat: 50 }), 'sobreutilizado');
+  assertEquals(etiquetar({ ...base, comp: 'Muy alta', crec: -10 }), 'sobreutilizado');
+  assertEquals(etiquetar({ ...base, comp: 'Alta', crec: 60 }), 'acelerada');
+  assertEquals(etiquetar({ ...base, crec: 10, subidas: 3 }), 'constante');
+  assertEquals(etiquetar({ ...base, crec: 10 }), null);
+  assertEquals(subidasSeguidas([10, 12, 11, 13, 15, 18]), 3);
+  assertEquals(subidasSeguidas([10, 9]), 0);
+});
+
+Deno.test('Probabilidad de crecimiento a 30 días: solo con 4 semanas, tope 5–95 y confianza por historia', () => {
+  assertEquals(prediccionCrecimiento([100, 120, 140]), null);
+  const sube = prediccionCrecimiento([100, 115, 130, 150, 170])!;
+  assert(sube.prob > 70, `${sube.prob}`);
+  assertEquals(sube.confianza, 'Baja');
+  assertEquals(sube.semanas, 5);
+  const baja = prediccionCrecimiento([170, 150, 130, 115, 100])!;
+  assert(baja.prob < 30, `${baja.prob}`);
+  const plano = prediccionCrecimiento([100, 101, 99, 100, 100, 101])!;
+  assert(plano.prob >= 40 && plano.prob <= 60, `${plano.prob}`);
+  assertEquals(plano.confianza, 'Media');
+  const fuerte = prediccionCrecimiento([10, 20, 40, 80, 160, 320, 640, 1280])!;
+  assertEquals(fuerte.prob, 95);
+  assertEquals(fuerte.confianza, 'Alta');
+});
+
+Deno.test('Seguimiento: primero se vuelven a medir los que tienen historia (máx. 8)', () => {
+  const cands = Array.from({ length: 20 }, (_, i) => ({ tag: `h${i}`, relevancia: 100 - i }));
+  const seg = new Set(['h15', 'h16', 'h17', 'h18', 'h19', 'h14', 'h13', 'h12', 'h11']);
+  const out = elegirParaMedir(cands, new Set(), new Set(), seg);
+  assertEquals(out.length, 14);
+  assertEquals(out.slice(0, 8), ['h11', 'h12', 'h13', 'h14', 'h15', 'h16', 'h17', 'h18']);
+  assertEquals(out.slice(8), ['h0', 'h1', 'h2', 'h3', 'h4', 'h5']);
+});
+
+Deno.test('Recomendación medida trae oportunidad, competencia y etiqueta; sin medir, no', () => {
+  const p = { tag: 'cocinadeautor', grupo: 'micronicho' as const, afinidad: 'directa' as const, local: false, motivo: '' };
+  const r = recomendar(p, sinEv, medicion({ nuevas_24h: 8, p25_interacciones: 60, mediana_recientes: 40 }), 'Aguascalientes', 'Aguascalientes', 40, 1);
+  assert(r.oportunidad != null && r.oportunidad > 60, `${r.oportunidad}`);
+  assertEquals(r.competencia, 'Baja');
+  assertEquals(r.etiqueta, 'emergente');
+  assertEquals(r.evidencia.afinidad, 'directa');
+  const s = recomendar(p, sinEv, null, null, null);
+  assertEquals([s.oportunidad, s.competencia, s.etiqueta], [null, null, null]);
 });
