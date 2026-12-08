@@ -6,7 +6,9 @@
 // Nunca muestra la empresa ni el texto de la publicación. Cada pieza trae
 // su "patrón detectado" (IA) y el botón "✨ Generar versión adaptada".
 // Columna derecha — 🔥 Tendencias externas: fase 3 (YouTube Shorts y
-// cuentas de Instagram elegidas).
+// cuentas de Instagram elegidas), con el panel lateral "#️⃣ Hashtags
+// recomendados" (v55, RFC-003: tres capas, score 40/30/20/10 con la
+// búsqueda oficial de Instagram; nunca scraping).
 import { sHtml as s, showToast, showConfirm } from '../ui.js';
 import { renderPredictivo } from './predictivo.js';
 
@@ -20,7 +22,8 @@ const METRICAS = [['reach', 'Alcance'], ['views', 'Visualizaciones'], ['likes', 
 const est = {
   supabase: null, companyId: null, cont: null, rol: null, industria: null,
   terminos: null, aceptados: false, dias: 30, giro: '', items: [], adaptaciones: {}, pidiendoPatrones: false,
-  fuentes: [], tendencias: [],
+  fuentes: [], tendencias: [], ciudad: null,
+  hashtags: [], hashtagRun: null, capa: 0, hashAbiertos: new Set(), recalculando: false,
 };
 const esAdmin = () => ['company_admin', 'super_admin'].includes(est.rol);
 const editaFuentes = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
@@ -40,6 +43,8 @@ const SUGERENCIAS = {
 };
 const FUENTE = { instagram_hashtag: '#', instagram_cuenta: '📸', youtube_busqueda: '▶ YouTube' };
 const fmt = n => (n == null ? '—' : Number(n).toLocaleString('es-MX', { maximumFractionDigits: 1 }));
+const compacto = n => (n == null ? '—' : Number(n).toLocaleString('es-MX', { notation: 'compact', maximumFractionDigits: 1 }));
+const CAPAS = [[0, 'Todas'], [1, 'Industria'], [2, 'Complementarios'], [3, 'Temporada/región']];
 
 export async function renderInspiracion(supabase, companyId, idCont) {
   Object.assign(est, { supabase, companyId: Number(companyId), cont: document.getElementById(idCont) });
@@ -56,12 +61,13 @@ async function cargar() {
   const sb = est.supabase;
   const [{ data: rol }, { data: empresa }, { data: terminos }, { data: aceptacion }] = await Promise.all([
     sb.rpc('my_role'),
-    sb.from('companies').select('industry').eq('id', est.companyId).maybeSingle(),
+    sb.from('companies').select('industry, city, state').eq('id', est.companyId).maybeSingle(),
     sb.from('platform_terms').select('id, version, title, body, published_at').order('published_at', { ascending: false }).limit(1).maybeSingle(),
     sb.from('company_terms_acceptance').select('terms_id, accepted_at').eq('company_id', est.companyId),
   ]);
   est.rol = rol;
   est.industria = empresa?.industry ?? null;
+  est.ciudad = [empresa?.city, empresa?.state].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ') || null;
   est.terminos = terminos ?? null;
   est.aceptados = Boolean(terminos && (aceptacion ?? []).some(a => a.terms_id === terminos.id));
   await cargarExternas();
@@ -71,11 +77,17 @@ async function cargar() {
 // Tendencias externas (fase 3, v49).
 async function cargarExternas() {
   const sb = est.supabase;
-  const [{ data: fuentes }, { data: tendencias }] = await Promise.all([
+  const [{ data: fuentes }, { data: tendencias }, { data: hashtags }, { data: corridas }] = await Promise.all([
     sb.from('trend_sources').select('id, kind, value, active, last_error, last_run_at').eq('company_id', est.companyId).order('created_at'),
     sb.from('external_trends').select('id, platform, author, title, title_es, thumbnail_url, url, published_at, metrics, engagement, per_day, score, analysis')
       .eq('company_id', est.companyId).is('hidden_at', null).order('score', { ascending: false }).limit(10),
+    sb.from('hashtag_recommendations').select('tag, capa, motivo, relevancia, popularidad, tendencia, geo, aprendizaje, score, categoria, medido, evidencia, computed_at')
+      .eq('company_id', est.companyId).order('score', { ascending: false }),
+    sb.from('hashtag_runs').select('created_at, trigger, propuestas, medidos, usados_semana, aviso, error')
+      .eq('company_id', est.companyId).order('created_at', { ascending: false }).limit(1),
   ]);
+  est.hashtags = hashtags ?? [];
+  est.hashtagRun = (corridas ?? [])[0] ?? null;
   est.fuentes = fuentes ?? [];
   est.tendencias = tendencias ?? [];
   traducirSiFalta();
@@ -168,7 +180,7 @@ function pintar() {
   est.cont.innerHTML = `
     ${barraPestanas(actual)}
     ${actual === 'mahp' ? avisos() : ''}
-    <div class="insp-cols insp-una">
+    <div class="insp-cols insp-una${actual === 'externas' ? ' insp-completa' : ''}">
       <section class="insp-col" ${actual === 'mahp' ? '' : 'hidden'}>
         <div class="insp-col-cab">
           <h3>🏆 Lo Mejor de MAHP</h3>
@@ -184,7 +196,7 @@ function pintar() {
         <p class="mi-tile-nota">Ranking diario con el <strong>Score MAHP</strong> (0–100): visualizaciones, me gusta, comentarios, compartidos y guardados, comparado con piezas del mismo formato. Solo de empresas que aceptaron compartir; nunca se muestra quién lo publicó ni su texto.</p>
       </section>
       <section class="insp-col" ${actual === 'externas' ? '' : 'hidden'}>
-        ${columnaExterna()}
+        <div class="hash-grid"><div class="hash-principal">${columnaExterna()}</div>${panelHashtags()}</div>
       </section>
     </div>`;
   est.cont.querySelectorAll('[data-src]').forEach(div => {
@@ -247,7 +259,7 @@ function columnaExterna() {
         <input type="text" id="insp-valor-fuente" maxlength="80" placeholder="p. ej. #cafeteria, @cuenta o una búsqueda" style="margin:0; width:auto; min-width:180px;">
         <button class="mi-actualizar" data-accion="agregar-fuente">Agregar</button>
       </div>
-      ${sugeridas.length && fuentes.length < 8 ? `<div class="mi-tile-nota">Hashtags sugeridos para tu giro: ${sugeridas.map(q => `<button class="cm-link" style="color:var(--indigo,#6D28D9);" data-accion="sugerencia" data-q="${s(q)}">+ #${s(q)}</button>`).join(' ')}</div>` : ''}` : ''}
+      ${sugeridas.length && fuentes.length < 8 && !est.hashtags.length ? `<div class="mi-tile-nota">Hashtags sugeridos para tu giro: ${sugeridas.map(q => `<button class="cm-link" style="color:var(--indigo,#6D28D9);" data-accion="sugerencia" data-q="${s(q)}">+ #${s(q)}</button>`).join(' ')}</div>` : ''}` : ''}
     ${est.tendencias.length ? `<div class="insp-lista" style="margin-top:8px;">${est.tendencias.map(tarjetaExterna).join('')}</div>`
       : `<p class="mi-rango">${fuentes.length ? 'Sin resultados todavía: pulsa ↻ Actualizar o espera la actualización diaria.' : 'Agrega búsquedas de YouTube o cuentas de Instagram de referencia para ver qué está funcionando.'}</p>`}
     <p class="mi-tile-nota">Contenido público con más interacción de los <strong>hashtags de Instagram</strong> de tu giro (búsqueda oficial de Instagram; requiere la aprobación de Meta "Instagram Public Content Access"), de las cuentas de Instagram que elijas y, opcional, de YouTube Shorts. Instagram no da visualizaciones ni autor del contenido por hashtag. Los buscadores de Facebook y TikTok no permiten acceso a apps.</p>`;
@@ -283,6 +295,92 @@ function tarjetaExterna(t) {
       </div>` : ''}
     </div>
   </article>`;
+}
+
+// ── #️⃣ Hashtags recomendados (v55, RFC-003) ──────────────────────
+function claseHash(score) {
+  return score >= 90 ? 'hash-excelente' : score >= 75 ? 'hash-muy-alta' : score >= 60 ? 'hash-alta' : score >= 40 ? 'hash-media' : 'hash-baja';
+}
+const tagFuente = v => String(v ?? '').trim().replace(/^#+/, '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '');
+
+function filaHashtag(h) {
+  const ev = h.evidencia ?? {};
+  const siguiendo = est.fuentes.some(f => f.kind === 'instagram_hashtag' && tagFuente(f.value) === tagFuente(h.tag));
+  const lleno = est.fuentes.length >= 8;
+  const abierto = est.hashAbiertos.has(h.tag);
+  const comp = [['Relevancia con tu giro', h.relevancia, '40 %'], ['Popularidad', h.popularidad, '30 %'], ['Tendencia actual', h.tendencia, '20 %'], ['Afinidad con tu ciudad', h.geo, '10 %']];
+  return `<li class="hash-fila">
+    <div class="hash-fila-cab">
+      <span class="hash-tag">#${s(h.tag)}</span>
+      <span class="hash-score ${claseHash(h.score)}" title="Score de 0 a 100">${h.score}</span>
+      ${editaFuentes() ? (siguiendo ? '<span class="badge badge-green">✓ Siguiendo</span>'
+        : `<button class="mi-actualizar hash-agregar" data-accion="agregar-hashtag" data-tag="${s(h.tag)}" ${lleno ? 'disabled title="Ya sigues 8 fuentes: quita una para agregar otra"' : ''}>+ Agregar</button>`) : ''}
+    </div>
+    <div class="hash-meta">
+      <span>${s(h.categoria)}</span>
+      <span>${h.medido ? `${compacto(ev.mediana_interacciones)} interacciones por publicación destacada` : 'Sin medir esta semana'}</span>
+      <span>Relevancia ${h.relevancia}</span>
+    </div>
+    <button class="pred-link" data-accion="hash-detalle" data-tag="${s(h.tag)}" aria-expanded="${abierto}">${abierto ? 'Ocultar' : '¿Por qué?'}</button>
+    ${abierto ? `<div class="hash-detalle">
+      ${h.motivo ? `<p>${s(h.motivo)}</p>` : ''}
+      <ul class="hash-comp">${comp.map(([k, v, w]) => `<li><span>${k} <small>(${w})</small></span><strong>${v == null ? 'sin medir' : v}</strong></li>`).join('')}
+        ${h.aprendizaje ? `<li><span>Ajuste por tus resultados</span><strong>${h.aprendizaje > 0 ? '+' : ''}${h.aprendizaje}</strong></li>` : ''}</ul>
+      ${ev.propias_n ? `<p class="mi-tile-nota">Lo usaste en ${ev.propias_n} publicación(es)${ev.propias_indice != null ? ` con índice promedio de ${ev.propias_indice}` : ''}.</p>` : ''}
+      ${ev.red_empresas ? `<p class="mi-tile-nota">Lo usan ${ev.red_empresas} negocios de tu giro en la comunidad MAHP.</p>` : ''}
+      ${h.medido ? `<p class="mi-tile-nota">De ${ev.top_n} publicaciones destacadas, ${ev.recientes_7d} son de los últimos 7 días; ${ev.nuevas_24h >= 50 ? '50 o más' : ev.nuevas_24h} publicaciones nuevas en 24 h.</p>` : ''}
+    </div>` : ''}
+  </li>`;
+}
+
+function panelHashtags() {
+  const run = est.hashtagRun;
+  const lista = est.hashtags.filter(h => !est.capa || h.capa === est.capa);
+  const medidos = lista.filter(h => h.medido), sinMedir = lista.filter(h => !h.medido);
+  let cuerpo;
+  if (!est.industria) {
+    cuerpo = esAdmin()
+      ? `<p class="mi-tile-nota">Elige el giro de tu negocio para recomendarte hashtags:</p>
+         <select data-accion-cambio="giro-empresa" style="margin:0; width:auto;"><option value="">Elegir…</option>${Object.entries(GIROS).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>`
+      : '<p class="mi-tile-nota">El administrador aún no eligió el giro de la empresa.</p>';
+  } else if (est.recalculando) {
+    cuerpo = '<p class="mi-rango">⏳ Buscando y midiendo hashtags… puede tardar un minuto.</p>';
+  } else if (!est.hashtags.length) {
+    cuerpo = `<p class="mi-rango">${run?.error ? `⚠️ ${s(run.error)}` : 'Aún no hay recomendaciones. Se calculan cada lunes.'}</p>
+      ${editaFuentes() ? '<button class="btn-auto" data-accion="recalcular-hashtags">#️⃣ Calcular ahora</button>' : ''}`;
+  } else {
+    cuerpo = `
+      <div class="mi-seg-ctrl hash-capas" role="group" aria-label="Capa">${CAPAS.map(([n, t]) => `<button data-accion="hash-capa" data-capa="${n}" aria-pressed="${est.capa === n}">${t}</button>`).join('')}</div>
+      ${medidos.length ? `<ol class="hash-lista">${medidos.map(filaHashtag).join('')}</ol>` : ''}
+      ${sinMedir.length ? `<h4 class="hash-sub">Sin medir esta semana</h4>
+        <p class="mi-tile-nota">Score solo con relevancia y ciudad: Instagram permite consultar 30 hashtags por semana.</p>
+        <ol class="hash-lista">${sinMedir.map(filaHashtag).join('')}</ol>` : ''}
+      ${!lista.length ? '<p class="mi-rango">Sin hashtags en esta capa.</p>' : ''}`;
+  }
+  return `<aside class="hash-panel" aria-label="Hashtags recomendados">
+    <div class="hash-cab">
+      <h3>#️⃣ Hashtags recomendados</h3>
+      ${editaFuentes() && est.industria && est.hashtags.length && !est.recalculando ? '<button class="mi-actualizar" data-accion="recalcular-hashtags" title="Recalcular ahora" aria-label="Recalcular hashtags">↻</button>' : ''}
+    </div>
+    ${est.industria ? `<p class="mi-tile-nota">Para ${s(GIROS[est.industria] ?? est.industria)}${est.ciudad ? ` · ${s(est.ciudad)}` : ''}${run && !run.error ? ` · ${s(new Date(run.created_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}` : ''}</p>` : ''}
+    ${run?.aviso ? `<p class="mi-tile-nota hash-aviso">⚠️ ${s(run.aviso)}</p>` : ''}
+    ${cuerpo}
+    <p class="mi-tile-nota">Score = relevancia con tu giro 40 % + popularidad 30 % + tendencia 20 % + ciudad 10 %, más un ajuste de ±10 por tus propios resultados. Popularidad y tendencia vienen de la búsqueda oficial de Instagram (sus publicaciones destacadas y recientes); Instagram no da vistas ni el total de publicaciones de un hashtag.${run?.usados_semana != null ? ` Consultas de Instagram esta semana: ${run.usados_semana} de 30.` : ''}</p>
+  </aside>`;
+}
+
+async function recalcularHashtags(silencioso = false) {
+  est.recalculando = true;
+  pintar();
+  const { data, error } = await est.supabase.functions.invoke('hashtags', { body: { action: 'recomendar', company_id: est.companyId } });
+  est.recalculando = false;
+  if (error) {
+    let msg = error.message;
+    try { const r = await error.context?.json?.(); if (r?.error) msg = r.error; } catch { /* sin cuerpo */ }
+    if (!silencioso) showToast(msg, 'error');
+  } else if (!silencioso) showToast(`Listo: ${data?.propuestas ?? 0} hashtags, ${data?.medidos ?? 0} medidos con Instagram`);
+  await cargarExternas();
+  pintar();
 }
 
 async function agregarFuente(tipo, valor) {
@@ -357,8 +455,9 @@ async function manejarCambio(e) {
     const { error } = await est.supabase.rpc('set_company_industry', { p_company_id: est.companyId, p_industry: t.value });
     if (error) { showToast(error.message, 'error'); return; }
     est.industria = t.value;
-    showToast('Giro guardado');
+    showToast('Giro guardado: buscando hashtags para tu giro…');
     pintar();
+    if (editaFuentes()) await recalcularHashtags(true);
   }
 }
 
@@ -374,6 +473,14 @@ async function manejarClic(e) {
     return;
   }
   if (accion === 'dias') { est.dias = Number(b.dataset.dias); await cargarItems(); return; }
+  if (accion === 'hash-capa') { est.capa = Number(b.dataset.capa); pintar(); return; }
+  if (accion === 'hash-detalle') {
+    est.hashAbiertos.has(b.dataset.tag) ? est.hashAbiertos.delete(b.dataset.tag) : est.hashAbiertos.add(b.dataset.tag);
+    pintar();
+    return;
+  }
+  if (accion === 'recalcular-hashtags') { b.disabled = true; await recalcularHashtags(); return; }
+  if (accion === 'agregar-hashtag') { b.disabled = true; await agregarFuente('instagram_hashtag', b.dataset.tag); return; }
   if (accion === 'ver-terminos') { abrirTerminos(); return; }
   if (['agregar-fuente', 'sugerencia', 'quitar-fuente', 'actualizar-externas', 'analizar-externa', 'ocultar-externa'].includes(accion)) {
     b.disabled = true;

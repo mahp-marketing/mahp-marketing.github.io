@@ -204,6 +204,13 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 - **`predictive_settings`:** ajustes del calendario (admin/director).
 - **`get_predictive_accuracy(company_id, days)`:** security invoker; precisión real, Brier, acierto direccional, pendientes y la última validación retroactiva.
 
+**v55 (hashtags recomendados, RFC-003):**
+- **`hashtag_metrics`** (pk `tag`): `top_n`, `mediana_interacciones`, `p75_interacciones`, `recientes_7d`, `nuevas_24h`, `reels_pct`, `error`, `measured_at`. Dato público del hashtag, compartido entre empresas; lectura para cualquier usuario autenticado, escritura solo de la función.
+- **`hashtag_queries`**: `ig_user_id`, `tag`, `queried_at`. Lleva la cuenta del límite de Meta (30 hashtags distintos por cuenta en 7 días). Sin acceso desde el navegador.
+- **`hashtag_recommendations`** (pk `company_id, tag`): `capa`, `motivo`, `relevancia`, `popularidad`, `tendencia`, `geo`, `aprendizaje`, `score`, `categoria`, `medido`, `evidencia`. Se reemplaza completa en cada cálculo.
+- **`hashtag_runs`**: `trigger`, giro y ciudad usados, `propuestas`, `medidos`, `usados_semana`, `cost_usd`, `aviso` (p. ej. pendiente de aprobación de Meta) y `error`.
+- **Cron:** `hashtags-semanal` (lunes 13:00–18:00 UTC, cada hora).
+
 **v54 (calendario predictivo, RFC-001 fase B):**
 - **`predictive_claim_run()`:** security definer, solo `service_role`. Toma la corrida de calendario más antigua en `en_cola` o `generando` cuyo candado venció, la pasa a `generando` y pone `progress.lock_until = now() + 3 min`. El worker renueva el candado mientras avanza y lo suelta al terminar su turno.
 - **`predictive_runs.progress`** (calendario): `por_dia`, `trigger` (`manual` / `cron`), `bloque`, `pool` (candidatas por bloque de 7 días, con su cuota y experimento), `costo`, `errores`, `intentos`. `step`: `candidatos` → `asignar` → `detalle` → `lista`.

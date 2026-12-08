@@ -10,6 +10,13 @@
 
 ---
 
+## 2026-12-08 — Producto: #️⃣ Hashtags recomendados (v55, RFC-003)
+
+- **Decisiones del PO:** los 6 puntos de RFC-003; sin scraping (vistas → interacciones); la medición pública de cada hashtag se comparte entre empresas.
+- **[DB]** `supabase_schema_v55.sql`: `hashtag_metrics` (medición por hashtag, 7 días), `hashtag_queries` (cuota de Meta por cuenta, solo service role), `hashtag_recommendations`, `hashtag_runs` (con `aviso` aparte de `error`) y cron `hashtags-semanal` (lunes 13–18 UTC, cada hora).
+- **Función nueva `hashtags`** (`--no-verify-jwt`): la IA propone tres capas → se miden con la búsqueda oficial de Instagram los ~10 más relevantes sin pasar 30 hashtags por cuenta en 7 días → el código calcula el score 40/30/20/10 + aprendizaje propio ±10 (`_shared/ai/hashtags.ts`, 12 pruebas).
+- **UI:** panel lateral en Inspiración → 🔥 Tendencias externas, con filtro por capa, score y categoría, interacciones por publicación destacada, relevancia, "¿Por qué?" con el desglose y "+ Agregar" (como fuente, máximo 8). La pestaña ahora usa todo el ancho. Al elegir el giro se calculan solos.
+
 ## 2026-12-08 — Producto: identidad visual de MAHP, fase 2 (app más didáctica)
 
 - **Guía en cada sección** de los 4 paneles: tarjeta "¿Para qué sirve…?" con una explicación corta y qué se puede hacer ahí. Se cierra con "Entendido" y se reabre con "❔ ¿Para qué sirve esta sección?" (se recuerda por usuario en el navegador).
