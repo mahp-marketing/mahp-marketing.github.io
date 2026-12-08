@@ -90,12 +90,12 @@ async function adaptar(svc: SupabaseClient, companyId: number, userId: string, b
     .eq('id', Number(body.item_id)).maybeSingle();
   if (!item) return json({ error: 'Esa inspiración ya no está disponible.' }, 404);
   const [{ data: empresa }, { data: conocimiento }] = await Promise.all([
-    svc.from('companies').select('industry').eq('id', companyId).maybeSingle(),
+    svc.from('companies').select('industry, industry_other').eq('id', companyId).maybeSingle(),
     svc.from('knowledge_entries').select('kind, title, body').eq('company_id', companyId).eq('status', 'publicado')
       .is('deleted_at', null).order('updated_at', { ascending: false }).limit(25),
   ]);
   const negocio = [
-    `Giro: ${GIROS[empresa?.industry] ?? 'sin definir'}`,
+    `Giro: ${empresa?.industry === 'otro' && empresa.industry_other ? empresa.industry_other : (GIROS[empresa?.industry] ?? 'sin definir')}`,
     ...(conocimiento ?? []).map((k: any) => `- (${k.kind}) ${k.title}: ${String(k.body).replace(/\s+/g, ' ').slice(0, 300)}`),
   ].join('\n').slice(0, 6000);
   const referencia = `${datosPatrones([item as ItemInspiracion])}\nPatrón detectado: ${item.pattern ?? '(aún sin patrón: dedúcelo de las cifras y el formato)'}`;

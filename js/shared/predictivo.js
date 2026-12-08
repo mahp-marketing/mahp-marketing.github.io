@@ -49,7 +49,7 @@ const mananaMx = () => { const d = new Date(`${hoyMx()}T12:00:00`); d.setDate(d.
 const est = {
   sb: null, companyId: null, rol: null, el: null,
   empresa: null, runs: [], run: null, ideas: [], ocultos: new Set(),
-  filtroRed: '', filtroFormato: '', abiertas: new Set(), ocupado: new Set(), editandoCiudad: false,
+  filtroRed: '', filtroFormato: '', abiertas: new Set(), ocupado: new Set(), editandoCiudad: false, editandoGiro: false, giroBorrador: null,
   seguimiento: [], precision: null, selector: null,
 };
 const decide = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
@@ -60,6 +60,9 @@ export async function renderPredictivo(supabase, companyId, rol, el) {
   Object.assign(est, { sb: supabase, companyId: Number(companyId), rol, el });
   el.addEventListener('click', clic);
   el.addEventListener('change', cambio);
+  el.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' && ev.target.id === 'pred-giro-otro') { ev.preventDefault(); guardarGiroOtro(); }
+  });
   el.innerHTML = '<p class="mi-rango">Cargando ideas…</p>';
   await cargar();
 }
@@ -67,7 +70,7 @@ export async function renderPredictivo(supabase, companyId, rol, el) {
 async function cargar() {
   const sb = est.sb;
   const [{ data: empresa }, { data: runs, error: errRuns }, { data: ocultos }] = await Promise.all([
-    sb.from('companies').select('city, state, industry').eq('id', est.companyId).maybeSingle(),
+    sb.from('companies').select('city, state, industry, industry_other').eq('id', est.companyId).maybeSingle(),
     sb.from('predictive_runs').select('id, run_date, status, summary, missing, weights, error, created_at, finished_at')
       .eq('company_id', est.companyId).eq('kind', 'diario').order('run_date', { ascending: false }).limit(14),
     sb.from('company_event_hidden').select('event_id').eq('company_id', est.companyId),
@@ -181,12 +184,21 @@ function tarjetaContexto() {
       ${esAdmin() ? `<button type="button" class="pred-link" data-pa="editar-ciudad">Cambiar</button>
       <button type="button" class="pred-link" data-pa="contexto" ${est.ocupado.has('contexto') ? 'disabled' : ''}>${est.ocupado.has('contexto') ? '⏳ Buscando eventos…' : '🔎 Buscar eventos de mi ciudad'}</button>` : ''}</div>`);
   }
-  if (!e.industry) {
+  if (!e.industry || (est.editandoGiro && esAdmin())) {
+    const sel = est.giroBorrador ?? e.industry ?? '';
     partes.push(esAdmin()
       ? `<div class="pred-contexto"><strong>🏷️ ¿Cuál es el giro de tu negocio?</strong>
-          <span class="mi-rango" style="margin:0;">Así comparamos con negocios parecidos de la red MAHP.</span>
-          <select data-pc="giro" aria-label="Giro" style="width:auto;"><option value="">Elige…</option>${Object.entries(GIROS).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></div>`
+          <span class="mi-rango" style="margin:0;">Así comparamos con negocios parecidos de la red MAHP. Si no está en la lista, elige "Otro" y escríbelo.</span>
+          <div class="pred-form">
+            <select data-pc="giro" aria-label="Giro" style="width:auto;"><option value="">Elige…</option>${Object.entries(GIROS).map(([k, t]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${t}</option>`).join('')}</select>
+            ${sel === 'otro' ? `<input type="text" id="pred-giro-otro" maxlength="60" placeholder="Escribe tu giro, p. ej. Veterinaria" value="${a(e.industry_other)}" aria-label="Escribe tu giro">
+              <button type="button" class="cs-btn-pri" data-pa="guardar-giro-otro">Guardar</button>` : ''}
+            ${e.industry ? '<button type="button" class="cs-btn-sec" data-pa="cancelar-giro">Cancelar</button>' : ''}
+          </div></div>`
       : '<p class="mi-rango">🏷️ Sin giro registrado: se compara con toda la red MAHP.</p>');
+  } else {
+    partes.push(`<div class="pred-ubicacion">🏷️ ${s(etiquetaGiro(e))}
+      ${esAdmin() ? '<button type="button" class="pred-link" data-pa="editar-giro">Cambiar</button>' : ''}</div>`);
   }
   return partes.join('');
 }
@@ -551,6 +563,9 @@ async function clic(ev) {
       });
       break;
     case 'editar-ciudad': est.editandoCiudad = true; pintar(); break;
+    case 'editar-giro': est.editandoGiro = true; est.giroBorrador = null; pintar(); break;
+    case 'cancelar-giro': est.editandoGiro = false; est.giroBorrador = null; pintar(); break;
+    case 'guardar-giro-otro': await guardarGiroOtro(); break;
     case 'cancelar-ciudad': est.editandoCiudad = false; pintar(); break;
     case 'guardar-ciudad': {
       const ciudad = est.el.querySelector('#pred-ciudad')?.value.trim();
@@ -559,7 +574,7 @@ async function clic(ev) {
       await conOcupado('ciudad', async () => {
         const { error } = await est.sb.rpc('set_company_location', { p_company_id: est.companyId, p_city: ciudad, p_state: estado });
         if (error) throw new Error(error.message);
-        const { data } = await est.sb.from('companies').select('city, state, industry').eq('id', est.companyId).maybeSingle();
+        const { data } = await est.sb.from('companies').select('city, state, industry, industry_other').eq('id', est.companyId).maybeSingle();
         est.empresa = data ?? est.empresa;
         est.editandoCiudad = false;
         showToast('Ciudad guardada. Buscando eventos locales…');
@@ -601,10 +616,33 @@ async function cambio(ev) {
   if (t.dataset.pc === 'red') { est.filtroRed = t.value; pintar(); }
   else if (t.dataset.pc === 'formato') { est.filtroFormato = t.value; pintar(); }
   else if (t.dataset.pc === 'giro' && t.value) {
-    const { error } = await est.sb.rpc('set_company_industry', { p_company_id: est.companyId, p_industry: t.value });
-    if (error) { showToast(error.message, 'error'); return; }
-    est.empresa.industry = t.value;
-    showToast('Giro guardado');
-    pintar();
+    if (t.value === 'otro') {
+      est.giroBorrador = 'otro';
+      pintar();
+      est.el.querySelector('#pred-giro-otro')?.focus();
+      return;
+    }
+    await guardarGiro(t.value);
   }
+}
+
+// Con giro "Otro" se muestra la categoría que escribió el negocio (v58).
+function etiquetaGiro(e) {
+  return (e.industry === 'otro' && e.industry_other) ? e.industry_other : (GIROS[e.industry] ?? e.industry);
+}
+
+async function guardarGiro(giro, otro = null) {
+  const { error } = await est.sb.rpc('set_company_industry', { p_company_id: est.companyId, p_industry: giro, p_other: otro });
+  if (error) { showToast(error.message, 'error'); return; }
+  est.empresa = { ...(est.empresa ?? {}), industry: giro, industry_other: giro === 'otro' ? otro : null };
+  est.editandoGiro = false;
+  est.giroBorrador = null;
+  showToast(`Giro guardado: ${etiquetaGiro(est.empresa)}`);
+  pintar();
+}
+
+async function guardarGiroOtro() {
+  const texto = (est.el.querySelector('#pred-giro-otro')?.value ?? '').replace(/\s+/g, ' ').trim();
+  if (texto.length < 2) { showToast('Escribe la categoría de tu negocio, p. ej. Veterinaria', 'error'); return; }
+  await guardarGiro('otro', texto.slice(0, 60));
 }

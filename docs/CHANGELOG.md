@@ -10,6 +10,16 @@
 
 ---
 
+## 2026-12-08 — Producto: 🏷️ giro "Otro" con categoría escrita (v58)
+
+- Al elegir **Otro** como giro del negocio aparece un campo para escribir la categoría (p. ej. "Veterinaria"); se guarda con el botón o Enter.
+- **✏️ Cambiar giro** en el panel de hashtags y **Cambiar** en Contenido Predictivo (company_admin y super_admin): antes el selector solo aparecía mientras no había giro.
+- La IA usa la categoría escrita en hashtags, Contenido Predictivo y las versiones adaptadas de Inspiración.
+- Con giro "Otro" no se compara con negocios de la red ni se usa el aprendizaje por industria: las categorías escritas no son comparables entre sí.
+- Esquema: `companies.industry_other`, `hashtag_runs.industry_other`, `set_company_industry(..., p_other)` (ver DATABASE.md).
+
+---
+
 ## 2026-12-08 — Producto: #️⃣ motor inteligente de hashtags (v57, RFC-003 §7)
 
 - **Decisiones del PO:** clasificación 95/80/65/50 (antes 90/75/60/40); giros nuevos Bar y Hotel.

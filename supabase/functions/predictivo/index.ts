@@ -247,7 +247,7 @@ async function datosEmpresa(svc: SupabaseClient, companyId: number, hoy: string)
   const desde = new Date(Date.now() - DIAS_HISTORIA * 86_400_000).toISOString();
   const horizonte = new Date(Date.parse(`${hoy}T12:00:00Z`) + 45 * 86_400_000).toISOString().slice(0, 10);
   const [{ data: empresa }, { data: conocimiento }, { base, featPor }] = await Promise.all([
-    svc.from('companies').select('industry, city, state').eq('id', companyId).maybeSingle(),
+    svc.from('companies').select('industry, industry_other, city, state').eq('id', companyId).maybeSingle(),
     svc.from('knowledge_entries').select('kind, title, body').eq('company_id', companyId).eq('status', 'publicado')
       .is('deleted_at', null).order('updated_at', { ascending: false }).limit(25),
     piezasEmpresa(svc, companyId),
@@ -266,7 +266,8 @@ async function datosEmpresa(svc: SupabaseClient, companyId: number, hoy: string)
       ? await svc.from('content_features').select('channel, media_id, tema, gancho, cta').eq('source', 'red').in('media_id', ids)
       : { data: [] as any[] };
     const frPor = new Map((fr ?? []).map((f: any) => [`${f.channel}|${f.media_id}`, f]));
-    const mismoGiro = (items ?? []).filter((i: any) => empresa?.industry && i.industry === empresa.industry);
+    // Giro "otro": cada negocio escribe una categoría distinta, se usa toda la red (v58).
+    const mismoGiro = (items ?? []).filter((i: any) => empresa?.industry && empresa.industry !== 'otro' && i.industry === empresa.industry);
     const usar = new Set(mismoGiro.map((i: any) => i.source_company)).size >= 5 ? mismoGiro : (items ?? []);
     if (usar === mismoGiro) ambitoRed = (GIROS[empresa!.industry!] ?? empresa!.industry!).toLowerCase();
     red = usar.map((i: any) => {
@@ -320,7 +321,7 @@ type Datos = Awaited<ReturnType<typeof datosEmpresa>>;
 
 function textoNegocio(d: Datos): string {
   return [
-    `Giro: ${GIROS[d.empresa?.industry ?? ''] ?? 'sin definir'}`,
+    `Giro: ${d.empresa?.industry === 'otro' && d.empresa.industry_other ? d.empresa.industry_other : (GIROS[d.empresa?.industry ?? ''] ?? 'sin definir')}`,
     `Ciudad: ${d.empresa?.city ? `${d.empresa.city}, ${d.empresa.state}` : 'sin definir'}`,
     ...d.conocimiento.map((k: any) => `- (${k.kind}) ${k.title}: ${String(k.body).replace(/\s+/g, ' ').slice(0, 300)}`),
   ].join('\n').slice(0, 6000);

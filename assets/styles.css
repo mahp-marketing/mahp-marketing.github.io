@@ -3494,3 +3494,9 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #6D28D9); out
 .hash-baja-txt { color: #b91c1c; font-weight: 600; white-space: nowrap; }
 .hash-acciones { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .hash-det-tit { margin: 4px 0 0; font-size: 12px; font-weight: 600; }
+
+/* Giro de la empresa con categoría escrita (v58) */
+.giro-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.giro-editor select, .giro-editor input { width: auto; flex: 1 1 160px; margin: 0; }
+.giro-editor button { width: auto; margin: 0; }
+.hash-cambiar-giro { width: auto; margin: 0; padding: 0 2px; font: inherit; background: transparent; color: var(--indigo-dark); border: 0; cursor: pointer; text-decoration: underline; }

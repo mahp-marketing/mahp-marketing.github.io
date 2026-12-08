@@ -204,6 +204,12 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 - **`predictive_settings`:** ajustes del calendario (admin/director).
 - **`get_predictive_accuracy(company_id, days)`:** security invoker; precisión real, Brier, acierto direccional, pendientes y la última validación retroactiva.
 
+**v58 (giro "Otro" con categoría escrita):**
+- **`companies.industry_other`** (2–60 caracteres): la categoría que escribe el negocio cuando `industry = 'otro'` (p. ej. "Veterinaria"). Se borra al elegir otro giro.
+- **`set_company_industry(company_id, industry, other default null)`**: reemplaza la versión de 2 parámetros; con `otro` exige el texto. Mismos permisos (company_admin de la empresa o super_admin).
+- **`hashtag_runs.industry_other`**: categoría con que se calculó; si cambia, el recálculo manual no espera 6 horas.
+- La IA (hashtags, Contenido Predictivo, versiones adaptadas de Inspiración) usa el texto como giro. Con `otro` no hay comparación con la red ni aprendizaje por industria: cada negocio escribe algo distinto.
+
 **v57 (motor inteligente de hashtags, RFC-003 §7):**
 - `companies.industry` admite `bar` y `hotel`.
 - **`hashtag_metrics.coocurrentes`** (jsonb): `[{tag, n, interacciones}]`, otros hashtags en las publicaciones destacadas.

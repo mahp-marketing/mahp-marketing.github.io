@@ -90,7 +90,9 @@ async function evidencias(svc: SupabaseClient, companyId: number, industry: stri
   // aceptaron los términos vigentes (y solo si esta empresa también aceptó).
   let red = new Map<string, number>();
   let industria = new Map<string, { empresas: number; publicaciones: number; indice: number }>();
-  if (terminos?.id) {
+  // Con giro "otro" no se compara con la red: cada negocio escribe una
+  // categoría distinta y mezclarlas no dice nada (v58).
+  if (terminos?.id && industry !== 'otro') {
     const { data: acept } = await svc.from('company_terms_acceptance').select('company_id').eq('terms_id', terminos.id);
     const aceptan = new Set((acept ?? []).map((a: any) => a.company_id));
     if (aceptan.has(companyId)) {
@@ -199,9 +201,10 @@ const CAPA_DE: Record<Grupo, number | null> = { industria: 1, complementarios: 2
 
 // ── Cálculo de una empresa ──────────────────────────────────────────
 async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual' | 'cron', userId: string | null) {
-  const { data: empresa } = await svc.from('companies').select('industry, city, state').eq('id', companyId).maybeSingle();
+  const { data: empresa } = await svc.from('companies').select('industry, industry_other, city, state').eq('id', companyId).maybeSingle();
   if (!empresa?.industry) return { error: 'Primero elige el giro de tu negocio.', status: 400 };
-  const log = { company_id: companyId, trigger, industry: empresa.industry, city: empresa.city, state: empresa.state, created_by: userId };
+  const log = { company_id: companyId, trigger, industry: empresa.industry, industry_other: empresa.industry_other ?? null, city: empresa.city, state: empresa.state, created_by: userId };
+  const giro = empresa.industry === 'otro' && empresa.industry_other ? empresa.industry_other : (GIROS[empresa.industry] ?? empresa.industry);
 
   const [{ propia, red, industria }, eventos, { data: fuentes }, { data: ig }, { data: previas }] = await Promise.all([
     evidencias(svc, companyId, empresa.industry),
@@ -221,7 +224,7 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
   // 2. Propuesta de la IA por grupos.
   const mes = new Date().toLocaleDateString('es-MX', { month: 'long', year: 'numeric', timeZone: 'America/Mexico_City' });
   const contenido = [
-    `<negocio>\nGiro: ${escaparDatos(GIROS[empresa.industry] ?? empresa.industry)}\nCiudad: ${escaparDatos(empresa.city ?? 'sin definir')}\nEstado: ${escaparDatos(empresa.state ?? 'sin definir')}\nMes actual: ${mes}\n</negocio>`,
+    `<negocio>\nGiro: ${escaparDatos(giro)}\nCiudad: ${escaparDatos(empresa.city ?? 'sin definir')}\nEstado: ${escaparDatos(empresa.state ?? 'sin definir')}\nMes actual: ${mes}\n</negocio>`,
     `<eventos_proximos>\n${eventos.map((e: any) => `- ${escaparDatos(e.title)} (${e.starts_on} a ${e.ends_on})`).join('\n') || '(sin eventos registrados)'}\n</eventos_proximos>`,
     `<hashtags_que_ya_sigue>\n${siguiendo.map((t) => `#${t}`).join(' ') || '(ninguno)'}\n</hashtags_que_ya_sigue>`,
     `<hashtags_en_contenido_viral>\n${virales.map((v) => `#${v.tag} (en ${v.n} publicaciones destacadas)`).join('\n') || '(sin datos todavía)'}\n</hashtags_en_contenido_viral>`,
@@ -374,11 +377,11 @@ Deno.serve(async (req) => {
     if (body.action === 'recomendar') {
       if (!['company_admin', 'director', 'super_admin'].includes(rol)) return json({ error: 'Solo el administrador o el director pueden recalcular.' }, 403);
       const [{ data: ultima }, { data: empresa }] = await Promise.all([
-        svc.from('hashtag_runs').select('created_at, industry, city, state').eq('company_id', companyId).is('error', null)
+        svc.from('hashtag_runs').select('created_at, industry, industry_other, city, state').eq('company_id', companyId).is('error', null)
           .order('created_at', { ascending: false }).limit(1).maybeSingle(),
-        svc.from('companies').select('industry, city, state').eq('id', companyId).maybeSingle(),
+        svc.from('companies').select('industry, industry_other, city, state').eq('id', companyId).maybeSingle(),
       ]);
-      const cambio = !ultima || ultima.industry !== empresa?.industry || ultima.city !== empresa?.city || ultima.state !== empresa?.state;
+      const cambio = !ultima || ultima.industry !== empresa?.industry || (ultima.industry_other ?? null) !== (empresa?.industry_other ?? null) || ultima.city !== empresa?.city || ultima.state !== empresa?.state;
       if (!cambio && Date.now() - Date.parse(ultima.created_at) < ESPERA_MANUAL_MS) {
         return json({ error: 'Los hashtags se calcularon hace menos de 6 horas. Se recalculan solos cada lunes o al cambiar el giro o la ciudad.' }, 429);
       }

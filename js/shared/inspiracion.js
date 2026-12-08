@@ -20,13 +20,41 @@ const FORMATO = { REELS: '🎬 Reel', IMAGE: '🖼️ Imagen', CAROUSEL_ALBUM: '
 const METRICAS = [['reach', 'Alcance'], ['views', 'Visualizaciones'], ['likes', 'Me gusta'], ['comments', 'Comentarios'], ['shares', 'Compartidos'], ['saved', 'Guardados']];
 
 const est = {
-  supabase: null, companyId: null, cont: null, rol: null, industria: null,
+  supabase: null, companyId: null, cont: null, rol: null, industria: null, giroOtro: null, editandoGiro: false, giroBorrador: null,
   terminos: null, aceptados: false, dias: 30, giro: '', items: [], adaptaciones: {}, pidiendoPatrones: false,
   fuentes: [], tendencias: [], ciudad: null,
   hashtags: [], hashtagRun: null, grupo: '', hashAbiertos: new Set(), recalculando: false,
 };
 const esAdmin = () => ['company_admin', 'super_admin'].includes(est.rol);
 const editaFuentes = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
+// Con giro "Otro" se muestra la categoría que escribió el negocio (v58).
+const etiquetaGiro = () => (est.industria === 'otro' && est.giroOtro) ? est.giroOtro : (GIROS[est.industria] ?? est.industria);
+
+// Selector del giro de la empresa. Al elegir "Otro" aparece un campo para
+// escribir la categoría y se guarda con el botón (o Enter).
+function editorGiro() {
+  const sel = est.giroBorrador ?? est.industria ?? '';
+  return `<div class="giro-editor">
+    <select data-accion-cambio="giro-empresa" aria-label="Giro de tu negocio"><option value="">Elegir…</option>${Object.entries(GIROS).map(([k, t]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    ${sel === 'otro' ? `<input type="text" data-giro-otro maxlength="60" placeholder="Escribe tu giro, p. ej. Veterinaria" aria-label="Escribe tu giro" value="${s(est.giroOtro ?? '')}">
+      <button class="btn-auto" data-accion="guardar-giro-otro">Guardar</button>` : ''}
+    ${est.industria ? '<button class="mi-actualizar" data-accion="cancelar-giro">Cancelar</button>' : ''}
+  </div>`;
+}
+
+async function guardarGiro(giro, otro = null) {
+  const { error } = await est.supabase.rpc('set_company_industry', { p_company_id: est.companyId, p_industry: giro, p_other: otro });
+  if (error) { showToast(error.message, 'error'); return; }
+  const cambio = giro !== est.industria || (otro ?? null) !== (est.giroOtro ?? null);
+  est.industria = giro;
+  est.giroOtro = giro === 'otro' ? otro : null;
+  est.editandoGiro = false;
+  est.giroBorrador = null;
+  if (!cambio) { pintar(); return; }
+  showToast(`Giro guardado: ${etiquetaGiro()}. Buscando hashtags para tu giro…`);
+  pintar();
+  if (editaFuentes()) await recalcularHashtags(true);
+}
 
 // Hashtags de Instagram sugeridos por giro (v50; el admin puede cambiarlos).
 const SUGERENCIAS = {
@@ -57,6 +85,9 @@ export async function renderInspiracion(supabase, companyId, idCont) {
   if (!est.cont.dataset.enlazado) {
     est.cont.addEventListener('click', manejarClic);
     est.cont.addEventListener('change', manejarCambio);
+    est.cont.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.target.matches?.('[data-giro-otro]')) { e.preventDefault(); guardarGiroOtro(e.target.closest('.giro-editor')); }
+    });
     est.cont.dataset.enlazado = '1';
   }
   await cargar();
@@ -66,12 +97,13 @@ async function cargar() {
   const sb = est.supabase;
   const [{ data: rol }, { data: empresa }, { data: terminos }, { data: aceptacion }] = await Promise.all([
     sb.rpc('my_role'),
-    sb.from('companies').select('industry, city, state').eq('id', est.companyId).maybeSingle(),
+    sb.from('companies').select('industry, industry_other, city, state').eq('id', est.companyId).maybeSingle(),
     sb.from('platform_terms').select('id, version, title, body, published_at').order('published_at', { ascending: false }).limit(1).maybeSingle(),
     sb.from('company_terms_acceptance').select('terms_id, accepted_at').eq('company_id', est.companyId),
   ]);
   est.rol = rol;
   est.industria = empresa?.industry ?? null;
+  est.giroOtro = empresa?.industry_other ?? null;
   est.ciudad = [empresa?.city, empresa?.state].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(', ') || null;
   est.terminos = terminos ?? null;
   est.aceptados = Boolean(terminos && (aceptacion ?? []).some(a => a.terms_id === terminos.id));
@@ -140,7 +172,7 @@ function avisos() {
   if (!est.industria) {
     partes.push(esAdmin()
       ? `<div class="mi-aviso" style="margin:0 0 8px;">Elige el <strong>giro de tu empresa</strong> para que la inspiración y las versiones adaptadas te correspondan:
-          <select data-accion-cambio="giro-empresa" style="margin:6px 0 0; width:auto;"><option value="">Elegir…</option>${Object.entries(GIROS).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></div>`
+          ${editorGiro()}</div>`
       : '<p class="mi-aviso" style="margin:0 0 8px;">El administrador aún no eligió el giro de la empresa.</p>');
   }
   if (!est.terminos) {
@@ -359,10 +391,10 @@ function panelHashtags() {
   const lista = est.hashtags.filter(h => !est.grupo || grupoDe(h) === est.grupo);
   const medidos = lista.filter(h => h.medido), sinMedir = lista.filter(h => !h.medido);
   let cuerpo;
-  if (!est.industria) {
+  if (!est.industria || (est.editandoGiro && esAdmin())) {
     cuerpo = esAdmin()
-      ? `<p class="mi-tile-nota">Elige el giro de tu negocio para recomendarte hashtags:</p>
-         <select data-accion-cambio="giro-empresa" style="margin:0; width:auto;"><option value="">Elegir…</option>${Object.entries(GIROS).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>`
+      ? `<p class="mi-tile-nota">${est.industria ? 'Cambia el giro de tu negocio' : 'Elige el giro de tu negocio para recomendarte hashtags'}. Si no está en la lista, elige "Otro" y escríbelo.</p>
+         ${editorGiro()}`
       : '<p class="mi-tile-nota">El administrador aún no eligió el giro de la empresa.</p>';
   } else if (est.recalculando) {
     cuerpo = '<p class="mi-rango">⏳ Analizando contenido viral, proponiendo y midiendo hashtags… puede tardar un minuto.</p>';
@@ -387,7 +419,7 @@ function panelHashtags() {
       <h3>#️⃣ Hashtags recomendados</h3>
       ${editaFuentes() && est.industria && est.hashtags.length && !est.recalculando ? '<button class="mi-actualizar" data-accion="recalcular-hashtags" title="Recalcular ahora" aria-label="Recalcular hashtags">↻</button>' : ''}
     </div>
-    ${est.industria ? `<p class="mi-tile-nota">Para ${s(GIROS[est.industria] ?? est.industria)}${est.ciudad ? ` · ${s(est.ciudad)}` : ''}${run && !run.error ? ` · ${s(new Date(run.created_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}` : ''}</p>` : ''}
+    ${est.industria ? `<p class="mi-tile-nota">Para ${s(etiquetaGiro())}${est.ciudad ? ` · ${s(est.ciudad)}` : ''}${run && !run.error ? ` · ${s(new Date(run.created_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}` : ''}${esAdmin() && !est.editandoGiro ? ' · <button class="hash-cambiar-giro" data-accion="cambiar-giro">✏️ Cambiar giro</button>' : ''}</p>` : ''}
     ${run?.aviso ? `<p class="mi-tile-nota hash-aviso">⚠️ ${s(run.aviso)}</p>` : ''}
     ${editaFuentes() && est.hashtags.length && est.fuentes.length >= MAX_FUENTES ? `<p class="mi-tile-nota hash-aviso">Ya sigues ${MAX_FUENTES} fuentes, el máximo. Para agregar un hashtag, primero quita una fuente con la ✕ en Tendencias externas.</p>` : ''}
     ${cuerpo}
@@ -478,13 +510,20 @@ async function manejarCambio(e) {
   const t = e.target;
   if (t.dataset.accionCambio === 'giro') { est.giro = t.value; await cargarItems(); }
   else if (t.dataset.accionCambio === 'giro-empresa' && t.value) {
-    const { error } = await est.supabase.rpc('set_company_industry', { p_company_id: est.companyId, p_industry: t.value });
-    if (error) { showToast(error.message, 'error'); return; }
-    est.industria = t.value;
-    showToast('Giro guardado: buscando hashtags para tu giro…');
-    pintar();
-    if (editaFuentes()) await recalcularHashtags(true);
+    if (t.value === 'otro') {
+      est.giroBorrador = 'otro';
+      pintar();
+      est.cont.querySelector('[data-giro-otro]')?.focus();
+      return;
+    }
+    await guardarGiro(t.value);
   }
+}
+
+async function guardarGiroOtro(editor) {
+  const texto = (editor?.querySelector('[data-giro-otro]')?.value ?? '').replace(/\s+/g, ' ').trim();
+  if (texto.length < 2) { showToast('Escribe la categoría de tu negocio, p. ej. Veterinaria', 'error'); return; }
+  await guardarGiro('otro', texto.slice(0, 60));
 }
 
 async function manejarClic(e) {
@@ -499,6 +538,9 @@ async function manejarClic(e) {
     return;
   }
   if (accion === 'dias') { est.dias = Number(b.dataset.dias); await cargarItems(); return; }
+  if (accion === 'cambiar-giro') { est.editandoGiro = true; est.giroBorrador = null; pintar(); return; }
+  if (accion === 'cancelar-giro') { est.editandoGiro = false; est.giroBorrador = null; pintar(); return; }
+  if (accion === 'guardar-giro-otro') { await guardarGiroOtro(b.closest('.giro-editor')); return; }
   if (accion === 'hash-grupo') { est.grupo = b.dataset.grupo; pintar(); return; }
   if (accion === 'hash-detalle') {
     est.hashAbiertos.has(b.dataset.tag) ? est.hashAbiertos.delete(b.dataset.tag) : est.hashAbiertos.add(b.dataset.tag);

@@ -15,7 +15,7 @@
 
 ## 2. Modelo de datos (`supabase_schema_v47.sql`)
 
-- **`companies.industry`**: restaurante, cafetería, retail, belleza, servicios, salud, educación, inmobiliaria, automotriz u otro. Se cambia con `set_company_industry()`, solo company_admin o super_admin.
+- **`companies.industry`**: restaurante, cafetería, retail, belleza, servicios, salud, educación, inmobiliaria, automotriz, bar, hotel u otro. Con "otro" el negocio escribe su categoría (`companies.industry_other`, v58) y la IA la usa como giro. Se cambia con `set_company_industry()` (botón ✏️ Cambiar giro), solo company_admin o super_admin.
 - **`platform_terms`**: versiones publicadas de los términos.
   - Todos los usuarios con sesión las leen; solo el super_admin publica.
   - Una versión no se edita: para cambiarla se publica otra.
