@@ -94,6 +94,12 @@ Tres mecanismos conviven: (a) asignar al crear una actividad manualmente, (b) se
 ### 23. Eliminar pendientes en lote (solo Super Admin)
 Card "🛠️ Eliminar actividades pendientes" en la pestaña Calendario de `empresa.html`, visible únicamente cuando `miPerfil.role === 'super_admin'` (herramienta de soporte de la plataforma, no del cliente). Lista las actividades con `status='pendiente'` de la empresa con checkbox por fila; el botón "Eliminar seleccionadas" llama a la función `soft_delete_actividades` vía `.rpc()` (`js/empresa.js`, `window.eliminarPendientesSeleccionadas`) — **soft delete, reversible**, mismo criterio que el resto del sistema (`DATABASE.md` §2, `v16`, fix de RLS en `v18`). No usa el permiso de borrado físico que `v16` reservó exclusivamente a `super_admin` vía SQL Editor — ese sigue sin exponerse en ninguna pantalla.
 
+### 24. Guías didácticas y primeros pasos
+`js/shared/guiaSecciones.js` (2026-12-08, identidad visual fase 2):
+- `montarGuiasSecciones(panel, userId)`: tarjeta "¿Para qué sirve…?" arriba de cada pestaña de los 4 paneles (empresa, colaborador, directivo, admin), con texto fijo en el módulo. "Entendido" la oculta y "❔ ¿Para qué sirve esta sección?" la reabre; se recuerda en `localStorage` por usuario, panel y pestaña. No toca la base de datos.
+- `renderPrimerosPasos()`: tarjeta "🚀 Primeros pasos" en el Resumen de `empresa.html`. Cinco pasos calculados con datos reales y RLS normal: cuentas de Meta conectadas (`my_meta_connections`), entradas de conocimiento de la IA (`knowledge_entries`), colaboradores o directivos (`company_members`), campañas y actividades. Cada paso pendiente lleva a su pestaña. Desaparece al completar todo o con "Ocultar" (`localStorage`), y se recalcula al volver al Resumen.
+- Las pantallas vacías principales (conversaciones, campañas, actividad reciente, tareas, estrategias, colaboradores, historial) explican qué hacer (`.empty-ayuda`).
+
 ---
 
 ## Módulos diseñados pero no construidos

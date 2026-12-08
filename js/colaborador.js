@@ -9,6 +9,7 @@
     import { renderSeguimientoRespuestas } from './shared/respuestas.js';
     import { renderAsistenteIA } from './shared/asistenteIA.js';
     import { renderInspiracion } from './shared/inspiracion.js';
+    import { montarGuiasSecciones } from './shared/guiaSecciones.js';
 
     window.cerrarSesion = logout;
     configurarTabs();
@@ -141,7 +142,7 @@
 
       document.getElementById('listaTareas').innerHTML = data.length
         ? data.map(tarjetaTarea).join('')
-        : '<div class="empty-state"><i class="fa-solid fa-clipboard-check"></i><p>No tienes tareas asignadas todavía.</p></div>';
+        : '<div class="empty-state"><i class="fa-solid fa-clipboard-check"></i><p>No tienes tareas asignadas todavía.</p><span class="empty-ayuda">Cuando te asignen una actividad aparecerá aquí, y te llegará una notificación en la campanita.</span></div>';
 
       window.subirEvidencias = (activityId, files) =>
         subirEvidencias(supabaseClient, activityId, miPerfil.company_id, miPerfil.id, files);
@@ -241,6 +242,7 @@
       if (!resultado) return;
       miPerfil = resultado.profile;
       tareasUserId = resolveUserId(miPerfil);
+      montarGuiasSecciones('colaborador', miPerfil.id);
 
       if (miPerfil.role === 'super_admin') {
         document.getElementById('enlaceVolverAdmin').style.display = 'inline';

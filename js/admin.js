@@ -1,6 +1,7 @@
 import { supabaseClient, requireSession, logout, mensajeInvitacionCreada } from './supabaseClient.js';
 import { showToast, configurarNotificaciones, configurarTabs, sHtml } from './ui.js';
 import { renderConsumoGlobal } from './shared/consumoIA.js';
+import { montarGuiasSecciones } from './shared/guiaSecciones.js';
 
 window.cerrarSesion = logout;
 let empresasCache = [];
@@ -198,6 +199,7 @@ window.publicarTerminos = async function() {
 (async function() {
   let resultado = await requireSession(['super_admin']);
   if (!resultado) return;
+  montarGuiasSecciones('admin', resultado.profile.id);
   await cargarEmpresas();
   cargarTerminos();
   await cargarInvites();

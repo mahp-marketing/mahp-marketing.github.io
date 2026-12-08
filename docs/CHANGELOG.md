@@ -10,6 +10,13 @@
 
 ---
 
+## 2026-12-08 — Producto: identidad visual de MAHP, fase 2 (app más didáctica)
+
+- **Guía en cada sección** de los 4 paneles: tarjeta "¿Para qué sirve…?" con una explicación corta y qué se puede hacer ahí. Se cierra con "Entendido" y se reabre con "❔ ¿Para qué sirve esta sección?" (se recuerda por usuario en el navegador).
+- **🚀 Primeros pasos** en el Resumen del panel de empresa: conectar Facebook e Instagram, enseñarle el negocio a la IA, invitar al equipo, crear la primera campaña y programar la primera actividad. Se calculan con los datos reales; cada paso tiene un botón "Ir" a su pestaña y una barra de avance con el degradado de la marca. Se oculta al completar todo o con "Ocultar".
+- **Pantallas vacías que explican qué hacer** en conversaciones, campañas, actividad reciente, tareas del colaborador, estrategias, colaboradores e historial.
+- Módulo nuevo `js/shared/guiaSecciones.js` (`MODULOS.md` §24). Sin cambios en la base de datos ni en nombres de botones.
+
 ## 2026-12-08 — Producto: identidad visual de MAHP, fase 1 (logo, nombre y colores)
 
 - **Logo:** `assets/mahp-mark.svg` (símbolo del logo, flecha con degradado) en la barra superior de los 4 paneles ("MAHP | empresa"), en el login, en la landing, en el aviso de privacidad y en la simulación de instalación. Sustituye a los emojis 🏢 🛠️ ✅ 📊 📅. Favicon nuevo con el símbolo sobre el fondo oscuro de la marca.

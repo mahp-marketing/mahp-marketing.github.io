@@ -24,6 +24,7 @@ import { renderSocialHub } from './shared/socialHub.js';
 import { renderSeguimientoRespuestas } from './shared/respuestas.js';
 import { renderAsistenteIA } from './shared/asistenteIA.js';
 import { cargarTablaAvances } from './shared/avances.js';
+import { montarGuiasSecciones } from './shared/guiaSecciones.js';
 
 window.cerrarSesion = logout;
 configurarTabs();
@@ -79,7 +80,7 @@ async function cargarCampaniasYColaboradores() {
       <tr id="detalle-${c.id}" style="display:none;">
         <td colspan="4"><div id="contenido-detalle-${c.id}" style="padding:12px 0;"></div></td>
       </tr>`;
-  }).join('') || '<tr class="fila-vacia"><td colspan="4">Sin campañas todavía.</td></tr>';
+  }).join('') || '<tr class="fila-vacia"><td colspan="4">Sin campañas todavía.<span class="empty-ayuda">El administrador de la empresa las crea en su panel, en Campañas.</span></td></tr>';
 
   // Desempeño por colaborador
   let asignadosUnicos = [...new Set(actividades.map(a => a.assigned_to).filter(Boolean))];
@@ -118,6 +119,7 @@ window.editarCampania = (campaignId) => editarCampania(supabaseClient, campaignI
     return;
   }
   document.getElementById('panelOperativo').style.display = 'block';
+  montarGuiasSecciones('directivo', resultado.profile.id);
 
   let { data: empresa } = await supabaseClient.from('companies').select('name').eq('id', companyId).single();
   if (empresa) document.getElementById('nombreEmpresaTitulo').textContent = empresa.name;

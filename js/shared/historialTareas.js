@@ -19,7 +19,7 @@ export async function renderHistorialTareas(supabase, companyId, idContenedor) {
   if (error) { console.error('[historialTareas] actividades:', error.message); return; }
 
   if (!tareas?.length) {
-    contenedor.innerHTML = '<div class="empty-state"><i class="fa-solid fa-clipboard-check"></i><p>Aún no hay tareas completadas.</p></div>';
+    contenedor.innerHTML = '<div class="empty-state"><i class="fa-solid fa-clipboard-check"></i><p>Aún no hay tareas completadas.</p><span class="empty-ayuda">Cuando alguien del equipo marque una tarea como completada, aparecerá aquí.</span></div>';
     return;
   }
 

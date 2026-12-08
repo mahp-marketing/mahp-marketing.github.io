@@ -17,5 +17,5 @@ export async function cargarEstrategias(supabaseClient, companyId, idContenedor)
           <p>${sHtml(s.content)}</p>
           <div class="estrategia-meta">${new Date(s.created_at).toLocaleDateString()}</div>
         </div>`).join('')
-    : '<div class="empty-state"><i class="fa-solid fa-lightbulb"></i><p>Sin estrategias publicadas todavía.</p></div>';
+    : '<div class="empty-state"><i class="fa-solid fa-lightbulb"></i><p>Sin estrategias publicadas todavía.</p><span class="empty-ayuda">Aquí aparecen las indicaciones que la dirección publica para todo el equipo.</span></div>';
 }

@@ -27,6 +27,7 @@ import { renderSeguimientoRespuestas } from './shared/respuestas.js';
 import { renderConsumoEmpresa } from './shared/consumoIA.js';
 import { renderAsistenteIA } from './shared/asistenteIA.js';
 import { renderConexionesSociales } from './shared/conexionesSociales.js';
+import { montarGuiasSecciones, renderPrimerosPasos } from './shared/guiaSecciones.js';
 
 window.cerrarSesion = logout;
 configurarTabs();
@@ -81,7 +82,7 @@ async function cargarCampanias() {
     <tr id="detalle-${c.id}" style="display:none;">
       <td colspan="6"><div id="contenido-detalle-${c.id}" style="padding:12px 0;"></div></td>
     </tr>
-  `).join('') || '<tr class="fila-vacia"><td colspan="6">Sin campañas todavía.</td></tr>';
+  `).join('') || '<tr class="fila-vacia"><td colspan="6">Sin campañas todavía.<span class="empty-ayuda">Crea la primera con el formulario de arriba: un nombre, un objetivo y las fechas.</span></td></tr>';
 
   document.getElementById('campaniaActividad').innerHTML = '<option value="">Sin campaña</option>' +
     data.map(c => `<option value="${c.id}">${sHtml(c.name)}</option>`).join('');
@@ -184,7 +185,7 @@ async function cargarAuditoria() {
   document.getElementById('tablaAuditoria').innerHTML = data.map(ev => {
     let detalle = ev.details ? Object.entries(ev.details).map(([k, v]) => `${k}: ${v}`).join(', ') : '';
     return `<tr><td>${new Date(ev.created_at).toLocaleString()}</td><td>${ETIQUETAS_EVENTO[ev.action] || ev.action}</td><td>${detalle}</td></tr>`;
-  }).join('') || '<tr class="fila-vacia"><td colspan="3">Sin actividad todavía.</td></tr>';
+  }).join('') || '<tr class="fila-vacia"><td colspan="3">Sin actividad todavía.<span class="empty-ayuda">Aquí verás los cambios importantes: conexiones, invitaciones, campañas y ajustes de la IA.</span></td></tr>';
 }
 
 async function cargarColaboradores() {
@@ -454,6 +455,7 @@ window.toggleSeccionIA = function() {
     return;
   }
   document.getElementById('panelOperativo').style.display = 'block';
+  montarGuiasSecciones('empresa', miPerfil.id);
 
   let { data: empresa } = await supabaseClient.from('companies').select('name').eq('id', companyId).single();
   if (empresa) document.getElementById('nombreEmpresaTitulo').textContent = empresa.name;
@@ -476,6 +478,8 @@ window.toggleSeccionIA = function() {
   window.cambiarTab = function(nombre) {
     cambiarTabBase(nombre);
     if (nombre === 'calendario') calendar.updateSize();
+    // Primeros pasos se recalcula al volver al Resumen (pudo completarse uno).
+    if (nombre === 'resumen') renderPrimerosPasos(supabaseClient, companyId, miPerfil.id, 'primerosPasos');
     // El Social Hub carga conversaciones + Realtime — pesado para el
     // Promise.all inicial, se inicializa solo la primera vez que se
     // abre la pestaña.
@@ -492,6 +496,7 @@ window.toggleSeccionIA = function() {
 
   await Promise.all([
     renderizarResumen(supabaseClient, companyId, 'resumenGrid'),
+    renderPrimerosPasos(supabaseClient, companyId, miPerfil.id, 'primerosPasos'),
     cargarInvites(), cargarEquipo(), cargarCampanias(), cargarColaboradores(), cargarActividades(), cargarAuditoria(),
     cargarEstrategiasCompartido(supabaseClient, companyId, 'listaEstrategias'),
     configurarNotificaciones(supabaseClient, miPerfil.id),

@@ -32,7 +32,7 @@ export async function renderizarAvanceColaboradores(supabase, companyId, idConte
   if (errPerf) console.error('[colaboradores] perfiles:', errPerf.message);
 
   if (!perfiles?.length) {
-    cont.innerHTML = '<div class="empty-state"><i class="fa-solid fa-users"></i><p>Sin colaboradores asignados todavía.</p></div>';
+    cont.innerHTML = '<div class="empty-state"><i class="fa-solid fa-users"></i><p>Sin colaboradores asignados todavía.</p><span class="empty-ayuda">Invita a tu equipo en la pestaña Equipo y asígnales actividades desde el Calendario.</span></div>';
     return;
   }
 

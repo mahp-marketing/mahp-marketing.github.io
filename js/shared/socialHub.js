@@ -408,7 +408,7 @@ async function cargarConversaciones(supabase, companyId, canal) {
     : '';
   lista.innerHTML = (convs.length
     ? convs.map(c => conversacionCardHtml(c, companyId)).join('')
-    : `<div class="hub-empty"><p>${ocultas && !_verAntiguas ? `Sin conversaciones en los últimos ${DIAS_VISIBLES} días.` : 'No hay conversaciones todavía.'}</p></div>`)
+    : `<div class="hub-empty"><p>${ocultas && !_verAntiguas ? `Sin conversaciones en los últimos ${DIAS_VISIBLES} días.` : 'No hay conversaciones todavía.'}</p><span class="empty-ayuda">Cuando alguien escriba a tu página de Facebook o a tu cuenta de Instagram, la conversación aparecerá aquí con una respuesta sugerida por la IA.</span></div>`)
     + botonAntiguas;
 
   // Nombre del contacto asignado como propiedad del DOM (no como
