@@ -2,6 +2,7 @@ import { supabaseClient, requireSession, logout, resolveCompanyId, mensajeInvita
 import { showToast, showConfirm, showPrompt, showInfo, configurarNotificaciones, configurarTabs, sHtml } from './ui.js';
 import { renderizarResumen } from './shared/dashboard.js';
 import { toggleCampania, editarCampania, borrarCampania, previaObjetivo } from './shared/campanias.js';
+import { renderCampaniasIA } from './shared/campaniasIA.js';
 import { cargarEstrategias as cargarEstrategiasCompartido } from './shared/estrategias.js';
 import {
   cargarTotalesSeguidores,
@@ -497,7 +498,7 @@ window.toggleSeccionIA = function() {
   await Promise.all([
     renderizarResumen(supabaseClient, companyId, 'resumenGrid'),
     renderPrimerosPasos(supabaseClient, companyId, miPerfil.id, 'primerosPasos'),
-    cargarInvites(), cargarEquipo(), cargarCampanias(), cargarColaboradores(), cargarActividades(), cargarAuditoria(),
+    cargarInvites(), cargarEquipo(), cargarCampanias(), renderCampaniasIA(supabaseClient, companyId, 'campaniasIA'), cargarColaboradores(), cargarActividades(), cargarAuditoria(),
     cargarEstrategiasCompartido(supabaseClient, companyId, 'listaEstrategias'),
     configurarNotificaciones(supabaseClient, miPerfil.id),
     renderGestionCanales(supabaseClient, companyId, showToast),

@@ -10,6 +10,15 @@
 
 ---
 
+## 2026-12-09 — Producto: ✨ Campañas con IA (v60)
+
+- En **Campañas** (solo `empresa.html`: company_admin y super_admin, los que crean campañas), arriba de "Nueva campaña":
+  - **Sugerencias de campañas con IA**: 3 a 5 ideas según el giro (o la categoría escrita con "Otro"), la ciudad, la fecha, los eventos de los próximos 60 días, la "Información para la IA" y sin repetir campañas existentes. Se elige una (radio).
+  - **Prompt estratégico de la campaña**: documento Markdown con la estructura del PO (encabezado + 7 secciones: identidad, seis motores, puntuación, ciclo operativo, comandos, reglas inquebrantables, resultado esperado). Editable; **Usar este prompt** lo copia a Objetivo (y el nombre, si está vacío). Nada se guarda hasta "Crear campaña".
+- Edge Function nueva **`campanas-ia`** (acciones `sugerir` y `prompt`), mismo patrón del motor de IA: Claude con el modelo y presupuesto de la empresa (`use_case` 'campanas'). Valida la estructura del prompt y pide una corrección si falta una sección. Sin cambios de esquema.
+
+---
+
 ## 2026-12-08 — Producto: 🚀 Hashtag Opportunities (v59, RFC-003 §8)
 
 - Selector **Recomendados | Oportunidades** en el panel de hashtags. Oportunidades ordena por **Opportunity Score** (compatibilidad 35 %, crecimiento 25 %, engagement promedio 20 %, ciudad 10 %, competencia inversa 10 %): prioriza hashtags compatibles que crecen y aún no están saturados.
