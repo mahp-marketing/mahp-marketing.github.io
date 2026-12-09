@@ -50,7 +50,7 @@ const fecha = iso => new Date(iso).toLocaleDateString('es-MX', { day: 'numeric',
 
 async function cargarInvestigacion() {
   const { data, error } = await est.sb.from('campaign_research')
-    .select('id, status, paso, total, secciones, resumen, giro, ciudad, error, created_at, updated_at, completed_at')
+    .select('id, status, paso, total, trabajando, secciones, resumen, giro, ciudad, error, created_at, updated_at, completed_at')
     .eq('company_id', est.companyId).order('created_at', { ascending: false }).limit(5);
   if (error) { console.warn('[campaniasIA]', error.message); return; }
   const antes = est.ultima;
@@ -75,7 +75,7 @@ function pintarInvestigacion() {
 
 function programarSondeo() {
   clearTimeout(est.sondeo);
-  if (est.ultima?.status === 'generando') est.sondeo = setTimeout(cargarInvestigacion, SONDEO_MS);
+  if (est.ultima?.status === 'generando' || traduciendo()) est.sondeo = setTimeout(cargarInvestigacion, SONDEO_MS);
 }
 
 async function investigar() {
@@ -89,6 +89,21 @@ async function investigar() {
     showToast(e.message, 'error');
   }
   est.pidiendoInv = false;
+  await cargarInvestigacion();
+}
+
+// ── Idioma: informes hechos antes de la regla del idioma (PO 2026-12-09) ──
+// Una sección sin "traducida" (true/false) aún no se revisó; -1 = traduciendo.
+const sinRevisar = l => (Array.isArray(l?.secciones) ? l.secciones : []).some(x => typeof x.traducida !== 'boolean');
+const traduciendo = () => est.lista?.trabajando === -1 && Date.now() - Date.parse(est.lista.updated_at) < ATORADA_MS;
+
+async function traducir() {
+  try {
+    await invocar({ action: 'traducir', id: est.lista.id });
+    showToast('Traduciendo el informe: tarda uno o dos minutos');
+  } catch (e) {
+    showToast(e.message, 'error');
+  }
   await cargarInvestigacion();
 }
 
@@ -141,6 +156,10 @@ function informe(l, puedeRenovar, cuandoRenovar) {
     </p>
     <details class="cia-informe" id="ciaInforme" ${est.informeAbierto ? 'open' : ''}>
       <summary>Ver informe completo</summary>
+      ${traduciendo() ? '<p class="mi-rango" role="status">⏳ Traduciendo el informe al español…</p>'
+        : sinRevisar(l) ? `<p class="mi-tile-nota hash-aviso">Este informe tiene fragmentos en inglés citados de sus fuentes.
+          <button type="button" class="pred-link" data-cia="traducir">🌐 Traducir al español</button></p>` : ''}
+      <p class="mi-tile-nota">Los términos en inglés sin traducción habitual se dejan igual y se ven <u>subrayados</u>.</p>
       ${quitadas ? `<p class="mi-tile-nota">${quitadas} dato(s) sin fuente verificable se marcaron como "(estimación)".</p>` : ''}
       ${secciones.map(x => `<article class="cia-seccion">${mdAHtml(x.markdown)}
         ${(x.fuentes ?? []).length ? `<details class="cia-fuentes"><summary>Fuentes (${x.fuentes.length})</summary><ol>${x.fuentes.map(f =>
@@ -168,7 +187,8 @@ function enLinea(t) {
   partes.push(formato(esc(resto)));
   return partes.join('');
 }
-const formato = h => h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+// ++término++ = término en inglés sin traducción habitual: se muestra subrayado.
+const formato = h => h.replace(/\+\+([^+\n]{1,60})\+\+/g, '<u class="cia-en" lang="en">$1</u>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
 
 export function mdAHtml(md) {
   const lineas = String(md ?? '').replace(/\r\n/g, '\n').split('\n');
@@ -325,6 +345,7 @@ async function clic(e) {
   if (!b || b.disabled) return;
   if (b.dataset.cia === 'investigar') await investigar();
   else if (b.dataset.cia === 'reanudar') await reanudar();
+  else if (b.dataset.cia === 'traducir') await traducir();
   else if (b.dataset.cia === 'sugerir') await sugerir();
   else if (b.dataset.cia === 'regenerar') await generarPrompt();
   else if (b.dataset.cia === 'usar') await usarPrompt();

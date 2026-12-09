@@ -33,7 +33,7 @@ import { GIROS } from '../_shared/ai/inspiracion.ts';
 import {
   type CampanaInvestigada, contextoPrevio, ESQUEMA_RESUMEN, ESQUEMA_SUGERENCIAS, PASOS_INVESTIGACION, RENOVAR_CADA_DIAS, type Seccion,
   seccionesInvestigacion, SISTEMA_PROMPT, SISTEMA_RESUMEN, SISTEMA_SUGERENCIAS, sistemaInvestigacion, type Sugerencia, sugerenciaDeEntrada,
-  validarPrompt, validarResumen, validarSugerencias, verificarFuentes,
+  validarPrompt, validarResumen, validarSugerencias, verificarFuentes, idiomaDeEmpresa, lineasEnIngles, sistemaTraduccion, validarTraduccion,
 } from '../_shared/ai/campaniasIA.ts';
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
@@ -167,7 +167,7 @@ async function avanzar(svc: SupabaseClient, id: number) {
   let resumen: CampanaInvestigada[] | null = null;
   try {
     const d = await datosNegocio(svc, r.company_id);
-    const ctx = { giro: r.giro ?? d.giro ?? 'negocios locales', ciudad: r.ciudad ?? 'México', anioSiguiente: new Date().getUTCFullYear() + 1 };
+    const ctx = { giro: r.giro ?? d.giro ?? 'negocios locales', ciudad: r.ciudad ?? 'México', anioSiguiente: new Date().getUTCFullYear() + 1, idioma: idiomaDeEmpresa() };
     for (let intento = 0; intento < 2; intento++) {
       if (n <= 8) {
         const sec = seccionesInvestigacion(ctx)[n - 1];
@@ -182,7 +182,10 @@ async function avanzar(svc: SupabaseClient, id: number) {
         const v = verificarFuentes(res.texto, [...res.fuentes, ...secciones.flatMap((s) => s.fuentes ?? [])]);
         if (v.markdown.length < 200) { fallo = `${sec.titulo}: la IA entregó una sección vacía.`; continue; }
         const markdown = v.markdown.startsWith('## ') ? v.markdown : `## ${sec.titulo}\n\n${v.markdown}`;
-        secciones.push({ n, titulo: sec.titulo, markdown, fuentes: v.citadas, quitadas: v.quitadas });
+        // Si quedó texto en otro idioma (citas de fuentes en inglés), se traduce (PO 2026-12-09).
+        const t = await alIdioma(svc, r.company_id, r.created_by, markdown, sec.maxSalida);
+        costo += t.costo;
+        secciones.push({ n, titulo: sec.titulo, markdown: t.markdown, fuentes: v.citadas, quitadas: v.quitadas, traducida: t.traducida });
         fallo = null;
         break;
       } else {
@@ -222,6 +225,46 @@ async function avanzar(svc: SupabaseClient, id: number) {
     } catch (e) {
       console.warn('[campanas-ia] encadenar', id, (e as Error).message);   // el navegador puede reanudarla
     }
+  }
+}
+
+/**
+ * Traduce al idioma de la empresa una sección que quedó con texto en otro
+ * idioma. Si la traducción falla o cambia enlaces, se conserva el original.
+ */
+async function alIdioma(svc: SupabaseClient, companyId: number, userId: string | null, markdown: string, maxSalida: number) {
+  if (!lineasEnIngles(markdown)) return { markdown, traducida: false, costo: 0 };
+  const res = await llamar(svc, companyId, userId, sistemaTraduccion(idiomaDeEmpresa()),
+    `<seccion>
+${escaparDatos(markdown)}
+</seccion>`, { maxSalida: Math.round(maxSalida * 1.6), timeoutMs: 120_000 });
+  const t = 'error' in res ? null : validarTraduccion(markdown, res.texto);
+  if (!t) console.warn('[campanas-ia] traducción no aplicada', companyId, 'error' in res ? res.error : 'salida inválida');
+  return { markdown: t ?? markdown, traducida: !!t, costo: res.costo ?? 0 };
+}
+
+/** Traduce las secciones de una investigación ya hecha (antes de que existiera la regla del idioma). */
+async function traducirInvestigacion(svc: SupabaseClient, id: number) {
+  const { data: r } = await svc.from('campaign_research').select('*').eq('id', id).maybeSingle();
+  if (!r || r.status !== 'lista') return;
+  const { data: tomada } = await svc.from('campaign_research').update({ trabajando: -1, updated_at: new Date().toISOString() })
+    .eq('id', id).eq('status', 'lista').or(`trabajando.is.null,updated_at.lt.${new Date(Date.now() - ATORADA_MS).toISOString()}`).select('id');
+  if (!tomada?.length) return;
+  let costo = 0;
+  const secciones: Seccion[] = Array.isArray(r.secciones) ? r.secciones : [];
+  try {
+    const maximos = Object.fromEntries(seccionesInvestigacion({ giro: '', ciudad: '', anioSiguiente: 0 }).map((s, i) => [i + 1, s.maxSalida]));
+    // En paralelo: cada sección es una llamada independiente.
+    const hechas = await Promise.all(secciones.map(async (s) => {
+      if (typeof s.traducida === 'boolean') return s;
+      const t = await alIdioma(svc, r.company_id, r.created_by, s.markdown, maximos[s.n] ?? 5000);
+      costo += t.costo;
+      return { ...s, markdown: t.markdown, traducida: t.traducida || !lineasEnIngles(t.markdown) ? t.traducida : undefined };
+    }));
+    await svc.from('campaign_research').update({ secciones: hechas, trabajando: null, cost_usd: Number(r.cost_usd) + costo, updated_at: new Date().toISOString() }).eq('id', id);
+  } catch (e) {
+    console.error('[campanas-ia] traducir', id, (e as Error).message);
+    await svc.from('campaign_research').update({ trabajando: null, cost_usd: Number(r.cost_usd) + costo }).eq('id', id);
   }
 }
 
@@ -313,6 +356,13 @@ Deno.serve(async (req) => {
       if (r.status === 'generando' && Date.now() - Date.parse(r.updated_at) < ATORADA_MS) return json({ ok: true, en_curso: true });
       await svc.from('campaign_research').update({ status: 'generando', error: null, trabajando: null, updated_at: new Date().toISOString() }).eq('id', r.id);
       EdgeRuntime.waitUntil(avanzar(svc, r.id));
+      return json({ ok: true });
+    }
+    if (body.action === 'traducir') {
+      const { data: r } = await svc.from('campaign_research').select('id, status, trabajando, updated_at').eq('id', Number(body.id)).eq('company_id', companyId).maybeSingle();
+      if (!r || r.status !== 'lista') return json({ error: 'No hay una investigación lista para traducir.' }, 404);
+      if (r.trabajando !== null && Date.now() - Date.parse(r.updated_at) < ATORADA_MS) return json({ ok: true, en_curso: true });
+      EdgeRuntime.waitUntil(traducirInvestigacion(svc, r.id));
       return json({ ok: true });
     }
     if (body.action === 'sugerir') return await sugerir(svc, companyId, user.id);

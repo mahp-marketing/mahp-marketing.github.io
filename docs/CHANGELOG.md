@@ -10,6 +10,15 @@
 
 ---
 
+## 2026-12-09 — Producto: idioma del informe de investigación (Campañas con IA)
+
+- PO: el informe va completo en el idioma de origen de la empresa. Hoy todas las empresas son de México (la ubicación solo admite estados de México), así que es **español de México**; `idiomaDeEmpresa()` en `_shared/ai/campaniasIA.ts` es el punto para agregar otros países.
+- Las citas de fuentes en inglés se traducen. Cada sección nueva se revisa (`lineasEnIngles`) y, si quedó texto en inglés, se hace una pasada de traducción que debe conservar las mismas URL; si falla, se queda el original.
+- PO: los términos en inglés sin traducción habitual (engagement, reels, storytelling…) se dejan igual y se marcan `++así++`; la página los muestra **subrayados**. En las sugerencias y el prompt (texto plano) van sin marca.
+- Informes hechos antes de esta regla: botón **🌐 Traducir al español** (acción `traducir` de `campanas-ia`, en segundo plano, solo secciones sin revisar). Los títulos de las fuentes se dejan como los publicó cada medio.
+
+---
+
 ## 2026-12-09 — Producto: 📊 Investigación de mercado para Campañas con IA (v61)
 
 - Las sugerencias de campaña ahora salen de una **investigación de mercado** basada en el prompt del PO, adaptada al giro (o categoría escrita) y la ciudad de cada empresa: panorama, campañas exitosas, comparativa por canal, ROI, estrategias por objetivo, tendencias del año siguiente, aplicación local (presupuestos, calendario de 90 días, ejemplos) y conclusiones con rankings.

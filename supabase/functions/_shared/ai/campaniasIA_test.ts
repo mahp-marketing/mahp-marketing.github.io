@@ -1,7 +1,7 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1.0.13';
 import {
   contextoPrevio, MAX_CARACTERES_PROMPT, PASOS_INVESTIGACION, SECCIONES, seccionesInvestigacion, sistemaInvestigacion, sugerenciaDeEntrada,
-  validarPrompt, validarResumen, validarSugerencias, verificarFuentes,
+  validarPrompt, validarResumen, validarSugerencias, verificarFuentes, idiomaDeEmpresa, lineasEnIngles, sinMarcas, sistemaTraduccion, validarTraduccion,
 } from './campaniasIA.ts';
 
 const sug = (nombre: string) => ({ nombre, objetivo: 'Llenar las mesas de los martes con familias.', por_que: 'Los martes son el día más flojo del restaurante.', temporada: '' });
@@ -91,4 +91,22 @@ Deno.test('Contexto previo: recorta cada sección y el total', () => {
   const s = [1, 2, 3].map((n) => ({ n, titulo: `${n}`, markdown: 'x'.repeat(5000), fuentes: [], quitadas: 0 }));
   const c = contextoPrevio(s, 100, 250);
   assertEquals(c.length, 250);
+});
+
+// ── Idioma (PO 2026-12-09) ──────────────────────────────────────────
+Deno.test('Idioma: detecta frases en inglés (sin contar enlaces) y valida la traducción', () => {
+  const md = '## 1. X\n- El marketing se orienta a retener. The biggest 2026 shifts are social and AI-driven discovery.\n- [The best guide for your restaurant and more](https://a.com/x) en español.';
+  assertEquals(lineasEnIngles(md), 1);
+  assertEquals(lineasEnIngles('## Sección\nTodo está en español, con datos y fuentes.'), 0);
+  assertEquals(idiomaDeEmpresa(), 'español de México');
+  assertEquals(idiomaDeEmpresa('ZZ'), 'español de México');
+  assert(sistemaInvestigacion({ ...ctx, idioma: 'español de México' }).includes('nunca copies frases en inglés'));
+  const bien = '## 1. X\n- El marketing se orienta a retener. Los mayores cambios de 2026 son sociales y de descubrimiento con IA.\n- [La mejor guía](https://a.com/x) en español.';
+  assertEquals(validarTraduccion(md, '```markdown\n' + bien + '\n```'), bien);
+  assertEquals(validarTraduccion(md, bien.replace('https://a.com/x', 'https://b.com/y')), null);   // cambió la URL
+  assertEquals(validarTraduccion(md, '## 1. X'), null);                                             // se perdió texto
+  // Términos sin traducción: se dejan en inglés con ++…++ (subrayado en la página); el prompt va sin marcas.
+  assert(sistemaTraduccion('español de México').includes('++engagement++'));
+  assert(sistemaInvestigacion(ctx).includes('++engagement++'));
+  assertEquals(sinMarcas('Sube el ++engagement++ con ++reels++; 2 ++ 3'), 'Sube el engagement con reels; 2 ++ 3');
 });
