@@ -3553,3 +3553,9 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #6D28D9); out
 .cia-card > *, .cia-cuadro > *, .cia-informe[open] > * { min-width: 0; }
 .cia-informe[open] { grid-template-columns: minmax(0, 1fr); }
 .cia-seccion ul, .cia-seccion ol { padding-left: 20px; }
+
+/* Motor de estrategias (v62) */
+.cia-motor { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.cia-motor label { display: grid; gap: 4px; flex: 1 1 200px; min-width: 0; font-size: 13px; font-weight: 600; }
+.cia-motor select { width: 100%; margin: 0; }
+.cia-motor .mi-tile-nota { flex-basis: 100%; margin: 0; }

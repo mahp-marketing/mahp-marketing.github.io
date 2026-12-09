@@ -14,10 +14,20 @@ const RENOVAR_CADA_DIAS = 30;   // PO 2026-12-09: no vence; se renueva una vez c
 const ATORADA_MS = 6 * 60_000;
 const SONDEO_MS = 6000;
 
+// v62: motor de estrategias del RSIS (restaurantes, cafeterías y bares). Mismas claves que
+// supabase/functions/_shared/ai/estrategias.ts; vacío = el servidor usa ventas / bajo.
+const OBJETIVOS = {
+  ventas: 'Aumentar ventas', trafico: 'Más visitas al restaurante', reservas: 'Generar reservas', pedidos: 'Incrementar pedidos',
+  posicionamiento: 'Posicionamiento local', seguidores: 'Ganar seguidores', fidelizar: 'Fidelizar clientes',
+  ticket: 'Subir el ticket promedio', recomendaciones: 'Generar recomendaciones', frecuencia: 'Que vuelvan más seguido',
+};
+const PRESUPUESTOS = { bajo: 'Bajo (menos de $3,000/mes)', medio: 'Medio ($3,000–$15,000/mes)', alto: 'Alto (más de $15,000/mes)' };
+
 const est = {
   sb: null, companyId: null, el: null,
   ultima: null, lista: null, pidiendoInv: false, informeAbierto: false, sondeo: null,
   sugerencias: [], elegida: null, prompt: '', cargandoSug: false, cargandoPrompt: false, turno: 0,
+  objetivo: '', presupuesto: '', motor: null,   // motor: null = aún no se sabe; false = el giro no es de alimentos
 };
 
 export async function renderCampaniasIA(supabase, companyId, contenedorId) {
@@ -244,6 +254,19 @@ function pintar() {
     <p class="mi-tile-nota">${lista
       ? 'Ideas basadas en tu investigación de mercado (efectividad y ROI), tu ciudad, la temporada y tu "Información para la IA". Elige una para preparar su prompt estratégico.'
       : 'Las sugerencias salen de la investigación de mercado: genérala primero (arriba).'}</p>
+    ${lista && est.motor !== false ? `<div class="cia-motor">
+      <label>Objetivo
+        <select id="ciaObjetivo" ${est.cargandoSug ? 'disabled' : ''}>
+          <option value="">Aumentar ventas (predeterminado)</option>
+          ${Object.entries(OBJETIVOS).filter(([k]) => k !== 'ventas').map(([k, v]) => `<option value="${k}" ${est.objetivo === k ? 'selected' : ''}>${s(v)}</option>`).join('')}
+        </select></label>
+      <label>Presupuesto
+        <select id="ciaPresupuesto" ${est.cargandoSug ? 'disabled' : ''}>
+          <option value="">Bajo (predeterminado)</option>
+          ${Object.entries(PRESUPUESTOS).filter(([k]) => k !== 'bajo').map(([k, v]) => `<option value="${k}" ${est.presupuesto === k ? 'selected' : ''}>${s(v)}</option>`).join('')}
+        </select></label>
+      <p class="mi-tile-nota">Para restaurantes, cafeterías y bares, el motor de estrategias elige las 3 mejores para tu objetivo, presupuesto y temporada, y las ideas se construyen sobre ellas. Las puntuaciones son estimaciones.</p>
+    </div>` : ''}
     ${est.cargandoSug ? '<p class="mi-rango">⏳ Pensando ideas para tu negocio…</p>' : ''}
     ${!est.cargandoSug && sug.length ? `<div class="cia-opciones" role="radiogroup" aria-label="Sugerencias de campaña">
       ${sug.map((x, i) => `<label class="cia-opcion${est.elegida === i ? ' cia-elegida' : ''}">
@@ -255,6 +278,7 @@ function pintar() {
             ${x.canal ? `<span class="badge">${s(x.canal)}</span>` : ''}
             ${x.efectividad_rank ? `<span class="badge badge-green" title="Lugar en el ranking de efectividad de tu investigación">📈 Efectividad #${Number(x.efectividad_rank)}</span>` : ''}
             ${x.roi_rank ? `<span class="badge badge-green" title="Lugar en el ranking de ROI de tu investigación">💰 ROI #${Number(x.roi_rank)}</span>` : ''}
+            ${x.estrategia_id ? `<span class="badge badge-blue" title="${esc((x.estrategia_razones ?? []).join(' · ') || 'Estrategia recomendada por el motor')}">🧭 ${s(x.estrategia_nombre)} · ${Number(x.estrategia_puntuacion)} pts</span>` : ''}
           </span>
           <span class="cia-obj">🎯 ${s(x.objetivo)}</span>
           <span class="cia-porque">💡 ${s(x.por_que)}</span>
@@ -295,8 +319,9 @@ async function sugerir() {
   est.turno++;
   pintar();
   try {
-    const r = await invocar({ action: 'sugerir' });
+    const r = await invocar({ action: 'sugerir', objetivo: est.objetivo || undefined, presupuesto: est.presupuesto || undefined });
     est.sugerencias = r?.sugerencias ?? [];
+    if (typeof r?.motor === 'boolean') est.motor = r.motor;
     if (!est.sugerencias.length) showToast('La IA no dio sugerencias. Intenta de nuevo.', 'error');
   } catch (e) {
     showToast(e.message, 'error');
@@ -352,6 +377,8 @@ async function clic(e) {
 }
 
 async function cambio(e) {
+  if (e.target.id === 'ciaObjetivo') { est.objetivo = e.target.value; return; }
+  if (e.target.id === 'ciaPresupuesto') { est.presupuesto = e.target.value; return; }
   if (e.target.name !== 'cia-sugerencia') return;
   est.elegida = Number(e.target.value);
   await generarPrompt();

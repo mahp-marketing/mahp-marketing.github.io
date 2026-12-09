@@ -32,6 +32,18 @@ Deno.test('Prompt: exige las 7 secciones en orden, quita cercas de código y res
   assert(!validarPrompt(documento('x'.repeat(MAX_CARACTERES_PROMPT))).ok);
 });
 
+Deno.test('Sugerencias con el motor: la estrategia y su puntuación las pone el código, solo si el motor la recomendó', () => {
+  const recs = [{ id: 'RS-19', nombre: 'Beneficio de segunda visita', puntuacion: 88, razones: ['es temporada baja'] }];
+  const r = validarSugerencias(JSON.stringify({ sugerencias: [
+    { ...sug('Vuelve en enero'), estrategia: 'rs-19' }, { ...sug('Martes en familia'), estrategia: 'RS-05' }, { ...sug('Brunch de domingo'), estrategia: '' },
+  ] }), [], recs)!;
+  assertEquals(r[0].estrategia_id, 'RS-19');
+  assertEquals(r[0].estrategia_puntuacion, 88);
+  assertEquals(r[1].estrategia_id, undefined);
+  assertEquals(r[2].estrategia_id, undefined);
+  assertEquals(sugerenciaDeEntrada({ ...sug('Vuelve en enero'), estrategia_id: 'rs-19' })!.estrategia_id, 'RS-19');
+});
+
 Deno.test('Sugerencia elegida desde el navegador: se recorta y se valida', () => {
   assertEquals(sugerenciaDeEntrada({ nombre: 'N'.repeat(100), objetivo: 'Objetivo suficiente', por_que: 'p' })!.nombre.length, 60);
   assertEquals(sugerenciaDeEntrada({ nombre: 'ab', objetivo: 'Objetivo suficiente' }), null);

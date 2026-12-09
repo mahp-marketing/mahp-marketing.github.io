@@ -35,6 +35,7 @@ import {
   seccionesInvestigacion, SISTEMA_PROMPT, SISTEMA_RESUMEN, SISTEMA_SUGERENCIAS, sistemaInvestigacion, type Sugerencia, sugerenciaDeEntrada,
   validarPrompt, validarResumen, validarSugerencias, verificarFuentes, idiomaDeEmpresa, lineasEnIngles, sistemaTraduccion, validarTraduccion,
 } from '../_shared/ai/campaniasIA.ts';
+import { esNivel, esObjetivo, recomendar, textoEstrategia, textoRecomendaciones, tipoDeGiro } from '../_shared/ai/estrategias.ts';
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 const ATORADA_MS = 6 * 60_000;     // sin avance en 6 min: se puede reanudar
@@ -120,7 +121,12 @@ async function datosNegocio(svc: SupabaseClient, companyId: number) {
     `<eventos_proximos>\n${eventos.map((x: any) => `- ${escaparDatos(x.title)} (${x.starts_on} a ${x.ends_on})`).join('\n') || '(sin eventos registrados)'}\n</eventos_proximos>`,
     `<campanas_que_ya_tiene>\n${(campanas ?? []).map((c: any) => `- ${escaparDatos(c.name)}`).join('\n') || '(ninguna)'}\n</campanas_que_ya_tiene>`,
   ].join('\n');
-  return { giro, texto, ciudad: e?.city ? `${e.city}${e.state ? `, ${e.state}` : ''}` : null, city: e?.city ?? null, state: e?.state ?? null };
+  return {
+    giro, texto, ciudad: e?.city ? `${e.city}${e.state ? `, ${e.state}` : ''}` : null, city: e?.city ?? null, state: e?.state ?? null,
+    // v62: para el motor de estrategias de restaurantes
+    tipo: tipoDeGiro(e?.industry ?? null, e?.industry_other ?? null), hoy,
+    eventos: eventos.map((x: any) => ({ titulo: String(x.title), inicia: String(x.starts_on) })),
+  };
 }
 
 // ── Investigación de mercado (v61) ─────────────────────────────────
@@ -288,17 +294,23 @@ function textoInvestigacion(inv: any, para: 'sugerir' | 'prompt') {
   ].join('\n');
 }
 
-async function sugerir(svc: SupabaseClient, companyId: number, userId: string) {
+async function sugerir(svc: SupabaseClient, companyId: number, userId: string, body: any) {
   const d = await datosNegocio(svc, companyId);
   if (!d.giro) return json({ error: 'Primero elige el giro de tu negocio (en Inspiración → Hashtags o en Contenido Predictivo).' }, 400);
   const inv = await investigacionVigente(svc, companyId);
   if (!inv) return json({ error: 'Primero genera la investigación de mercado: las sugerencias salen de ella.' }, 409);
-  const r = await llamar(svc, companyId, userId, SISTEMA_SUGERENCIAS, `${d.texto}\n${textoInvestigacion(inv, 'sugerir')}`,
-    { esquema: ESQUEMA_SUGERENCIAS, maxSalida: 2000, timeoutMs: 60_000 });
+  // v62: motor de estrategias del RSIS (solo restaurantes, cafeterías y bares). Sin objetivo
+  // elegido se usa "Aumentar ventas"; sin presupuesto, "bajo".
+  const objetivo = esObjetivo(body.objetivo) ? body.objetivo : 'ventas';
+  const presupuesto = esNivel(body.presupuesto) ? body.presupuesto : 'bajo';
+  const recs = d.tipo ? recomendar({ objetivo, presupuesto, tipo: d.tipo, contexto: { hoy: d.hoy, eventos: d.eventos } }) : [];
+  const motor = recs.length ? `\n${textoRecomendaciones(recs, objetivo, presupuesto)}` : '';
+  const r = await llamar(svc, companyId, userId, SISTEMA_SUGERENCIAS, `${d.texto}\n${textoInvestigacion(inv, 'sugerir')}${motor}`,
+    { esquema: ESQUEMA_SUGERENCIAS, maxSalida: 2200, timeoutMs: 60_000 });
   if ('error' in r) return json({ error: r.error }, r.status);
-  const sugerencias = validarSugerencias(r.texto, inv.resumen ?? []);
+  const sugerencias = validarSugerencias(r.texto, inv.resumen ?? [], recs);
   if (!sugerencias) return json({ error: 'La IA no dio sugerencias válidas. Intenta de nuevo.' }, 502);
-  return json({ sugerencias });
+  return json({ sugerencias, estrategias: recs.map(({ id, nombre, puntuacion, razones }) => ({ id, nombre, puntuacion, razones })), motor: Boolean(d.tipo) });
 }
 
 async function prompt(svc: SupabaseClient, companyId: number, userId: string, body: any) {
@@ -306,7 +318,7 @@ async function prompt(svc: SupabaseClient, companyId: number, userId: string, bo
   if (!s) return json({ error: 'Elige una sugerencia.' }, 400);
   const d = await datosNegocio(svc, companyId);
   const inv = await investigacionVigente(svc, companyId);
-  const campana = `<campana>\nNombre: ${escaparDatos(s.nombre)}\nObjetivo: ${escaparDatos(s.objetivo)}\nPor qué aplica: ${escaparDatos(s.por_que)}${s.temporada ? `\nTemporada: ${escaparDatos(s.temporada)}` : ''}${s.basada_en ? `\nBasada en (investigación): ${escaparDatos(s.basada_en)}` : ''}${s.canal ? `\nCanal principal: ${escaparDatos(s.canal)}` : ''}\n</campana>${inv ? `\n${textoInvestigacion(inv, 'prompt')}` : ''}`;
+  const campana = `<campana>\nNombre: ${escaparDatos(s.nombre)}\nObjetivo: ${escaparDatos(s.objetivo)}\nPor qué aplica: ${escaparDatos(s.por_que)}${s.temporada ? `\nTemporada: ${escaparDatos(s.temporada)}` : ''}${s.basada_en ? `\nBasada en (investigación): ${escaparDatos(s.basada_en)}` : ''}${s.canal ? `\nCanal principal: ${escaparDatos(s.canal)}` : ''}${s.estrategia_id && textoEstrategia(s.estrategia_id) ? `\n${textoEstrategia(s.estrategia_id)}` : ''}\n</campana>${inv ? `\n${textoInvestigacion(inv, 'prompt')}` : ''}`;
   let motivo = '';
   for (let intento = 0; intento < 2; intento++) {
     const extra = intento ? `\n<correccion>Tu respuesta anterior se rechazó: ${escaparDatos(motivo)}. Respeta la estructura completa y el largo máximo.</correccion>` : '';
@@ -365,7 +377,7 @@ Deno.serve(async (req) => {
       EdgeRuntime.waitUntil(traducirInvestigacion(svc, r.id));
       return json({ ok: true });
     }
-    if (body.action === 'sugerir') return await sugerir(svc, companyId, user.id);
+    if (body.action === 'sugerir') return await sugerir(svc, companyId, user.id, body);
     if (body.action === 'prompt') return await prompt(svc, companyId, user.id, body);
   } catch (e) {
     console.error('[campanas-ia]', (e as Error).message);

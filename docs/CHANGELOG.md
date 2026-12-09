@@ -10,6 +10,16 @@
 
 ---
 
+## 2026-12-09 — Producto: 🧭 Motor de estrategias para restaurantes en Campañas con IA (v62)
+
+- Basado en el **Restaurant Strategic Intelligence System** (investigación del PO, 2026-12-09). Módulo nuevo y probado `_shared/ai/estrategias.ts`: biblioteca de 30 estrategias (RS-01…RS-30), matriz objetivo × presupuesto, modificadores por tipo de restaurante, candado de reputación y puntuación 0–100 (S = 0.30·O + 0.15·T + 0.15·F + 0.15·M + 0.15·E + 0.10·N − R).
+- Aplica a restaurantes, cafeterías y bares (y a "Otro" cuando la categoría escrita es de alimentos: taquería, mariscos, dark kitchen…). Para otros giros las sugerencias siguen igual que en v61.
+- La página pide **Objetivo** y **Presupuesto** (opcionales: sin elegir, ventas / bajo). El motor elige las 3 mejores estrategias según giro, quincena, eventos de los próximos 7–42 días y temporada baja (enero y septiembre, estimación), y la IA construye al menos 2 ideas sobre ellas. La insignia 🧭 muestra estrategia y puntuación (las pone el código, no la IA); al pasar el cursor se ven las razones. El prompt estratégico recibe la ficha de la estrategia.
+- Regla nueva para la IA: nunca proponer reseñas a cambio de regalos o descuentos.
+- Pendiente: reseñas de Google Maps (activan el candado: menos de 4.3 estrellas o 100 reseñas → primero el motor de reseñas y sin tráfico pagado) e historial de resultados por estrategia (factores E y N hoy son fijos: 50 y 100). Sin cambios de esquema.
+
+---
+
 ## 2026-12-09 — Producto: idioma del informe de investigación (Campañas con IA)
 
 - PO: el informe va completo en el idioma de origen de la empresa. Hoy todas las empresas son de México (la ubicación solo admite estados de México), así que es **español de México**; `idiomaDeEmpresa()` en `_shared/ai/campaniasIA.ts` es el punto para agregar otros países.
