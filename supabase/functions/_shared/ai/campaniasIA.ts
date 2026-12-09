@@ -169,8 +169,8 @@ export interface CampanaInvestigada {
 export interface ContextoInvestigacion { giro: string; ciudad: string; anioSiguiente: number }
 
 export const PASOS_INVESTIGACION = 9;      // 8 secciones + resumen para las sugerencias
-export const VIGENCIA_INVESTIGACION_DIAS = 30;
-export const RENOVAR_CADA_DIAS = 7;
+// PO 2026-12-09: no vence; se puede renovar una vez cada 30 días.
+export const RENOVAR_CADA_DIAS = 30;
 
 export function seccionesInvestigacion(c: ContextoInvestigacion): { titulo: string; pide: string; busquedas: number; maxSalida: number }[] {
   const g = c.giro, ciudad = c.ciudad;

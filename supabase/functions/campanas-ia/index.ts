@@ -5,7 +5,7 @@
 // (prompt del PO adaptado al giro y la ciudad) con búsqueda web y fuentes
 // verificadas. Se genera por pasos en segundo plano (8 secciones + resumen):
 // cada paso es una invocación que, al terminar, llama a la siguiente con la
-// service role. Vale 30 días; se renueva como máximo una vez por semana.
+// service role. No vence; se puede renovar una vez cada 30 días (PO).
 //   - 'investigar' → crea la investigación y arranca el paso 1.
 //   - 'continuar' { id } → siguiente paso (interno; o el admin, si se atoró).
 //
@@ -33,7 +33,7 @@ import { GIROS } from '../_shared/ai/inspiracion.ts';
 import {
   type CampanaInvestigada, contextoPrevio, ESQUEMA_RESUMEN, ESQUEMA_SUGERENCIAS, PASOS_INVESTIGACION, RENOVAR_CADA_DIAS, type Seccion,
   seccionesInvestigacion, SISTEMA_PROMPT, SISTEMA_RESUMEN, SISTEMA_SUGERENCIAS, sistemaInvestigacion, type Sugerencia, sugerenciaDeEntrada,
-  validarPrompt, validarResumen, validarSugerencias, VIGENCIA_INVESTIGACION_DIAS, verificarFuentes,
+  validarPrompt, validarResumen, validarSugerencias, verificarFuentes,
 } from '../_shared/ai/campaniasIA.ts';
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
@@ -140,7 +140,7 @@ async function investigar(svc: SupabaseClient, companyId: number, userId: string
   if (lista && diasDesde(lista.created_at) < RENOVAR_CADA_DIAS) {
     const cuando = new Date(Date.parse(lista.created_at) + RENOVAR_CADA_DIAS * 86_400_000)
       .toLocaleDateString('es-MX', { day: 'numeric', month: 'long', timeZone: 'America/Mexico_City' });
-    return json({ error: `La investigación se puede renovar una vez por semana. Podrás renovarla el ${cuando}.` }, 429);
+    return json({ error: `La investigación se puede renovar una vez cada 30 días. Podrás renovarla el ${cuando}.` }, 429);
   }
   if (ultima?.status === 'generando') await svc.from('campaign_research').update({ status: 'error', error: 'Se reemplazó por una nueva.' }).eq('id', ultima.id);
   const { data: fila, error } = await svc.from('campaign_research').insert({
@@ -222,10 +222,9 @@ async function avanzar(svc: SupabaseClient, id: number) {
   }
 }
 
-/** Investigación lista y vigente, para las sugerencias y el prompt. */
+/** Última investigación lista (no vence), para las sugerencias y el prompt. */
 async function investigacionVigente(svc: SupabaseClient, companyId: number) {
   const { lista } = await ultimaInvestigacion(svc, companyId);
-  if (!lista || diasDesde(lista.completed_at ?? lista.created_at) > VIGENCIA_INVESTIGACION_DIAS) return null;
   return lista;
 }
 

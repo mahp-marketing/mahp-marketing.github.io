@@ -10,8 +10,7 @@ import { sHtml as s, showToast, showConfirm } from '../ui.js';
 
 const PASOS = ['Panorama general', 'Campañas más exitosas', 'Comparativa por canal', 'Campañas con mejor ROI', 'Estrategias por objetivo',
   'Tendencias', 'Aplicación local', 'Conclusiones ejecutivas', 'Resumen para las sugerencias'];
-const RENOVAR_CADA_DIAS = 7;
-const VIGENCIA_DIAS = 30;
+const RENOVAR_CADA_DIAS = 30;   // PO 2026-12-09: no vence; se renueva una vez cada 30 días
 const ATORADA_MS = 6 * 60_000;
 const SONDEO_MS = 6000;
 
@@ -48,7 +47,6 @@ async function invocar(cuerpo) {
 // ── Investigación ────────────────────────────────────────────────
 const diasDesde = iso => (Date.now() - Date.parse(iso)) / 86_400_000;
 const fecha = iso => new Date(iso).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' });
-const vigente = inv => Boolean(inv && diasDesde(inv.completed_at ?? inv.created_at) <= VIGENCIA_DIAS);
 
 async function cargarInvestigacion() {
   const { data, error } = await est.sb.from('campaign_research')
@@ -138,7 +136,6 @@ function informe(l, puedeRenovar, cuandoRenovar) {
   const quitadas = secciones.reduce((a, x) => a + (x.quitadas ?? 0), 0);
   return `<p class="mi-tile-nota">
       ${s(l.giro ?? '')}${l.ciudad ? ` · ${s(l.ciudad)}` : ''} · ${s(fecha(l.completed_at ?? l.created_at))} · ${fuentes.size} fuentes verificadas
-      ${vigente(l) ? '' : ' · <strong>venció</strong>: renuévala para sugerencias al día'}
       ${!puedeRenovar ? ` · se puede renovar el ${s(cuandoRenovar)}` : ''}
     </p>
     <details class="cia-informe" id="ciaInforme" ${est.informeAbierto ? 'open' : ''}>
@@ -216,7 +213,7 @@ export function mdAHtml(md) {
 function pintar() {
   if (!est.el) return;
   const sug = est.sugerencias;
-  const lista = vigente(est.lista);
+  const lista = Boolean(est.lista);
   const cuadro1 = `<section class="cia-cuadro" aria-labelledby="cia-t1">
     <div class="cia-cab">
       <h2 id="cia-t1">✨ Sugerencias de campañas con IA</h2>

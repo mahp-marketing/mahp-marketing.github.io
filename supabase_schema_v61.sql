@@ -3,8 +3,8 @@
 -- ============================================================
 -- Pedido del PO (2026-12-09): las campañas se generan a partir de una
 -- investigación de mercado (prompt del PO, adaptado al giro y la ciudad).
--- Decisiones: 1a el informe completo se muestra; 2a vale 30 días y se
--- puede renovar como máximo una vez por semana; 3a búsqueda web con
+-- Decisiones: 1a el informe completo se muestra; 2a (ajustada por el PO)
+-- no vence y se puede renovar una vez cada 30 días; 3a búsqueda web con
 -- fuentes obligatorias (lo que no tiene fuente se marca "estimación").
 --   campaign_research: una fila por investigación; la Edge Function
 --   campanas-ia la llena por pasos (8 secciones + resumen) en segundo plano.
