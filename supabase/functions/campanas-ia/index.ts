@@ -1,4 +1,13 @@
-// Campañas con IA (v60): sugerencias y prompt estratégico para "Nueva campaña".
+// Campañas con IA (v60 → v61): investigación de mercado, sugerencias y
+// prompt estratégico para "Nueva campaña".
+//
+// v61 (PO 2026-12-09): las sugerencias salen de una investigación de mercado
+// (prompt del PO adaptado al giro y la ciudad) con búsqueda web y fuentes
+// verificadas. Se genera por pasos en segundo plano (8 secciones + resumen):
+// cada paso es una invocación que, al terminar, llama a la siguiente con la
+// service role. Vale 30 días; se renueva como máximo una vez por semana.
+//   - 'investigar' → crea la investigación y arranca el paso 1.
+//   - 'continuar' { id } → siguiente paso (interno; o el admin, si se atoró).
 //
 // Con la sesión del usuario (company_admin o super_admin, los que crean
 // campañas): { company_id?, action }
@@ -17,12 +26,18 @@
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { AnthropicProvider } from '../_shared/ai/anthropic.ts';
 import { SupabaseLedger } from '../_shared/ai/ledger.ts';
-import { costoMaximoUsd } from '../_shared/ai/models.ts';
+import { costoMaximoUsd, costoUsd } from '../_shared/ai/models.ts';
+import { COSTO_BUSQUEDA_USD } from '../_shared/ai/predictivo.ts';
 import { escaparDatos, estimarTokens } from '../_shared/ai/context.ts';
 import { GIROS } from '../_shared/ai/inspiracion.ts';
 import {
-  ESQUEMA_SUGERENCIAS, SISTEMA_PROMPT, SISTEMA_SUGERENCIAS, type Sugerencia, sugerenciaDeEntrada, validarPrompt, validarSugerencias,
+  type CampanaInvestigada, contextoPrevio, ESQUEMA_RESUMEN, ESQUEMA_SUGERENCIAS, PASOS_INVESTIGACION, RENOVAR_CADA_DIAS, type Seccion,
+  seccionesInvestigacion, SISTEMA_PROMPT, SISTEMA_RESUMEN, SISTEMA_SUGERENCIAS, sistemaInvestigacion, type Sugerencia, sugerenciaDeEntrada,
+  validarPrompt, validarResumen, validarSugerencias, VIGENCIA_INVESTIGACION_DIAS, verificarFuentes,
 } from '../_shared/ai/campaniasIA.ts';
+
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
+const ATORADA_MS = 6 * 60_000;     // sin avance en 6 min: se puede reanudar
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -38,33 +53,41 @@ const json = (body: unknown, status = 200) =>
 
 const fechaMx = (dias = 0) => new Date(Date.now() - 6 * 3600_000 + dias * 86_400_000).toISOString().slice(0, 10);
 
+type Resultado =
+  | { error: string; status: number; costo?: number }
+  | { texto: string; fuentes: { url: string; title: string }[]; costo: number };
+
 async function llamar(
-  svc: SupabaseClient, companyId: number, userId: string, sistema: string, contenido: string,
-  o: { esquema?: unknown; maxSalida: number; timeoutMs: number },
-) {
+  svc: SupabaseClient, companyId: number, userId: string | null, sistema: string, contenido: string,
+  o: { esquema?: unknown; maxSalida: number; timeoutMs: number; web?: { maxUses: number; city?: string | null; region?: string | null } },
+): Promise<Resultado> {
   const ledger = new SupabaseLedger(svc);
   const limites = await ledger.limits(companyId);
   if (!limites || limites.suspended) return { error: 'La IA está suspendida para esta empresa.', status: 503 };
   const modelo = limites.defaultModel;
+  const extra = o.web ? o.web.maxUses * COSTO_BUSQUEDA_USD : 0;
   const reserva = await ledger.reserve({
     companyId, useCase: 'campanas', modelId: modelo.modelId, userId,
-    estCostUsd: costoMaximoUsd(modelo, estimarTokens(sistema + contenido), o.maxSalida + modelo.reasoningAllowance),
+    estCostUsd: costoMaximoUsd(modelo, estimarTokens(sistema + contenido) * (o.web ? 4 : 1), o.maxSalida + modelo.reasoningAllowance) + extra,
   });
   if (reserva.usageId === null) return { error: 'Se agotó el presupuesto de IA de hoy.', status: 402 };
   const res = await new AnthropicProvider(ANTHROPIC_KEY, { timeoutMs: o.timeoutMs, maxRetries: 0 }).complete({
     model: modelo, system: sistema, messages: [{ role: 'user', content: contenido }],
     maxOutputTokens: o.maxSalida, ...(o.esquema ? { jsonSchema: o.esquema as Record<string, unknown> } : {}),
+    ...(o.web ? { webSearch: o.web } : {}),
   });
+  const extraReal = (res.webSearches ?? 0) * COSTO_BUSQUEDA_USD;
   await ledger.settle({
-    usageId: reserva.usageId, inputTokens: res.inputTokens, outputTokens: res.outputTokens,
-    latencyMs: res.latencyMs, status: res.ok ? 'liquidada' : 'fallida', errorKind: res.error?.kind ?? null,
+    usageId: reserva.usageId, inputTokens: res.inputTokens, outputTokens: res.outputTokens, latencyMs: res.latencyMs,
+    status: res.ok ? 'liquidada' : 'fallida', errorKind: res.error?.kind ?? null, extraCostUsd: extraReal,
   });
+  const costo = costoUsd(modelo, res.inputTokens, res.outputTokens) + extraReal;
   if (!res.ok) {
     console.error('[campanas-ia] proveedor', res.error?.kind, res.error?.detail);
     const tiempo = res.error?.kind === 'timeout';
-    return { error: tiempo ? 'La IA tardó demasiado. Intenta de nuevo.' : 'No se pudo generar ahora. Intenta más tarde.', status: tiempo ? 504 : 502 };
+    return { error: tiempo ? 'La IA tardó demasiado. Intenta de nuevo.' : 'No se pudo generar ahora. Intenta más tarde.', status: tiempo ? 504 : 502, costo };
   }
-  return { texto: res.text };
+  return { texto: res.text, fuentes: res.sources ?? [], costo };
 }
 
 /** Lo que la IA sabe del negocio: solo datos que el negocio registró. */
@@ -97,15 +120,138 @@ async function datosNegocio(svc: SupabaseClient, companyId: number) {
     `<eventos_proximos>\n${eventos.map((x: any) => `- ${escaparDatos(x.title)} (${x.starts_on} a ${x.ends_on})`).join('\n') || '(sin eventos registrados)'}\n</eventos_proximos>`,
     `<campanas_que_ya_tiene>\n${(campanas ?? []).map((c: any) => `- ${escaparDatos(c.name)}`).join('\n') || '(ninguna)'}\n</campanas_que_ya_tiene>`,
   ].join('\n');
-  return { giro, texto };
+  return { giro, texto, ciudad: e?.city ? `${e.city}${e.state ? `, ${e.state}` : ''}` : null, city: e?.city ?? null, state: e?.state ?? null };
+}
+
+// ── Investigación de mercado (v61) ─────────────────────────────────
+const diasDesde = (iso: string) => (Date.now() - Date.parse(iso)) / 86_400_000;
+
+async function ultimaInvestigacion(svc: SupabaseClient, companyId: number) {
+  const { data } = await svc.from('campaign_research').select('*').eq('company_id', companyId)
+    .order('created_at', { ascending: false }).limit(5);
+  return { ultima: data?.[0] ?? null, lista: (data ?? []).find((r: any) => r.status === 'lista') ?? null };
+}
+
+async function investigar(svc: SupabaseClient, companyId: number, userId: string) {
+  const d = await datosNegocio(svc, companyId);
+  if (!d.giro) return json({ error: 'Primero elige el giro de tu negocio (en Inspiración → Hashtags o en Contenido Predictivo).' }, 400);
+  const { ultima, lista } = await ultimaInvestigacion(svc, companyId);
+  if (ultima?.status === 'generando' && Date.now() - Date.parse(ultima.updated_at) < ATORADA_MS) return json({ id: ultima.id, en_curso: true });
+  if (lista && diasDesde(lista.created_at) < RENOVAR_CADA_DIAS) {
+    const cuando = new Date(Date.parse(lista.created_at) + RENOVAR_CADA_DIAS * 86_400_000)
+      .toLocaleDateString('es-MX', { day: 'numeric', month: 'long', timeZone: 'America/Mexico_City' });
+    return json({ error: `La investigación se puede renovar una vez por semana. Podrás renovarla el ${cuando}.` }, 429);
+  }
+  if (ultima?.status === 'generando') await svc.from('campaign_research').update({ status: 'error', error: 'Se reemplazó por una nueva.' }).eq('id', ultima.id);
+  const { data: fila, error } = await svc.from('campaign_research').insert({
+    company_id: companyId, giro: d.giro, ciudad: d.ciudad ?? 'México', total: PASOS_INVESTIGACION, created_by: userId,
+  }).select('id').single();
+  if (error) return json({ error: 'No se pudo iniciar la investigación.' }, 500);
+  EdgeRuntime.waitUntil(avanzar(svc, fila.id));
+  return json({ id: fila.id });
+}
+
+/** Ejecuta el siguiente paso de una investigación y encadena el que sigue. */
+async function avanzar(svc: SupabaseClient, id: number) {
+  const { data: r } = await svc.from('campaign_research').select('*').eq('id', id).maybeSingle();
+  if (!r || r.status !== 'generando' || r.paso >= r.total) return;
+  const n = r.paso + 1;
+  // Se reserva el paso: si otra invocación ya lo está haciendo (y no se atoró), se sale.
+  const atorada = new Date(Date.now() - ATORADA_MS).toISOString();
+  const { data: tomada } = await svc.from('campaign_research').update({ trabajando: n, updated_at: new Date().toISOString() })
+    .eq('id', id).eq('paso', r.paso).eq('status', 'generando').or(`trabajando.is.null,updated_at.lt.${atorada}`).select('id');
+  if (!tomada?.length) return;
+
+  let costo = 0, fallo: string | null = null;
+  const secciones: Seccion[] = Array.isArray(r.secciones) ? r.secciones : [];
+  let resumen: CampanaInvestigada[] | null = null;
+  try {
+    const d = await datosNegocio(svc, r.company_id);
+    const ctx = { giro: r.giro ?? d.giro ?? 'negocios locales', ciudad: r.ciudad ?? 'México', anioSiguiente: new Date().getUTCFullYear() + 1 };
+    for (let intento = 0; intento < 2; intento++) {
+      if (n <= 8) {
+        const sec = seccionesInvestigacion(ctx)[n - 1];
+        const contenido = `${d.texto}\n<secciones_anteriores>\n${escaparDatos(contextoPrevio(secciones)) || '(ninguna)'}\n</secciones_anteriores>\n<seccion_a_escribir>\n## ${sec.titulo}\n${sec.pide}\n</seccion_a_escribir>`;
+        const res = await llamar(svc, r.company_id, r.created_by, sistemaInvestigacion(ctx), contenido,
+          { maxSalida: sec.maxSalida, timeoutMs: 120_000, web: { maxUses: sec.busquedas, city: d.city, region: d.state } });
+        costo += res.costo ?? 0;
+        if ('error' in res) { fallo = res.error; if (res.status === 402 || res.status === 503) break; continue; }
+        const v = verificarFuentes(res.texto, res.fuentes);
+        if (v.markdown.length < 200) { fallo = 'La IA entregó una sección vacía.'; continue; }
+        const markdown = v.markdown.startsWith('## ') ? v.markdown : `## ${sec.titulo}\n\n${v.markdown}`;
+        secciones.push({ n, titulo: sec.titulo, markdown, fuentes: v.citadas, quitadas: v.quitadas });
+        fallo = null;
+        break;
+      } else {
+        const citadas = secciones.flatMap((s) => s.fuentes);
+        const conclusiones = secciones.find((s) => s.n === 8)?.markdown ?? '';
+        const contenido = `<investigacion>\n${escaparDatos(conclusiones)}\n\n${escaparDatos(contextoPrevio(secciones.filter((s) => [2, 4].includes(s.n)), 3000, 6000))}\n</investigacion>`;
+        const res = await llamar(svc, r.company_id, r.created_by, SISTEMA_RESUMEN, contenido, { esquema: ESQUEMA_RESUMEN, maxSalida: 2500, timeoutMs: 90_000 });
+        costo += res.costo ?? 0;
+        if ('error' in res) { fallo = res.error; if (res.status === 402 || res.status === 503) break; continue; }
+        resumen = validarResumen(res.texto, citadas) ?? [];
+        fallo = null;
+        break;
+      }
+    }
+  } catch (e) {
+    fallo = 'No se pudo completar la investigación.';
+    console.error('[campanas-ia] paso', id, n, (e as Error).message);
+  }
+
+  const ahora = new Date().toISOString();
+  if (fallo) {
+    await svc.from('campaign_research').update({ status: 'error', error: fallo, trabajando: null, cost_usd: Number(r.cost_usd) + costo, updated_at: ahora }).eq('id', id);
+    return;
+  }
+  const fin = n >= r.total;
+  await svc.from('campaign_research').update({
+    paso: n, trabajando: null, secciones, cost_usd: Number(r.cost_usd) + costo, updated_at: ahora,
+    ...(fin ? { status: 'lista', resumen: resumen ?? [], completed_at: ahora } : {}),
+  }).eq('id', id);
+  if (!fin) {
+    // Siguiente paso en otra invocación (cada una tiene su propio tiempo máximo).
+    try {
+      await fetch(`${SUPABASE_URL}/functions/v1/campanas-ia`, {
+        method: 'POST', headers: { Authorization: `Bearer ${SERVICE_ROLE}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'continuar', id }), signal: AbortSignal.timeout(15_000),
+      });
+    } catch (e) {
+      console.warn('[campanas-ia] encadenar', id, (e as Error).message);   // el navegador puede reanudarla
+    }
+  }
+}
+
+/** Investigación lista y vigente, para las sugerencias y el prompt. */
+async function investigacionVigente(svc: SupabaseClient, companyId: number) {
+  const { lista } = await ultimaInvestigacion(svc, companyId);
+  if (!lista || diasDesde(lista.completed_at ?? lista.created_at) > VIGENCIA_INVESTIGACION_DIAS) return null;
+  return lista;
+}
+
+function textoInvestigacion(inv: any, para: 'sugerir' | 'prompt') {
+  const secciones: Seccion[] = inv.secciones ?? [];
+  const de = (n: number, max: number) => {
+    const md = secciones.find((s) => s.n === n)?.markdown ?? '';
+    return md.length > max ? `${md.slice(0, max)}…` : md;
+  };
+  const campanas = (inv.resumen ?? []).map((c: CampanaInvestigada) =>
+    `- ${c.nombre} | canal: ${c.canal} | objetivo: ${c.objetivo_comercial} | efectividad #${c.efectividad_rank ?? '—'} | ROI #${c.roi_rank ?? '—'} | ${c.descripcion}`).join('\n');
+  return [
+    `<campanas_investigadas>\n${escaparDatos(campanas) || '(sin ranking)'}\n</campanas_investigadas>`,
+    `<investigacion>\n${escaparDatos(para === 'sugerir' ? `${de(7, 5000)}\n\n${de(5, 2500)}` : `${de(7, 6000)}\n\n${de(3, 2500)}\n\n${de(8, 3000)}`)}\n</investigacion>`,
+  ].join('\n');
 }
 
 async function sugerir(svc: SupabaseClient, companyId: number, userId: string) {
   const d = await datosNegocio(svc, companyId);
   if (!d.giro) return json({ error: 'Primero elige el giro de tu negocio (en Inspiración → Hashtags o en Contenido Predictivo).' }, 400);
-  const r = await llamar(svc, companyId, userId, SISTEMA_SUGERENCIAS, d.texto, { esquema: ESQUEMA_SUGERENCIAS, maxSalida: 1500, timeoutMs: 60_000 });
+  const inv = await investigacionVigente(svc, companyId);
+  if (!inv) return json({ error: 'Primero genera la investigación de mercado: las sugerencias salen de ella.' }, 409);
+  const r = await llamar(svc, companyId, userId, SISTEMA_SUGERENCIAS, `${d.texto}\n${textoInvestigacion(inv, 'sugerir')}`,
+    { esquema: ESQUEMA_SUGERENCIAS, maxSalida: 2000, timeoutMs: 60_000 });
   if ('error' in r) return json({ error: r.error }, r.status);
-  const sugerencias = validarSugerencias(r.texto!);
+  const sugerencias = validarSugerencias(r.texto, inv.resumen ?? []);
   if (!sugerencias) return json({ error: 'La IA no dio sugerencias válidas. Intenta de nuevo.' }, 502);
   return json({ sugerencias });
 }
@@ -114,13 +260,14 @@ async function prompt(svc: SupabaseClient, companyId: number, userId: string, bo
   const s: Sugerencia | null = sugerenciaDeEntrada(body.sugerencia);
   if (!s) return json({ error: 'Elige una sugerencia.' }, 400);
   const d = await datosNegocio(svc, companyId);
-  const campana = `<campana>\nNombre: ${escaparDatos(s.nombre)}\nObjetivo: ${escaparDatos(s.objetivo)}\nPor qué aplica: ${escaparDatos(s.por_que)}${s.temporada ? `\nTemporada: ${escaparDatos(s.temporada)}` : ''}\n</campana>`;
+  const inv = await investigacionVigente(svc, companyId);
+  const campana = `<campana>\nNombre: ${escaparDatos(s.nombre)}\nObjetivo: ${escaparDatos(s.objetivo)}\nPor qué aplica: ${escaparDatos(s.por_que)}${s.temporada ? `\nTemporada: ${escaparDatos(s.temporada)}` : ''}${s.basada_en ? `\nBasada en (investigación): ${escaparDatos(s.basada_en)}` : ''}${s.canal ? `\nCanal principal: ${escaparDatos(s.canal)}` : ''}\n</campana>${inv ? `\n${textoInvestigacion(inv, 'prompt')}` : ''}`;
   let motivo = '';
   for (let intento = 0; intento < 2; intento++) {
     const extra = intento ? `\n<correccion>Tu respuesta anterior se rechazó: ${escaparDatos(motivo)}. Respeta la estructura completa y el largo máximo.</correccion>` : '';
     const r = await llamar(svc, companyId, userId, SISTEMA_PROMPT, `${d.texto}\n${campana}${extra}`, { maxSalida: 5000, timeoutMs: 110_000 });
     if ('error' in r) return json({ error: r.error }, r.status);
-    const v = validarPrompt(r.texto!);
+    const v = validarPrompt(r.texto);
     if (v.ok) return json({ prompt: v.prompt });
     motivo = v.motivo;
     console.warn('[campanas-ia] prompt rechazado', companyId, motivo);
@@ -133,6 +280,13 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Method Not Allowed' }, 405);
   const authHeader = req.headers.get('Authorization');
   if (!authHeader) return json({ error: 'No autorizado' }, 401);
+  // Encadenado interno de la investigación (solo con la service role).
+  if (authHeader === `Bearer ${SERVICE_ROLE}`) {
+    const interno = await req.json().catch(() => ({}));
+    if (interno.action !== 'continuar' || !(Number(interno.id) > 0)) return json({ error: 'Acción no válida' }, 400);
+    EdgeRuntime.waitUntil(avanzar(createClient(SUPABASE_URL, SERVICE_ROLE), Number(interno.id)));
+    return json({ ok: true }, 202);
+  }
   const supaUser = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } });
   const { data: { user } } = await supaUser.auth.getUser();
   if (!user) return json({ error: 'Sesión inválida' }, 401);
@@ -148,6 +302,16 @@ Deno.serve(async (req) => {
 
   const svc = createClient(SUPABASE_URL, SERVICE_ROLE);
   try {
+    if (body.action === 'investigar') return await investigar(svc, companyId, user.id);
+    if (body.action === 'continuar') {
+      // Reanudar una investigación atorada (sin avance en 6 min).
+      const { data: r } = await svc.from('campaign_research').select('id, status, updated_at').eq('id', Number(body.id)).eq('company_id', companyId).maybeSingle();
+      if (!r || r.status !== 'generando') return json({ error: 'No hay una investigación en curso.' }, 404);
+      if (Date.now() - Date.parse(r.updated_at) < ATORADA_MS) return json({ ok: true, en_curso: true });
+      await svc.from('campaign_research').update({ trabajando: null }).eq('id', r.id);
+      EdgeRuntime.waitUntil(avanzar(svc, r.id));
+      return json({ ok: true });
+    }
     if (body.action === 'sugerir') return await sugerir(svc, companyId, user.id);
     if (body.action === 'prompt') return await prompt(svc, companyId, user.id, body);
   } catch (e) {

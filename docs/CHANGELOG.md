@@ -10,6 +10,16 @@
 
 ---
 
+## 2026-12-09 — Producto: 📊 Investigación de mercado para Campañas con IA (v61)
+
+- Las sugerencias de campaña ahora salen de una **investigación de mercado** basada en el prompt del PO, adaptada al giro (o categoría escrita) y la ciudad de cada empresa: panorama, campañas exitosas, comparativa por canal, ROI, estrategias por objetivo, tendencias del año siguiente, aplicación local (presupuestos, calendario de 90 días, ejemplos) y conclusiones con rankings.
+- **Búsqueda web con fuentes obligatorias** (PO 3a): los enlaces que no devolvió la búsqueda se convierten en "(estimación)"; cada sección muestra sus fuentes verificadas.
+- **Por pasos en segundo plano** (8 secciones + resumen), con barra de avance; si se atora más de 6 min se puede reanudar. Vale 30 días y se renueva como máximo una vez por semana (PO 2a). El informe completo se ve en un panel desplegable (PO 1a).
+- Las tarjetas de sugerencia muestran canal, lugar en los rankings de efectividad y ROI y la fuente; esos datos los pone el código desde la investigación, no la IA. El prompt estratégico también usa la investigación.
+- Esquema: tabla `campaign_research` (ver DATABASE.md). Costo estimado por investigación: ~US$1–3 del presupuesto de IA de la empresa.
+
+---
+
 ## 2026-12-09 — Producto: ✨ Campañas con IA (v60)
 
 - En **Campañas** (solo `empresa.html`: company_admin y super_admin, los que crean campañas), arriba de "Nueva campaña":

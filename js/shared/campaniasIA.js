@@ -1,16 +1,27 @@
-// ✨ Campañas con IA (v60): sugerencias y prompt estratégico para
-// "Nueva campaña". Usa la Edge Function campanas-ia (Claude, mismo motor y
-// presupuesto que el resto de la IA). No guarda nada: "Usar este prompt"
-// copia el texto al campo Objetivo y la campaña se crea, como siempre,
-// con "Crear campaña".
+// ✨ Campañas con IA (v60 → v61): investigación de mercado, sugerencias y
+// prompt estratégico para "Nueva campaña". Usa la Edge Function
+// campanas-ia (Claude, mismo motor y presupuesto que el resto de la IA).
+// v61 (PO 2026-12-09): las sugerencias salen de una investigación de
+// mercado con búsqueda web y fuentes verificadas; se genera por pasos en
+// segundo plano y aquí se muestra su avance y el informe completo.
+// No guarda campañas: "Usar este prompt" copia el texto al campo Objetivo y
+// la campaña se crea, como siempre, con "Crear campaña".
 import { sHtml as s, showToast, showConfirm } from '../ui.js';
+
+const PASOS = ['Panorama general', 'Campañas más exitosas', 'Comparativa por canal', 'Campañas con mejor ROI', 'Estrategias por objetivo',
+  'Tendencias', 'Aplicación local', 'Conclusiones ejecutivas', 'Resumen para las sugerencias'];
+const RENOVAR_CADA_DIAS = 7;
+const VIGENCIA_DIAS = 30;
+const ATORADA_MS = 6 * 60_000;
+const SONDEO_MS = 6000;
 
 const est = {
   sb: null, companyId: null, el: null,
+  ultima: null, lista: null, pidiendoInv: false, informeAbierto: false, sondeo: null,
   sugerencias: [], elegida: null, prompt: '', cargandoSug: false, cargandoPrompt: false, turno: 0,
 };
 
-export function renderCampaniasIA(supabase, companyId, contenedorId) {
+export async function renderCampaniasIA(supabase, companyId, contenedorId) {
   const el = document.getElementById(contenedorId);
   if (!el) return;
   Object.assign(est, { sb: supabase, companyId: Number(companyId), el });
@@ -18,9 +29,12 @@ export function renderCampaniasIA(supabase, companyId, contenedorId) {
     el.addEventListener('click', clic);
     el.addEventListener('change', cambio);
     el.addEventListener('input', e => { if (e.target.id === 'ciaPrompt') est.prompt = e.target.value; });
+    // "toggle" no burbujea: se escucha en captura para recordar si el informe está abierto.
+    el.addEventListener('toggle', e => { if (e.target.id === 'ciaInforme') est.informeAbierto = e.target.open; }, true);
     el.dataset.enlazado = '1';
   }
   pintar();
+  await cargarInvestigacion();
 }
 
 async function invocar(cuerpo) {
@@ -31,23 +45,202 @@ async function invocar(cuerpo) {
   throw new Error(msg);
 }
 
+// ── Investigación ────────────────────────────────────────────────
+const diasDesde = iso => (Date.now() - Date.parse(iso)) / 86_400_000;
+const fecha = iso => new Date(iso).toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' });
+const vigente = inv => Boolean(inv && diasDesde(inv.completed_at ?? inv.created_at) <= VIGENCIA_DIAS);
+
+async function cargarInvestigacion() {
+  const { data, error } = await est.sb.from('campaign_research')
+    .select('id, status, paso, total, secciones, resumen, giro, ciudad, error, created_at, updated_at, completed_at')
+    .eq('company_id', est.companyId).order('created_at', { ascending: false }).limit(5);
+  if (error) { console.warn('[campaniasIA]', error.message); return; }
+  const antes = est.ultima;
+  est.ultima = data?.[0] ?? null;
+  est.lista = (data ?? []).find(r => r.status === 'lista') ?? null;
+  if (antes?.status === 'generando' && est.ultima?.id === antes.id) {
+    if (est.ultima.status === 'lista') showToast('Investigación de mercado lista: ya puedes generar sugerencias');
+    else if (est.ultima.status === 'error') showToast(`La investigación se detuvo: ${est.ultima.error ?? 'error'}`, 'error');
+  }
+  programarSondeo();
+  // Mientras solo avanza el porcentaje se repinta únicamente su cuadro (no se toca el prompt que se esté editando).
+  const cambioEstado = !antes || antes.id !== est.ultima?.id || antes.status !== est.ultima?.status;
+  if (cambioEstado || !pintarInvestigacion()) pintar();
+}
+
+function pintarInvestigacion() {
+  const parte = est.el?.querySelector('[data-parte="inv"]');
+  if (!parte) return false;
+  parte.innerHTML = cuadroInvestigacion();
+  return true;
+}
+
+function programarSondeo() {
+  clearTimeout(est.sondeo);
+  if (est.ultima?.status === 'generando') est.sondeo = setTimeout(cargarInvestigacion, SONDEO_MS);
+}
+
+async function investigar() {
+  if (est.lista && !(await showConfirm('Se hará una investigación nueva con búsqueda web (tarda unos minutos y usa presupuesto de IA). ¿Continuar?'))) return;
+  est.pidiendoInv = true;
+  pintar();
+  try {
+    await invocar({ action: 'investigar' });
+    showToast('Investigación iniciada: puedes seguir trabajando, aquí verás el avance');
+  } catch (e) {
+    showToast(e.message, 'error');
+  }
+  est.pidiendoInv = false;
+  await cargarInvestigacion();
+}
+
+async function reanudar() {
+  try {
+    await invocar({ action: 'continuar', id: est.ultima.id });
+    showToast('Reanudando la investigación…');
+  } catch (e) {
+    showToast(e.message, 'error');
+  }
+  await cargarInvestigacion();
+}
+
+function cuadroInvestigacion() {
+  const u = est.ultima, l = est.lista;
+  const generando = u?.status === 'generando';
+  const atorada = generando && Date.now() - Date.parse(u.updated_at) > ATORADA_MS;
+  const puedeRenovar = !l || diasDesde(l.created_at) >= RENOVAR_CADA_DIAS;
+  const cuandoRenovar = l ? fecha(new Date(Date.parse(l.created_at) + RENOVAR_CADA_DIAS * 86_400_000).toISOString()) : '';
+  let estado = '';
+  if (generando) {
+    const pct = Math.round(100 * (u.paso ?? 0) / (u.total || PASOS.length));
+    estado = `<div class="cia-progreso" role="status">
+      <p class="mi-rango" style="margin:0;">⏳ Investigando: <strong>${s(PASOS[u.paso] ?? 'terminando')}</strong> (${(u.paso ?? 0) + 1} de ${u.total || PASOS.length}). Tarda unos minutos; puedes salir y volver.</p>
+      <div class="cia-barra"><span style="width:${pct}%"></span></div>
+      ${atorada ? '<p class="mi-tile-nota hash-aviso">Parece detenida. <button type="button" class="pred-link" data-cia="reanudar">Reanudar</button></p>' : ''}
+    </div>`;
+  } else if (u?.status === 'error') {
+    estado = `<p class="mi-tile-nota hash-aviso">⚠️ La última investigación se detuvo: ${s(u.error ?? 'error')}</p>`;
+  }
+  const boton = generando ? '' : (puedeRenovar
+    ? `<button type="button" class="btn-auto cia-btn" data-cia="investigar" ${est.pidiendoInv ? 'disabled' : ''}>${est.pidiendoInv ? '⏳ Iniciando…' : l ? '↻ Renovar investigación' : '📊 Generar investigación'}</button>`
+    : '');
+  return `<section class="cia-cuadro" aria-labelledby="cia-t0">
+    <div class="cia-cab"><h2 id="cia-t0">📊 Investigación de mercado</h2>${boton}</div>
+    <p class="mi-tile-nota">Investigación con búsqueda web de las campañas que mejor funcionan para tu giro y tu ciudad: casos reales, canales, ROI, tendencias y un plan de 90 días. Cada dato lleva su fuente; lo que no la tiene se marca "(estimación)". Las sugerencias salen de aquí.</p>
+    ${estado}
+    ${l ? informe(l, puedeRenovar, cuandoRenovar) : !generando ? '<p class="mi-rango">Aún no hay investigación. Genérala para recibir sugerencias de campaña (tarda unos minutos y usa presupuesto de IA).</p>' : ''}
+  </section>`;
+}
+
+function informe(l, puedeRenovar, cuandoRenovar) {
+  const secciones = Array.isArray(l.secciones) ? l.secciones : [];
+  const fuentes = new Set(secciones.flatMap(x => (x.fuentes ?? []).map(f => f.url)));
+  const quitadas = secciones.reduce((a, x) => a + (x.quitadas ?? 0), 0);
+  return `<p class="mi-tile-nota">
+      ${s(l.giro ?? '')}${l.ciudad ? ` · ${s(l.ciudad)}` : ''} · ${s(fecha(l.completed_at ?? l.created_at))} · ${fuentes.size} fuentes verificadas
+      ${vigente(l) ? '' : ' · <strong>venció</strong>: renuévala para sugerencias al día'}
+      ${!puedeRenovar ? ` · se puede renovar el ${s(cuandoRenovar)}` : ''}
+    </p>
+    <details class="cia-informe" id="ciaInforme" ${est.informeAbierto ? 'open' : ''}>
+      <summary>Ver informe completo</summary>
+      ${quitadas ? `<p class="mi-tile-nota">${quitadas} dato(s) sin fuente verificable se marcaron como "(estimación)".</p>` : ''}
+      ${secciones.map(x => `<article class="cia-seccion">${mdAHtml(x.markdown)}
+        ${(x.fuentes ?? []).length ? `<details class="cia-fuentes"><summary>Fuentes (${x.fuentes.length})</summary><ol>${x.fuentes.map(f =>
+          `<li>${enlace(f.url, f.title || f.url)}</li>`).join('')}</ol></details>` : ''}
+      </article>`).join('')}
+    </details>`;
+}
+
+// ── Markdown mínimo y seguro (el texto se escapa antes de dar formato) ──
+const esc = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function enlace(url, texto) {
+  const u = String(url ?? '');
+  if (!/^https?:\/\//i.test(u)) return esc(texto);
+  return `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(texto)}</a>`;
+}
+function enLinea(t) {
+  // Se separan los enlaces antes de escapar para no romper sus URLs.
+  const partes = [];
+  let resto = String(t ?? ''), m;
+  const re = /\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]+)\)/;
+  while ((m = re.exec(resto))) {
+    partes.push(formato(esc(resto.slice(0, m.index))), enlace(m[2], m[1]));
+    resto = resto.slice(m.index + m[0].length);
+  }
+  partes.push(formato(esc(resto)));
+  return partes.join('');
+}
+const formato = h => h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+
+export function mdAHtml(md) {
+  const lineas = String(md ?? '').replace(/\r\n/g, '\n').split('\n');
+  const out = [];
+  let i = 0;
+  const celdas = l => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+  while (i < lineas.length) {
+    const l = lineas[i];
+    if (!l.trim()) { i++; continue; }
+    if (/^\s*\|/.test(l) && i + 1 < lineas.length && /^\s*\|?\s*:?-{2,}/.test(lineas[i + 1])) {
+      const cab = celdas(l);
+      i += 2;
+      const filas = [];
+      while (i < lineas.length && /^\s*\|/.test(lineas[i])) filas.push(celdas(lineas[i++]));
+      out.push(`<div class="cia-tabla"><table class="tabla"><thead><tr>${cab.map(c => `<th>${enLinea(c)}</th>`).join('')}</tr></thead><tbody>${
+        filas.map(f => `<tr>${f.map(c => `<td>${enLinea(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+      continue;
+    }
+    const h = /^(#{1,4})\s+(.*)$/.exec(l);
+    if (h) { const n = Math.min(6, h[1].length + 2); out.push(`<h${n}>${enLinea(h[2])}</h${n}>`); i++; continue; }
+    if (/^\s*(-{3,}|\*{3,})\s*$/.test(l)) { out.push('<hr>'); i++; continue; }
+    if (/^\s*[-*]\s+/.test(l)) {
+      const items = [];
+      while (i < lineas.length && /^\s*[-*]\s+/.test(lineas[i])) items.push(lineas[i++].replace(/^\s*[-*]\s+/, ''));
+      out.push(`<ul>${items.map(x => `<li>${enLinea(x)}</li>`).join('')}</ul>`);
+      continue;
+    }
+    if (/^\s*\d+[.)]\s+/.test(l)) {
+      const items = [];
+      while (i < lineas.length && /^\s*\d+[.)]\s+/.test(lineas[i])) items.push(lineas[i++].replace(/^\s*\d+[.)]\s+/, ''));
+      out.push(`<ol>${items.map(x => `<li>${enLinea(x)}</li>`).join('')}</ol>`);
+      continue;
+    }
+    const parrafo = [];
+    while (i < lineas.length && lineas[i].trim() && !/^(#{1,4}\s|\s*\||\s*[-*]\s+|\s*\d+[.)]\s+|\s*-{3,}\s*$)/.test(lineas[i])) parrafo.push(lineas[i++]);
+    if (!parrafo.length) parrafo.push(lineas[i++]);
+    out.push(`<p>${parrafo.map(enLinea).join('<br>')}</p>`);
+  }
+  return out.join('');
+}
+
+// ── Sugerencias y prompt ─────────────────────────────────────────
 function pintar() {
+  if (!est.el) return;
   const sug = est.sugerencias;
+  const lista = vigente(est.lista);
   const cuadro1 = `<section class="cia-cuadro" aria-labelledby="cia-t1">
     <div class="cia-cab">
       <h2 id="cia-t1">✨ Sugerencias de campañas con IA</h2>
-      <button type="button" class="btn-auto cia-btn" data-cia="sugerir" ${est.cargandoSug ? 'disabled' : ''}>
-        ${est.cargandoSug ? '⏳ Generando…' : sug.length ? '↻ Otras ideas' : '✨ Generar sugerencias'}</button>
+      ${lista ? `<button type="button" class="btn-auto cia-btn" data-cia="sugerir" ${est.cargandoSug ? 'disabled' : ''}>
+        ${est.cargandoSug ? '⏳ Generando…' : sug.length ? '↻ Otras ideas' : '✨ Generar sugerencias'}</button>` : ''}
     </div>
-    <p class="mi-tile-nota">Ideas según tu giro, tu ciudad, la temporada y tu "Información para la IA". Elige una para preparar su prompt estratégico.</p>
+    <p class="mi-tile-nota">${lista
+      ? 'Ideas basadas en tu investigación de mercado (efectividad y ROI), tu ciudad, la temporada y tu "Información para la IA". Elige una para preparar su prompt estratégico.'
+      : 'Las sugerencias salen de la investigación de mercado: genérala primero (arriba).'}</p>
     ${est.cargandoSug ? '<p class="mi-rango">⏳ Pensando ideas para tu negocio…</p>' : ''}
     ${!est.cargandoSug && sug.length ? `<div class="cia-opciones" role="radiogroup" aria-label="Sugerencias de campaña">
       ${sug.map((x, i) => `<label class="cia-opcion${est.elegida === i ? ' cia-elegida' : ''}">
         <input type="radio" name="cia-sugerencia" value="${i}" ${est.elegida === i ? 'checked' : ''} ${est.cargandoPrompt ? 'disabled' : ''}>
         <span class="cia-texto">
-          <strong>${s(x.nombre)}</strong>${x.temporada ? ` <span class="badge badge-amber">${s(x.temporada)}</span>` : ''}
+          <strong>${s(x.nombre)}</strong>
+          <span class="cia-insignias">
+            ${x.temporada ? `<span class="badge badge-amber">${s(x.temporada)}</span>` : ''}
+            ${x.canal ? `<span class="badge">${s(x.canal)}</span>` : ''}
+            ${x.efectividad_rank ? `<span class="badge badge-green" title="Lugar en el ranking de efectividad de tu investigación">📈 Efectividad #${Number(x.efectividad_rank)}</span>` : ''}
+            ${x.roi_rank ? `<span class="badge badge-green" title="Lugar en el ranking de ROI de tu investigación">💰 ROI #${Number(x.roi_rank)}</span>` : ''}
+          </span>
           <span class="cia-obj">🎯 ${s(x.objetivo)}</span>
           <span class="cia-porque">💡 ${s(x.por_que)}</span>
+          ${x.basada_en ? `<span class="cia-base">Basada en: ${s(x.basada_en)}${x.fuente_url ? ` · ${enlace(x.fuente_url, 'Fuente ↗')}` : ''}</span>` : ''}
         </span>
       </label>`).join('')}
     </div>` : ''}
@@ -71,7 +264,7 @@ function pintar() {
       : '<p class="mi-rango">No se generó el prompt. <button type="button" class="pred-link" data-cia="regenerar">Reintentar</button></p>'}
   </section>`;
 
-  est.el.innerHTML = cuadro1 + cuadro2;
+  est.el.innerHTML = `<div data-parte="inv">${cuadroInvestigacion()}</div>${cuadro1}${cuadro2}`;
   const area = est.el.querySelector('#ciaPrompt');
   if (area) area.value = est.prompt;   // por .value: el texto nunca se interpreta como HTML
 }
@@ -132,7 +325,9 @@ async function usarPrompt() {
 async function clic(e) {
   const b = e.target.closest('[data-cia]');
   if (!b || b.disabled) return;
-  if (b.dataset.cia === 'sugerir') await sugerir();
+  if (b.dataset.cia === 'investigar') await investigar();
+  else if (b.dataset.cia === 'reanudar') await reanudar();
+  else if (b.dataset.cia === 'sugerir') await sugerir();
   else if (b.dataset.cia === 'regenerar') await generarPrompt();
   else if (b.dataset.cia === 'usar') await usarPrompt();
 }

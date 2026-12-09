@@ -204,6 +204,9 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 - **`predictive_settings`:** ajustes del calendario (admin/director).
 - **`get_predictive_accuracy(company_id, days)`:** security invoker; precisión real, Brier, acierto direccional, pendientes y la última validación retroactiva.
 
+**v61 (investigación de mercado para Campañas con IA):**
+- **`campaign_research`**: una fila por investigación. `status` (`generando`, `lista`, `error`), `paso` / `total` (9: 8 secciones + resumen), `trabajando` (paso en curso, evita duplicados), `secciones` (jsonb `[{n, titulo, markdown, fuentes[], quitadas}]`), `resumen` (campañas del ranking para las sugerencias), `giro`, `ciudad`, `error`, `cost_usd`, `created_by`, `completed_at`. Lectura: company_admin de la empresa o super_admin; escritura solo de la función `campanas-ia`.
+
 **v59 (Hashtag Opportunities, RFC-003 §8):**
 - **`hashtag_metrics`** y **`hashtag_metrics_history`**: `p25_interacciones` (barrera de entrada a las destacadas), `mediana_recientes`; `hashtag_metrics.recientes_n`.
 - **`hashtag_recommendations`**: grupo `micronicho`; `oportunidad`, `competencia` (Baja/Media/Alta/Muy alta, estimada), `engagement_reciente`, `etiqueta` (`rendimiento`, `emergente`, `acelerada`, `constante`, `saturado`, `sobreutilizado`), `prob_crecimiento`, `confianza`, `semanas_historia`.

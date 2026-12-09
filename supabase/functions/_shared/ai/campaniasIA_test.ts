@@ -1,5 +1,8 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1.0.13';
-import { MAX_CARACTERES_PROMPT, SECCIONES, sugerenciaDeEntrada, validarPrompt, validarSugerencias } from './campaniasIA.ts';
+import {
+  contextoPrevio, MAX_CARACTERES_PROMPT, PASOS_INVESTIGACION, SECCIONES, seccionesInvestigacion, sistemaInvestigacion, sugerenciaDeEntrada,
+  validarPrompt, validarResumen, validarSugerencias, verificarFuentes,
+} from './campaniasIA.ts';
 
 const sug = (nombre: string) => ({ nombre, objetivo: 'Llenar las mesas de los martes con familias.', por_que: 'Los martes son el día más flojo del restaurante.', temporada: '' });
 
@@ -33,4 +36,59 @@ Deno.test('Sugerencia elegida desde el navegador: se recorta y se valida', () =>
   assertEquals(sugerenciaDeEntrada({ nombre: 'N'.repeat(100), objetivo: 'Objetivo suficiente', por_que: 'p' })!.nombre.length, 60);
   assertEquals(sugerenciaDeEntrada({ nombre: 'ab', objetivo: 'Objetivo suficiente' }), null);
   assertEquals(sugerenciaDeEntrada(null), null);
+});
+
+// ── Investigación (v61) ─────────────────────────────────────────────
+const ctx = { giro: 'Veterinaria', ciudad: 'León, Guanajuato', anioSiguiente: 2027 };
+
+Deno.test('Investigación: 8 secciones adaptadas al giro y la ciudad, más el resumen', () => {
+  const s = seccionesInvestigacion(ctx);
+  assertEquals(s.length, 8);
+  assertEquals(PASOS_INVESTIGACION, 9);
+  assertEquals(s[5].titulo, '6. Tendencias 2027');
+  assert(s[6].pide.includes('León, Guanajuato') && s[0].pide.includes('Veterinaria'));
+  assert(sistemaInvestigacion(ctx).includes('negocios de Veterinaria'));
+  assert(s.every((x) => x.busquedas >= 1 && x.maxSalida >= 3000));
+});
+
+Deno.test('Fuentes: solo enlaces que devolvió la búsqueda; lo demás es estimación', () => {
+  const encontradas = [{ url: 'https://www.ejemplo.com/estudio/', title: 'Estudio' }, { url: 'https://otro.mx/a?utm=1', title: 'Otro' }];
+  const r = verificarFuentes('```markdown\n## 1. X\nEl 70 % compra por redes [Estudio](https://ejemplo.com/estudio) y [Inventado](https://falso.com/x). Ver https://falso.com/y y [Otro](https://otro.mx/a)\n```', encontradas);
+  assert(r.markdown.startsWith('## 1. X'));
+  assert(r.markdown.includes('[Estudio](https://www.ejemplo.com/estudio/)'));
+  assert(r.markdown.includes('Inventado (estimación)'));
+  assert(r.markdown.includes('(fuente no verificada)') && !r.markdown.includes('falso.com'));
+  assertEquals(r.citadas.map((f) => f.title), ['Estudio', 'Otro']);
+  assertEquals(r.quitadas, 2);
+});
+
+Deno.test('Resumen: hasta 10, rankings 1–10 y fuente solo si fue citada', () => {
+  const citadas = [{ url: 'https://ejemplo.com/caso', title: 'Caso' }];
+  const r = validarResumen(JSON.stringify({ campanas: [
+    { nombre: 'Programa de lealtad', canal: 'WhatsApp', objetivo_comercial: 'Recurrencia', descripcion: 'd', efectividad_rank: 1, roi_rank: 2, fuente_url: 'https://www.ejemplo.com/caso/' },
+    { nombre: 'Programa de lealtad', canal: 'x', objetivo_comercial: '', descripcion: '', efectividad_rank: 1, roi_rank: 1, fuente_url: null },
+    { nombre: 'Reels de producto', canal: 'Instagram', objetivo_comercial: 'Seguidores', descripcion: 'd', efectividad_rank: 15, roi_rank: null, fuente_url: 'https://inventada.com' },
+  ] }), citadas)!;
+  assertEquals(r.length, 2);
+  assertEquals(r[0].fuente_url, 'https://ejemplo.com/caso');
+  assertEquals([r[1].efectividad_rank, r[1].fuente_url], [null, null]);
+  assertEquals(validarResumen('{}', citadas), null);
+});
+
+Deno.test('Sugerencias con investigación: el ranking y la fuente los pone el código', () => {
+  const inv = [{ nombre: 'Programa de lealtad', canal: 'WhatsApp', objetivo_comercial: 'Recurrencia', descripcion: '', efectividad_rank: 1, roi_rank: 2, fuente_url: 'https://ejemplo.com/caso' }];
+  const r = validarSugerencias(JSON.stringify({ sugerencias: [
+    { ...sug('Club de clientes'), basada_en: 'programa de lealtad', canal: 'WhatsApp' },
+    { ...sug('Martes 2x1'), basada_en: 'No existe', canal: '' },
+    { ...sug('Reels de antojo'), basada_en: '', canal: 'Instagram' },
+  ] }), inv)!;
+  assertEquals([r[0].basada_en, r[0].efectividad_rank, r[0].roi_rank, r[0].fuente_url], ['Programa de lealtad', 1, 2, 'https://ejemplo.com/caso']);
+  assertEquals([r[1].basada_en, r[1].efectividad_rank, r[1].fuente_url], ['', null, null]);
+  assertEquals(r[2].canal, 'Instagram');
+});
+
+Deno.test('Contexto previo: recorta cada sección y el total', () => {
+  const s = [1, 2, 3].map((n) => ({ n, titulo: `${n}`, markdown: 'x'.repeat(5000), fuentes: [], quitadas: 0 }));
+  const c = contextoPrevio(s, 100, 250);
+  assertEquals(c.length, 250);
 });
