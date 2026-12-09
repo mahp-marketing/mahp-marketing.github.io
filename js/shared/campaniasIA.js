@@ -95,7 +95,7 @@ async function investigar() {
 async function reanudar() {
   try {
     await invocar({ action: 'continuar', id: est.ultima.id });
-    showToast('Reanudando la investigación…');
+    showToast('Continuando la investigación…');
   } catch (e) {
     showToast(e.message, 'error');
   }
@@ -117,7 +117,8 @@ function cuadroInvestigacion() {
       ${atorada ? '<p class="mi-tile-nota hash-aviso">Parece detenida. <button type="button" class="pred-link" data-cia="reanudar">Reanudar</button></p>' : ''}
     </div>`;
   } else if (u?.status === 'error') {
-    estado = `<p class="mi-tile-nota hash-aviso">⚠️ La última investigación se detuvo: ${s(u.error ?? 'error')}</p>`;
+    estado = `<p class="mi-tile-nota hash-aviso">⚠️ La última investigación se detuvo en «${s(PASOS[u.paso] ?? 'el final')}»: ${s(u.error ?? 'error')}
+      <button type="button" class="pred-link" data-cia="reanudar">Reintentar desde ahí</button> (lo ya investigado no se vuelve a cobrar)</p>`;
   }
   const boton = generando ? '' : (puedeRenovar
     ? `<button type="button" class="btn-auto cia-btn" data-cia="investigar" ${est.pidiendoInv ? 'disabled' : ''}>${est.pidiendoInv ? '⏳ Iniciando…' : l ? '↻ Renovar investigación' : '📊 Generar investigación'}</button>`

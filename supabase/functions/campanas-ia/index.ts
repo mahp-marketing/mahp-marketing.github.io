@@ -172,12 +172,15 @@ async function avanzar(svc: SupabaseClient, id: number) {
       if (n <= 8) {
         const sec = seccionesInvestigacion(ctx)[n - 1];
         const contenido = `${d.texto}\n<secciones_anteriores>\n${escaparDatos(contextoPrevio(secciones)) || '(ninguna)'}\n</secciones_anteriores>\n<seccion_a_escribir>\n## ${sec.titulo}\n${sec.pide}\n</seccion_a_escribir>`;
-        const res = await llamar(svc, r.company_id, r.created_by, sistemaInvestigacion(ctx), contenido,
-          { maxSalida: sec.maxSalida, timeoutMs: 120_000, web: { maxUses: sec.busquedas, city: d.city, region: d.state } });
+        // En el reintento: más espacio y la petición de ser más breve (la 1.ª vez se pudo cortar por largo).
+        const corregir = intento ? '\n<correccion>Tu respuesta anterior quedó incompleta por larga. Sé más breve: tablas compactas y viñetas cortas.</correccion>' : '';
+        const res = await llamar(svc, r.company_id, r.created_by, sistemaInvestigacion(ctx), contenido + corregir,
+          { maxSalida: Math.round(sec.maxSalida * (intento ? 1.6 : 1)), timeoutMs: 120_000, web: { maxUses: sec.busquedas, city: d.city, region: d.state } });
         costo += res.costo ?? 0;
-        if ('error' in res) { fallo = res.error; if (res.status === 402 || res.status === 503) break; continue; }
-        const v = verificarFuentes(res.texto, res.fuentes);
-        if (v.markdown.length < 200) { fallo = 'La IA entregó una sección vacía.'; continue; }
+        if ('error' in res) { fallo = `${sec.titulo}: ${res.error}`; if (res.status === 402 || res.status === 503) break; continue; }
+        // Se aceptan las fuentes de esta búsqueda y las ya verificadas en secciones anteriores.
+        const v = verificarFuentes(res.texto, [...res.fuentes, ...secciones.flatMap((s) => s.fuentes ?? [])]);
+        if (v.markdown.length < 200) { fallo = `${sec.titulo}: la IA entregó una sección vacía.`; continue; }
         const markdown = v.markdown.startsWith('## ') ? v.markdown : `## ${sec.titulo}\n\n${v.markdown}`;
         secciones.push({ n, titulo: sec.titulo, markdown, fuentes: v.citadas, quitadas: v.quitadas });
         fallo = null;
@@ -303,11 +306,12 @@ Deno.serve(async (req) => {
   try {
     if (body.action === 'investigar') return await investigar(svc, companyId, user.id);
     if (body.action === 'continuar') {
-      // Reanudar una investigación atorada (sin avance en 6 min).
+      // Reanudar una investigación atorada (sin avance en 6 min) o reintentar
+      // una que falló, desde el paso donde se quedó (no se repiten las hechas).
       const { data: r } = await svc.from('campaign_research').select('id, status, updated_at').eq('id', Number(body.id)).eq('company_id', companyId).maybeSingle();
-      if (!r || r.status !== 'generando') return json({ error: 'No hay una investigación en curso.' }, 404);
-      if (Date.now() - Date.parse(r.updated_at) < ATORADA_MS) return json({ ok: true, en_curso: true });
-      await svc.from('campaign_research').update({ trabajando: null }).eq('id', r.id);
+      if (!r || !['generando', 'error'].includes(r.status)) return json({ error: 'No hay una investigación para continuar.' }, 404);
+      if (r.status === 'generando' && Date.now() - Date.parse(r.updated_at) < ATORADA_MS) return json({ ok: true, en_curso: true });
+      await svc.from('campaign_research').update({ status: 'generando', error: null, trabajando: null, updated_at: new Date().toISOString() }).eq('id', r.id);
       EdgeRuntime.waitUntil(avanzar(svc, r.id));
       return json({ ok: true });
     }
