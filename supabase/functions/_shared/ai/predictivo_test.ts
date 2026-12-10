@@ -261,3 +261,30 @@ Deno.test('Relevancia por giro: clave del giro y validación de calificaciones',
   assertEquals(r.get(2)?.por_que, null);
   assertEquals(validarRelevancia('basura', [1]).size, 0);
 });
+
+// ── Hora de inicio (v66) ────────────────────────────────────────────
+import { convertirHora, horaLocal, validarHoras, zonaDeEstado } from './predictivo.ts';
+Deno.test('Hora: conversión entre zonas, zona por estado y validación', () => {
+  assertEquals(convertirHora('2026-12-20', '20:00', 'Europe/Madrid', 'America/Mexico_City'), { fecha: '2026-12-20', hora: '13:00' });
+  assertEquals(convertirHora('2026-12-20', '20:00', 'America/Mexico_City', 'America/Tijuana'), { fecha: '2026-12-20', hora: '18:00' });
+  assertEquals(convertirHora('2026-12-20', '01:00', 'Europe/Madrid', 'America/Mexico_City'), { fecha: '2026-12-19', hora: '18:00' });
+  assertEquals(convertirHora('2026-12-20', '25:00', 'Europe/Madrid', 'America/Mexico_City'), null);
+  assertEquals(convertirHora('2026-12-20', '20:00', 'Marte/Base', 'America/Mexico_City'), null);
+  assertEquals(zonaDeEstado('Baja California'), 'America/Tijuana');
+  assertEquals(zonaDeEstado('Aguascalientes'), 'America/Mexico_City');
+  // Sin zona: solo se acepta si el evento es de México.
+  assertEquals(horaLocal('2026-12-10', '20:00', null, 'nacional'), { fecha: '2026-12-10', hora: '20:00' });
+  assertEquals(horaLocal('2026-12-10', '20:00', null, 'mundial'), null);
+  assertEquals(horaLocal('2026-12-10', null, 'Europe/Madrid', 'mundial'), null);
+  const h = validarHoras('{"horas":[{"id":1,"hora":"20:00","zona":"America/Mexico_City"},{"id":2,"hora":null,"zona":null},{"id":9,"hora":"10:00","zona":"Europe/Madrid"}]}',
+    [{ id: 1, starts_on: '2026-12-10', alcance: 'nacional' }, { id: 2, starts_on: '2026-12-13', alcance: 'mundial' }]);
+  assertEquals([...h.keys()], [1]);
+  assertEquals(h.get(1)?.hora, '20:00');
+});
+Deno.test('Fechas por tema: trae la hora en la zona de la empresa', () => {
+  const texto = JSON.stringify({ fechas: [{ titulo: 'Final de ida Cruz Azul vs Chivas', tipo: 'deportivo', inicio: '2026-12-10', fin: '2026-12-10',
+    fuente_url: 'https://ligamx.net/f', confirmado: true, por_que: 'x', relevancia: 'alta', alcance: 'nacional', hora: '20:00', zona: 'America/Mexico_City' }] });
+  const [f] = validarFechasTema(texto, [{ url: 'https://ligamx.net/f' }], '2026-12-09', 'America/Tijuana');
+  assertEquals(f.starts_time, '18:00');
+  assertEquals(f.source_time_zone, 'America/Mexico_City');
+});

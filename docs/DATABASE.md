@@ -248,6 +248,8 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 **v64 (fechas automáticas por giro):**
 - **`event_industry_relevance`** (`event_id`, `giro`) → `relevancia` (alta/media/baja) y `reason`. La IA califica cada fecha de `calendar_events` una sola vez por giro (clave: giro del catálogo u `otro:<texto>`), en la corrida diaria de `predictivo`; se reutiliza para todas las empresas del giro. Solo service role. `predictive_runs.summary.alertas[]` ahora trae `relevancia` y `por_que`.
 
+**v66 (hora de las fechas por tema):** `company_topic_events.starts_time` (hora local de la empresa, ya convertida según su estado), `source_time_zone` (zona de la fuente) y `hora_revisada` (ya se buscó; las anteriores se revisan una vez con la acción `completar_horas`).
+
 **v65 (Contenido IA, `docs/MODULO-CONTENIDO-IA.md`):**
 - **`content_folders`:** carpetas anidables (`parent_id`); nombre único por empresa y carpeta padre. Crean: admin, director y collaborator. Editan y borran: el autor, admin y director. Al borrar, las subcarpetas se borran en cascada y los activos quedan sin carpeta.
 - **`content_assets`:** archivos subidos (`kind` imagen/video/audio/pdf/plantilla con `storage_path` en el bucket `contenido-ia`, `<company_id>/<uuid>.<ext>`) y textos generados (`kind` texto, `body` jsonb). `tags[]`, `campaign_id` (→ `campaigns`), `folder_id`, `current_version`, `ai_summary` (solo lo escribe la función), `generation_id`, `fts` (título, descripción y tags, español sin acentos). Papelera = `deleted_at` con un UPDATE normal: la política de SELECT **no** filtra `deleted_at` (lección de v16/v18). UPDATE limitado a columnas (sin `ai_summary`).

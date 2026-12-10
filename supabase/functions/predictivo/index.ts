@@ -23,6 +23,8 @@
 //       - 'contexto'  → busca eventos de la ciudad ahora (admin; 1 vez al día).
 //       - 'buscar_tema' { tema } → fechas de los próximos 60 días sobre un
 //                     tema libre, con búsqueda web (admin o director; v63).
+//       - 'completar_horas' → busca la hora de inicio de las fechas por tema
+//                     guardadas sin revisar (una sola vez; v66).
 //       - 'calendario' { horizon_days: 7|15|30, start_date? } → encola un
 //                     calendario predictivo (admin o director; v54).
 //       - 'aceptar'   { idea_ids[], asignaciones? } → actividades en lote.
@@ -50,6 +52,7 @@ import {
   validarCandidatos, validarDetalle, validarEventos, validarFeatures,
   BUSQUEDAS_TEMA_POR_DIA, MAX_BUSQUEDAS_TEMA, normalizarTema, sistemaTema, validarFechasTema,
   type Alerta, claveGiro, ESQUEMA_RELEVANCIA, sistemaRelevancia, validarRelevancia,
+  MAX_HORAS_POR_LOTE, sistemaHoras, validarHoras, zonaDeEstado,
 } from '../_shared/ai/predictivo.ts';
 import {
   asignar, bloques, type CandidatoCal, cuotas, diasPeriodo, enVentanaEvento, type Experimento, experimentoDe, formatoPrincipal,
@@ -590,7 +593,7 @@ Busca fechas próximas relacionadas con este tema que le sirvan a este negocio.`
     web: { maxUses: MAX_BUSQUEDAS_TEMA, city: emp?.city ?? null, region: emp?.state ?? null },
   });
   if ('error' in r) return { error: r.error, status: r.status } as const;
-  const fechas = validarFechasTema(r.texto, r.fuentes, hoy);
+  const fechas = validarFechasTema(r.texto, r.fuentes, hoy, zonaDeEstado(emp?.state));
   let nuevos = 0;
   for (const f of fechas) {
     const { error } = await svc.from('company_topic_events').insert({ company_id: companyId, topic: tema, created_by: userId, ...f });
@@ -599,6 +602,39 @@ Busca fechas próximas relacionadas con este tema que le sirvan a este negocio.`
   }
   await svc.from('company_topic_searches').insert({ company_id: companyId, topic: tema, found: fechas.length, created_by: userId });
   return { ok: true, encontrados: fechas.length, nuevos, cache: false } as const;
+}
+
+// ── Hora de las fechas por tema guardadas antes de v66 ─────────────
+async function completarHoras(svc: SupabaseClient, companyId: number, userId: string) {
+  const hoy = fechaMx();
+  const { data: pend } = await svc.from('company_topic_events').select('id, title, starts_on, alcance, source_url')
+    .eq('company_id', companyId).eq('hora_revisada', false).is('hidden_at', null).gte('ends_on', hoy).order('starts_on').limit(MAX_HORAS_POR_LOTE);
+  if (!pend?.length) return { ok: true, revisadas: 0, con_hora: 0 } as const;
+  // Se marcan antes de llamar a la IA: otra pestaña no las vuelve a cobrar.
+  const { data: tomadas } = await svc.from('company_topic_events').update({ hora_revisada: true })
+    .in('id', pend.map((e: any) => e.id)).eq('hora_revisada', false).select('id');
+  const ids = new Set((tomadas ?? []).map((x: any) => x.id));
+  const lote = pend.filter((e: any) => ids.has(e.id));
+  if (!lote.length) return { ok: true, revisadas: 0, con_hora: 0 } as const;
+  const { data: emp } = await svc.from('companies').select('city, state').eq('id', companyId).maybeSingle();
+  const lista = lote.map((e: any) => `id ${e.id}: ${e.title} — ${e.starts_on} — fuente: ${e.source_url}`).join('\n');
+  const r = await llamar(svc, companyId, {
+    system: sistemaHoras(hoy), userId, maxSalida: 1200,
+    contenido: `<eventos>\n${escaparDatos(lista)}\n</eventos>`,
+    web: { maxUses: Math.min(5, lote.length), city: emp?.city ?? null, region: emp?.state ?? null },
+  });
+  if ('error' in r) {
+    // Si la IA falló, se dejan para el siguiente intento.
+    await svc.from('company_topic_events').update({ hora_revisada: false }).in('id', lote.map((e: any) => e.id));
+    return { error: r.error, status: r.status } as const;
+  }
+  const horas = validarHoras(r.texto, lote, zonaDeEstado(emp?.state));
+  for (const [id, h] of horas) {
+    const e = lote.find((x: any) => x.id === id);
+    const { error } = await svc.from('company_topic_events').update({ starts_time: h.hora, source_time_zone: h.zona, ...(e && h.fecha !== e.starts_on ? { starts_on: h.fecha } : {}) }).eq('id', id);
+    if (error) console.warn('[predictivo] hora', id, error.message);
+  }
+  return { ok: true, revisadas: lote.length, con_hora: horas.size } as const;
 }
 
 async function eventosTodasLasCiudades(svc: SupabaseClient, inicio: number) {
@@ -1171,6 +1207,12 @@ Deno.serve(async (req) => {
       const tema = normalizarTema(body.tema);
       if (!tema) return json({ error: 'Escribe un tema de 2 a 60 caracteres (sin < > { }).' }, 400);
       const r = await buscarTema(svc, companyId, user.id, tema);
+      if ('error' in r) return json({ error: r.error }, r.status as number);
+      return json(r);
+    }
+    if (body.action === 'completar_horas') {
+      if (!decide) return json({ error: 'Solo el administrador o el director.' }, 403);
+      const r = await completarHoras(svc, companyId, user.id);
       if ('error' in r) return json({ error: r.error }, r.status as number);
       return json(r);
     }

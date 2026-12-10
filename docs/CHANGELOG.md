@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-09 — Producto: hora de las fechas por tema (v66)
+
+- PO: en "Próximas fechas" se muestra la hora en que se realiza cada fecha encontrada por tema (🕒 20:00 h).
+- La IA trae la hora SOLO si una página la dice, con su zona horaria; el código la convierte a la hora local de la empresa según su estado (p. ej. Baja California → Tijuana). Un evento mundial sin zona no muestra hora.
+- Las fechas guardadas antes de v66 buscan su hora una sola vez, en segundo plano, al abrir la pantalla (acción `completar_horas`).
+
+---
+
 ## 2026-12-09 — Producto: Contenido IA, Centro de Operaciones de Contenido (v65)
 
 - PO: la octava pestaña pasa a ser **Contenido IA**, con stack actual, prompts primero y reutilizando campañas y base de conocimiento (`docs/MODULO-CONTENIDO-IA.md`).

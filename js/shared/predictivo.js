@@ -54,7 +54,7 @@ const est = {
   empresa: null, runs: [], run: null, ideas: [], ocultos: new Set(),
   filtroRed: '', filtroFormato: '', abiertas: new Set(), ocupado: new Set(), editandoCiudad: false, editandoGiro: false, giroBorrador: null,
   seguimiento: [], precision: null, selector: null,
-  temas: [], temaBorrador: '', porQueTema: new Set(), porQueEvento: new Set(), verNoAplican: false,
+  temas: [], temaBorrador: '', porQueTema: new Set(), porQueEvento: new Set(), verNoAplican: false, horasPedidas: false,
 };
 const decide = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
 const esAdmin = () => ['company_admin', 'super_admin'].includes(est.rol);
@@ -103,10 +103,27 @@ async function cargar() {
 // Fechas por tema vigentes (no ocultas y que no han pasado).
 async function cargarTemas() {
   const { data, error } = await est.sb.from('company_topic_events')
-    .select('id, topic, title, kind, starts_on, ends_on, source_url, status, reason, alcance, relevancia')
+    .select('id, topic, title, kind, starts_on, ends_on, starts_time, hora_revisada, source_url, status, reason, alcance, relevancia')
     .eq('company_id', est.companyId).is('hidden_at', null).gte('ends_on', hoyMx()).order('starts_on').limit(60);
   if (error) console.warn('[predictivo] fechas por tema', error.message);
   est.temas = data ?? [];
+  completarHoras();
+}
+
+// v66: las fechas guardadas antes de que se pidiera la hora la buscan una vez, en segundo plano.
+async function completarHoras() {
+  if (est.horasPedidas || !decide() || !est.temas.some(x => !x.hora_revisada)) return;
+  est.horasPedidas = true;
+  try {
+    const r = await invocar({ action: 'completar_horas' });
+    if (!r?.revisadas) return;
+    const { data } = await est.sb.from('company_topic_events')
+      .select('id, topic, title, kind, starts_on, ends_on, starts_time, hora_revisada, source_url, status, reason, alcance, relevancia')
+      .eq('company_id', est.companyId).is('hidden_at', null).gte('ends_on', hoyMx()).order('starts_on').limit(60);
+    if (data) { est.temas = data; pintar(); }
+  } catch (e) {
+    console.warn('[predictivo] horas', e.message);
+  }
 }
 
 async function buscarTema() {
@@ -384,7 +401,7 @@ function itemTema(x) {
   const abierto = est.porQueTema.has(x.id);
   return `<li>
       <strong>${TIPO_EVENTO[x.kind] ?? '📌'} ${s(x.title)}</strong>
-      <span>${dias === 0 ? 'hoy / en curso' : `en ${dias} día${dias === 1 ? '' : 's'}`} · ${s(ALCANCE_TEMA[x.alcance] ?? x.alcance)}</span>
+      <span>${dias === 0 ? 'hoy / en curso' : `en ${dias} día${dias === 1 ? '' : 's'}`}${x.starts_time ? ` · 🕒 <strong>${s(String(x.starts_time).slice(0, 5))} h</strong>` : ''} · ${s(ALCANCE_TEMA[x.alcance] ?? x.alcance)}</span>
       <span class="badge pred-tema-badge" title="Encontrada al buscar este tema">🔎 ${s(x.topic)}</span>
       ${x.status !== 'confirmado' ? '<span class="badge badge-amber">Por confirmar</span>' : ''}
       ${/^https?:\/\//.test(x.source_url) ? `<a href="${a(x.source_url)}" target="_blank" rel="noopener noreferrer">Fuente</a>` : ''}
@@ -415,8 +432,8 @@ function bloqueAlertas(sum) {
   // Fechas automáticas y por tema en una sola lista, ordenadas por días.
   const items = [
     ...al.map(x => ({ dias: x.dias, html: itemAlerta(x) })),
-    ...est.temas.map(x => ({ dias: diasHasta(x.starts_on), html: itemTema(x) })),
-  ].sort((p, q) => p.dias - q.dias);
+    ...est.temas.map(x => ({ dias: diasHasta(x.starts_on), hora: x.starts_time ?? '', html: itemTema(x) })),
+  ].sort((p, q) => p.dias - q.dias || String(p.hora ?? '').localeCompare(String(q.hora ?? '')));
   return `<section class="pred-bloque">
     <h3>⏰ Próximas fechas</h3>
     ${items.length ? `<ul class="pred-mini">${items.map(x => x.html).join('')}</ul>` : `<p class="mi-rango">Sin fechas importantes para tu giro en las próximas 3 semanas.</p>`}
