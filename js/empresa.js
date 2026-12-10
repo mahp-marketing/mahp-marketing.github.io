@@ -491,12 +491,6 @@ window.toggleSeccionIA = function() {
       renderSeguimientoRespuestas(supabaseClient, companyId, 'seguimientoRespuestas');
       renderAsistenteIA(supabaseClient, companyId, miPerfil, 'asistenteIAContenedor');
     }
-    // Contenido maestro se monta (y relee) cada vez que se abre su pestaña.
-    if (nombre === 'contenido') {
-      import('./shared/contenidoMaestro.js')
-        .then(m => m.renderContenidoMaestro(supabaseClient, Number(companyId), document.getElementById('contenidoMaestroTab'), null))
-        .catch(e => { console.error('[contenidoMaestro]', e); showToast('No se pudo abrir Contenido maestro', 'error'); });
-    }
     // El consumo se relee cada vez que se abre la pestaña (cambia con cada sugerencia).
     if (nombre === 'social-hub') renderConsumoEmpresa(supabaseClient, companyId, 'consumoIAEmpresa');
   };

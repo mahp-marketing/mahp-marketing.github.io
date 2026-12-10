@@ -118,7 +118,7 @@ function pintar() {
   const secciones = Object.entries(SECCIONES);
   est.cont.innerHTML = `
     <div class="cm-cabecera">
-      ${est.onVolver ? '<button class="mi-actualizar" data-accion="volver">← Volver a Redes sociales</button>' : ''}
+      <button class="mi-actualizar" data-accion="volver">← Volver a Redes sociales</button>
       <div>
         <h2 class="cm-titulo">Contenido maestro</h2>
         <p class="mi-rango" style="margin:0;">Tu contenido de mejor rendimiento, comparado con piezas del mismo formato de los últimos 90 días.</p>

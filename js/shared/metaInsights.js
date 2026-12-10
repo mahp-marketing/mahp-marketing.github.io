@@ -561,9 +561,6 @@ function pintar() {
   cont.querySelector('.mi-tabla-cont')?.addEventListener('toggle', e => { estado.tabla.abierta = e.target.open; });
   cont.querySelector('#mi-maestro')?.addEventListener('click', e => {
     e.preventDefault();   // está dentro del <summary>: que no despliegue la tabla
-    // En empresa.html Contenido maestro tiene su propia pestaña: se abre ahí
-    // (el escritorio guarda su estado en el módulo, solo puede montarse una vez).
-    if (document.getElementById('tab-contenido') && typeof window.cambiarTab === 'function') { window.cambiarTab('contenido'); return; }
     estado.vista = 'maestro';
     pintar();
     cont.scrollIntoView({ block: 'start' });
