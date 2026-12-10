@@ -503,11 +503,11 @@
       </div>
     </div>
 
-    <!-- Contenido: pestaña reservada, su contenido está en diseño. -->
+    <!-- Contenido IA (v65): Centro de Operaciones de Contenido
+         (docs/MODULO-CONTENIDO-IA.md). Se monta al abrir la pestaña. -->
     <div id="tab-contenido" class="tab-panel">
-      <div class="card">
-        <h2>Contenido</h2>
-        <p style="color:var(--text-muted); margin:0;">Esta sección está en preparación.</p>
+      <div class="card cx-card-raiz">
+        <div id="contenidoIA"><div class="skeleton skeleton-line mid"></div></div>
       </div>
     </div>
 
@@ -576,7 +576,7 @@
       <i class="fa-solid fa-comments"></i> Social Hub
     </button>
     <button onclick="cambiarTab('contenido')" id="navbtn-contenido">
-      <i class="fa-solid fa-photo-film"></i> Contenido
+      <i class="fa-solid fa-wand-magic-sparkles"></i> Contenido IA
     </button>
   </div>
 

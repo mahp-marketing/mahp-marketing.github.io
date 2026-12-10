@@ -248,6 +248,17 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 **v64 (fechas automáticas por giro):**
 - **`event_industry_relevance`** (`event_id`, `giro`) → `relevancia` (alta/media/baja) y `reason`. La IA califica cada fecha de `calendar_events` una sola vez por giro (clave: giro del catálogo u `otro:<texto>`), en la corrida diaria de `predictivo`; se reutiliza para todas las empresas del giro. Solo service role. `predictive_runs.summary.alertas[]` ahora trae `relevancia` y `por_que`.
 
+**v65 (Contenido IA, `docs/MODULO-CONTENIDO-IA.md`):**
+- **`content_folders`:** carpetas anidables (`parent_id`); nombre único por empresa y carpeta padre. Crean: admin, director y collaborator. Editan y borran: el autor, admin y director. Al borrar, las subcarpetas se borran en cascada y los activos quedan sin carpeta.
+- **`content_assets`:** archivos subidos (`kind` imagen/video/audio/pdf/plantilla con `storage_path` en el bucket `contenido-ia`, `<company_id>/<uuid>.<ext>`) y textos generados (`kind` texto, `body` jsonb). `tags[]`, `campaign_id` (→ `campaigns`), `folder_id`, `current_version`, `ai_summary` (solo lo escribe la función), `generation_id`, `fts` (título, descripción y tags, español sin acentos). Papelera = `deleted_at` con un UPDATE normal: la política de SELECT **no** filtra `deleted_at` (lección de v16/v18). UPDATE limitado a columnas (sin `ai_summary`).
+- **`content_asset_versions`:** historial por activo (`version`, `storage_path` o `body`, `note`). Restaurar crea una versión nueva.
+- **`brand_profiles`:** contexto de marca, una fila por empresa (descripción, público, tono, `tone_words`, `avoid`, `palette` jsonb, `fonts`, `goals`, `languages`). Editan: admin y director. Productos y servicios **no** van aquí: salen de `knowledge_entries`.
+- **`content_generations`:** historial de acciones y del constructor (`action`, `inputs`, `output`, `status`, `ai_usage_id`). Solo la función inserta; el cliente solo puede cambiar `campaign_id`.
+- **`content_agent_threads` / `content_agent_messages`:** chat del agente. La función crea los hilos y escribe los mensajes (con `tools_used` y los borradores propuestos); el cliente puede renombrar o borrar sus hilos.
+- **`content_storage_usage()`:** bytes usados por la empresa (activos vigentes y versiones anteriores).
+- **Bucket `contenido-ia`:** privado, 50 MB por archivo. Lee la empresa; suben admin, director y collaborator; borran admin, director o el dueño del archivo.
+- **`ai_usage.use_case`** agrega `contenido_ia`.
+
 ---
 
 ## 8. Nota sobre la numeración de archivos (v1, v11)

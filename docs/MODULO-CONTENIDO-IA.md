@@ -1,7 +1,7 @@
 # MÓDULO — Contenido IA (Centro de Operaciones de Contenido)
 
-> Diseño del módulo antes de implementarlo (`CLAUDE.md` §7). Estado: **propuesta,
-> pendiente de revisión del PO**. Fecha: 2026-12-09.
+> Diseño del módulo antes de implementarlo (`CLAUDE.md` §7). Fecha: 2026-12-09.
+> Estado: **F1–F4 implementadas (v65)** a pedido del PO ("continúa con todo"). Las tablas de las tres fases van juntas en `supabase_schema_v65.sql`. **F5 (modo oscuro para toda la app) pendiente.**
 >
 > Decisiones del PO (2026-12-09):
 > 1. **Stack actual** (ADR-003): JS vanilla + Supabase + Claude en Edge Functions. No hay React/Next.js.
@@ -69,10 +69,10 @@ Principios:
 
 ## 4. Esquema de base de datos
 
-Modelo completo del módulo. Se aplica por fases (ver §8):
-- **v65 (F1):** `content_folders`, `content_assets` (sin la FK `generation_id`), `content_asset_versions`, `brand_profiles` y el bucket.
-- **v66 (F2):** `content_generations`, la FK y el `use_case`.
-- **v67 (F3):** las tablas del agente.
+Modelo completo del módulo. Como F1–F4 se construyeron juntas, todo quedó en **`supabase_schema_v65.sql`** (el archivo es la fuente de verdad; el bosquejo de abajo es el diseño original). Diferencias con el bosquejo:
+- `content_agent_messages.content` es texto.
+- Se agregan `tools_used` y `asset_ids`.
+- `content_assets.ai_summary_at` es nueva.
 
 ```sql
 -- Carpetas (anidables)

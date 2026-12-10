@@ -491,6 +491,15 @@ window.toggleSeccionIA = function() {
       renderSeguimientoRespuestas(supabaseClient, companyId, 'seguimientoRespuestas');
       renderAsistenteIA(supabaseClient, companyId, miPerfil, 'asistenteIAContenedor');
     }
+    // Contenido IA (v65): se carga al abrir la pestaña (import diferido).
+    if (nombre === 'contenido') {
+      import('./shared/contenidoIA/index.js')
+        .then(m => {
+          m.renderContenidoIA(supabaseClient, companyId, miPerfil, 'contenidoIA');
+          import('./shared/contenidoIA/comun.js').then(c => { c.ctx.recargarCalendario = cargarActividades; c.ctx.recargarCampanias = cargarCampanias; });
+        })
+        .catch(e => { console.error('[contenidoIA]', e); showToast('No se pudo abrir Contenido IA', 'error'); });
+    }
     // El consumo se relee cada vez que se abre la pestaña (cambia con cada sugerencia).
     if (nombre === 'social-hub') renderConsumoEmpresa(supabaseClient, companyId, 'consumoIAEmpresa');
   };

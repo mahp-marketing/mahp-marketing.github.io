@@ -100,6 +100,15 @@ Card "🛠️ Eliminar actividades pendientes" en la pestaña Calendario de `emp
 - `renderPrimerosPasos()`: tarjeta "🚀 Primeros pasos" en el Resumen de `empresa.html`. Cinco pasos calculados con datos reales y RLS normal: cuentas de Meta conectadas (`my_meta_connections`), entradas de conocimiento de la IA (`knowledge_entries`), colaboradores o directivos (`company_members`), campañas y actividades. Cada paso pendiente lleva a su pestaña. Desaparece al completar todo o con "Ocultar" (`localStorage`), y se recalcula al volver al Resumen.
 - Las pantallas vacías principales (conversaciones, campañas, actividad reciente, tareas, estrategias, colaboradores, historial) explican qué hacer (`.empty-ayuda`).
 
+### 25. Contenido IA (v65)
+`js/shared/contenidoIA/` + Edge Function `contenido-ia` + `_shared/ai/contenidoIA.ts` (diseño: `docs/MODULO-CONTENIDO-IA.md`). Pestaña "Contenido IA" de `empresa.html`, cargada al abrirla:
+- **Biblioteca** (`biblioteca.js`): subida drag & drop al bucket `contenido-ia`, carpetas anidables (también se arrastra un archivo a una carpeta), tags, búsqueda sin acentos, filtros por tipo, tag, campaña y origen, vista de cuadrícula o lista, versiones con restauración, papelera, uso de almacenamiento y "Analizar con IA" (imágenes y PDF).
+- **Acciones** (`acciones.js`): Constructor inteligente y 12 acciones con flujo guiado (qué, para quién, cómo, material). El catálogo llega del servidor. El resultado se divide en secciones que se pueden copiar o editar, más CTA y hashtags. Se puede guardar en la biblioteca, asignar a una campaña, llevar al calendario (`actividades`) o, en "Crear campaña", crear la campaña.
+- **Agente** (`agente.js`): chat con hilos. Claude usa herramientas: buscar y leer activos (ve imágenes), campañas y mejor contenido de Meta. Propone borradores que el usuario guarda; nunca publica ni borra.
+- **Campañas** (`campanias.js`): vista por campaña sobre `campaigns` con materiales, piezas generadas, actividades y métricas de Meta dentro de sus fechas.
+- **Marca** (`marca.js`): `brand_profiles`, que toda generación usa automáticamente.
+- `index.js`: navegación interna y menú de comandos `Ctrl+K`. `comun.js`: estado, caché, URLs firmadas y utilidades.
+
 ---
 
 ## Módulos diseñados pero no construidos

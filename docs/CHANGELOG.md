@@ -10,6 +10,16 @@
 
 ---
 
+## 2026-12-09 — Producto: Contenido IA, Centro de Operaciones de Contenido (v65)
+
+- PO: la octava pestaña pasa a ser **Contenido IA**, con stack actual, prompts primero y reutilizando campañas y base de conocimiento (`docs/MODULO-CONTENIDO-IA.md`).
+- **Biblioteca:** subida drag & drop (hasta 50 MB), carpetas, tags, búsqueda, filtros, cuadrícula o lista, versiones, papelera, uso de almacenamiento y análisis de imágenes y PDF con IA.
+- **Centro de acciones y Constructor inteligente:** 12 flujos guiados (video, mejorar imagen, copy, post, campaña con el motor RSIS, email, SEO, prompts para Midjourney, Runway y Veo, presentación, landing). Devuelven secciones estructuradas, CTA y hashtags; se guardan en la biblioteca, se asignan a una campaña o se llevan al calendario.
+- **Agente de contenido:** chat con herramientas sobre la biblioteca, las campañas y el mejor contenido de Meta. Propone borradores; el usuario decide si los guarda.
+- **Centro de campañas** (materiales, piezas, calendario y métricas Meta por campaña) y **Contexto de marca** (`brand_profiles`), que todas las generaciones usan.
+- Base de datos: `supabase_schema_v65.sql` (todas las tablas del módulo, bucket `contenido-ia` y `use_case` `contenido_ia`). Edge Function nueva: `contenido-ia`. Pruebas: `contenidoIA_test.ts` (9).
+- Pendiente (F5 del diseño): modo oscuro para toda la app.
+
 ## 2026-12-09 — Producto: fechas automáticas filtradas por giro (v64)
 
 - PO: las fechas automáticas de "Próximas fechas" (calendario nacional y de la ciudad) se filtran por el giro del negocio.
