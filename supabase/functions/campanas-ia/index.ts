@@ -35,7 +35,7 @@ import {
   seccionesInvestigacion, SISTEMA_PROMPT, SISTEMA_RESUMEN, SISTEMA_SUGERENCIAS, sistemaInvestigacion, type Sugerencia, sugerenciaDeEntrada,
   validarPrompt, validarResumen, validarSugerencias, verificarFuentes, idiomaDeEmpresa, lineasEnIngles, sistemaTraduccion, validarTraduccion,
 } from '../_shared/ai/campaniasIA.ts';
-import { esNivel, esObjetivo, recomendar, textoEstrategia, textoRecomendaciones, tipoDeGiro } from '../_shared/ai/estrategias.ts';
+import { esNivel, esObjetivo, normalizarObjetivoTexto, objetivoDeTexto, recomendar, textoEstrategia, textoRecomendaciones, tipoDeGiro } from '../_shared/ai/estrategias.ts';
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 const ATORADA_MS = 6 * 60_000;     // sin avance en 6 min: se puede reanudar
@@ -301,11 +301,16 @@ async function sugerir(svc: SupabaseClient, companyId: number, userId: string, b
   if (!inv) return json({ error: 'Primero genera la investigación de mercado: las sugerencias salen de ella.' }, 409);
   // v62: motor de estrategias del RSIS (solo restaurantes, cafeterías y bares). Sin objetivo
   // elegido se usa "Aumentar ventas"; sin presupuesto, "bajo".
-  const objetivo = esObjetivo(body.objetivo) ? body.objetivo : 'ventas';
+  // Objetivo escrito por el negocio (PO 2026-12-09): el motor usa el objetivo más cercano
+  // y la IA recibe el texto exacto como objetivo principal.
+  const objetivoTexto = body.objetivo === 'otro' ? normalizarObjetivoTexto(body.objetivo_texto) : null;
+  if (body.objetivo === 'otro' && !objetivoTexto) return json({ error: 'Escribe tu objetivo (de 3 a 200 caracteres, sin < > { }).' }, 400);
+  const objetivo = objetivoTexto ? objetivoDeTexto(objetivoTexto) : esObjetivo(body.objetivo) ? body.objetivo : 'ventas';
   const presupuesto = esNivel(body.presupuesto) ? body.presupuesto : 'bajo';
   const recs = d.tipo ? recomendar({ objetivo, presupuesto, tipo: d.tipo, contexto: { hoy: d.hoy, eventos: d.eventos } }) : [];
   const motor = recs.length ? `\n${textoRecomendaciones(recs, objetivo, presupuesto)}` : '';
-  const r = await llamar(svc, companyId, userId, SISTEMA_SUGERENCIAS, `${d.texto}\n${textoInvestigacion(inv, 'sugerir')}${motor}`,
+  const especifico = objetivoTexto ? `\n<objetivo_especifico>\n${escaparDatos(objetivoTexto)}\n</objetivo_especifico>` : '';
+  const r = await llamar(svc, companyId, userId, SISTEMA_SUGERENCIAS, `${d.texto}\n${textoInvestigacion(inv, 'sugerir')}${motor}${especifico}`,
     { esquema: ESQUEMA_SUGERENCIAS, maxSalida: 2200, timeoutMs: 60_000 });
   if ('error' in r) return json({ error: r.error }, r.status);
   const sugerencias = validarSugerencias(r.texto, inv.resumen ?? [], recs);

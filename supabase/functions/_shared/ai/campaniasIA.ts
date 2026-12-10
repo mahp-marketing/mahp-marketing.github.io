@@ -26,6 +26,7 @@ export const SISTEMA_SUGERENCIAS = `Eres estratega de marketing digital para neg
 Propón entre 3 y 5 ideas de campañas de marketing para el negocio que te describo, A PARTIR de su investigación de mercado (<campanas_investigadas> y <investigacion>): prioriza las de mejor efectividad y ROI que le apliquen a este negocio, su ciudad y su temporada.
 Reglas:
 - Escribe todo en español de México, aunque la investigación cite textos en otro idioma. Los términos en inglés sin traducción habitual (engagement, reels…) se dejan tal cual, sin marcas.
+- Si viene <objetivo_especifico>, es lo que el negocio quiere lograr: TODAS las ideas deben perseguir ese objetivo concreto (el campo "objetivo" de cada idea lo refleja), por encima del objetivo general del motor.
 - "basada_en": el nombre EXACTO de la campaña de <campanas_investigadas> en la que se basa la idea.
 - "canal": el canal principal (p. ej. Instagram, Google Business Profile, WhatsApp).
 - Ideas distintas entre sí: al menos una de temporada si hay fechas o eventos próximos (usa SOLO los que te doy y la fecha actual) y al menos una que sirva todo el año.

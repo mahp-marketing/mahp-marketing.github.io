@@ -229,3 +229,30 @@ export function textoEstrategia(id: string): string {
 
 export const esObjetivo = (v: unknown): v is Objetivo => typeof v === 'string' && v in OBJETIVOS;
 export const esNivel = (v: unknown): v is Nivel => v === 'bajo' || v === 'medio' || v === 'alto';
+
+// ── Objetivo escrito por el negocio (PO 2026-12-09) ─────────────────
+/** Objetivo libre limpio (3–200 caracteres, una línea, sin < > { }) o null. */
+export function normalizarObjetivoTexto(t: unknown): string | null {
+  const x = typeof t === 'string' ? t.replace(/\s+/g, ' ').trim() : '';
+  return x.length >= 3 && x.length <= 200 && !/[<>{}]/.test(x) ? x : null;
+}
+
+// Palabras clave → objetivo del motor (el primero que coincide gana; si ninguno, ventas).
+const CLAVES_OBJETIVO: [Objetivo, RegExp][] = [
+  ['reservas', /reserva|reservacion|mesa[s]? apartad/],
+  ['pedidos', /pedido|domicilio|delivery|para llevar|rappi|uber ?eats|didi/],
+  ['recomendaciones', /recomend|resen|opinion|calificacion|estrellas|boca a boca|google maps|referid/],
+  ['frecuencia', /vuelvan|regres|frecuen|recurren|repit|cada semana|mas seguido/],
+  ['fidelizar', /fideli|lealtad|leal|membres|programa de puntos|tarjeta de cliente|clientes fijos/],
+  ['ticket', /ticket|consumo promedio|gasto promedio|venta cruzada|upsell|combo|postre|bebida adicional/],
+  ['seguidores', /seguidor|followers|redes sociales|instagram|tiktok|facebook|comunidad|engagement|alcance/],
+  ['trafico', /visita|trafico|afluencia|clientes nuevos|nuevos clientes|que vengan|llenar|entre semana|horas? (bajas|muertas)/],
+  ['posicionamiento', /posicion|a conocer|conocid|conozcan|sucursal|reconoc|marca|imagen|presencia|lanzamiento|apertura|inaugur/],
+  ['ventas', /venta|vender|ingreso|factur/],
+];
+
+/** Objetivo del motor más cercano a lo que escribió el negocio. */
+export function objetivoDeTexto(texto: string): Objetivo {
+  const t = texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return CLAVES_OBJETIVO.find(([, re]) => re.test(t))?.[0] ?? 'ventas';
+}

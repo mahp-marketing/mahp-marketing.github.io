@@ -90,3 +90,17 @@ Deno.test('Textos para la IA', () => {
   assert(textoEstrategia('rs-19').includes('Beneficio de segunda visita'));
   assertEquals(textoEstrategia('XX'), '');
 });
+
+// ── Objetivo escrito (PO 2026-12-09) ────────────────────────────────
+import { normalizarObjetivoTexto, objetivoDeTexto } from './estrategias.ts';
+Deno.test('Objetivo escrito: limpieza y objetivo del motor más cercano', () => {
+  assertEquals(normalizarObjetivoTexto('  Llenar   el local los martes '), 'Llenar el local los martes');
+  assertEquals(normalizarObjetivoTexto('ok'), null);
+  assertEquals(normalizarObjetivoTexto('<script>'), null);
+  assertEquals(objetivoDeTexto('Conseguir más reseñas en Google'), 'recomendaciones');
+  assertEquals(objetivoDeTexto('Más reservaciones para cenas navideñas'), 'reservas');
+  assertEquals(objetivoDeTexto('Vender más pedidos a domicilio'), 'pedidos');
+  assertEquals(objetivoDeTexto('Llenar el local los martes'), 'trafico');
+  assertEquals(objetivoDeTexto('Dar a conocer nuestra nueva sucursal'), 'posicionamiento');
+  assertEquals(objetivoDeTexto('Promocionar el aguachile'), 'ventas');
+});

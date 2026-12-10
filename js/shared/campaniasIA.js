@@ -27,7 +27,8 @@ const est = {
   sb: null, companyId: null, el: null,
   ultima: null, lista: null, pidiendoInv: false, informeAbierto: false, sondeo: null,
   sugerencias: [], elegida: null, prompt: '', cargandoSug: false, cargandoPrompt: false, turno: 0,
-  objetivo: '', presupuesto: '', motor: null,   // motor: null = aún no se sabe; false = el giro no es de alimentos
+  objetivo: '', objetivoTexto: '', presupuesto: '', motor: null,   // objetivo 'otro' = lo escribe el negocio
+    // motor: null = aún no se sabe; false = el giro no es de alimentos
 };
 
 export async function renderCampaniasIA(supabase, companyId, contenedorId) {
@@ -37,7 +38,10 @@ export async function renderCampaniasIA(supabase, companyId, contenedorId) {
   if (!el.dataset.enlazado) {
     el.addEventListener('click', clic);
     el.addEventListener('change', cambio);
-    el.addEventListener('input', e => { if (e.target.id === 'ciaPrompt') est.prompt = e.target.value; });
+    el.addEventListener('input', e => {
+      if (e.target.id === 'ciaPrompt') est.prompt = e.target.value;
+      if (e.target.id === 'ciaObjetivoTexto') est.objetivoTexto = e.target.value;
+    });
     // "toggle" no burbujea: se escucha en captura para recordar si el informe está abierto.
     el.addEventListener('toggle', e => { if (e.target.id === 'ciaInforme') est.informeAbierto = e.target.open; }, true);
     el.dataset.enlazado = '1';
@@ -254,17 +258,20 @@ function pintar() {
     <p class="mi-tile-nota">${lista
       ? 'Ideas basadas en tu investigación de mercado (efectividad y ROI), tu ciudad, la temporada y tu "Información para la IA". Elige una para preparar su prompt estratégico.'
       : 'Las sugerencias salen de la investigación de mercado: genérala primero (arriba).'}</p>
+    ${lista && est.motor === false ? `<div class="cia-motor">${campoObjetivoTexto('Objetivo específico (opcional)')}</div>` : ''}
     ${lista && est.motor !== false ? `<div class="cia-motor">
       <label>Objetivo
         <select id="ciaObjetivo" ${est.cargandoSug ? 'disabled' : ''}>
           <option value="">Aumentar ventas (predeterminado)</option>
           ${Object.entries(OBJETIVOS).filter(([k]) => k !== 'ventas').map(([k, v]) => `<option value="${k}" ${est.objetivo === k ? 'selected' : ''}>${s(v)}</option>`).join('')}
+          <option value="otro" ${est.objetivo === 'otro' ? 'selected' : ''}>✍️ Escribir mi objetivo…</option>
         </select></label>
       <label>Presupuesto
         <select id="ciaPresupuesto" ${est.cargandoSug ? 'disabled' : ''}>
           <option value="">Bajo (predeterminado)</option>
           ${Object.entries(PRESUPUESTOS).filter(([k]) => k !== 'bajo').map(([k, v]) => `<option value="${k}" ${est.presupuesto === k ? 'selected' : ''}>${s(v)}</option>`).join('')}
         </select></label>
+      ${est.objetivo === 'otro' ? campoObjetivoTexto('Tu objetivo') : ''}
       <p class="mi-tile-nota">Para restaurantes, cafeterías y bares, el motor de estrategias elige las 3 mejores para tu objetivo, presupuesto y temporada, y las ideas se construyen sobre ellas. Las puntuaciones son estimaciones.</p>
     </div>` : ''}
     ${est.cargandoSug ? '<p class="mi-rango">⏳ Pensando ideas para tu negocio…</p>' : ''}
@@ -309,9 +316,26 @@ function pintar() {
   est.el.innerHTML = `<div data-parte="inv">${cuadroInvestigacion()}</div>${cuadro1}${cuadro2}`;
   const area = est.el.querySelector('#ciaPrompt');
   if (area) area.value = est.prompt;   // por .value: el texto nunca se interpreta como HTML
+  const obj = est.el.querySelector('#ciaObjetivoTexto');
+  if (obj) obj.value = est.objetivoTexto;
+}
+
+// Objetivo escrito por el negocio (PO 2026-12-09).
+function campoObjetivoTexto(etiqueta) {
+  return `<label class="cia-objetivo-texto">${s(etiqueta)}
+      <input id="ciaObjetivoTexto" type="text" maxlength="200"
+        placeholder="Ej. llenar el local los martes, más reseñas en Google, vender el nuevo aguachile" ${est.cargandoSug ? 'disabled' : ''}>
+    </label>`;
 }
 
 async function sugerir() {
+  const texto = est.objetivoTexto.replace(/\s+/g, ' ').trim();
+  const escrito = est.objetivo === 'otro' || (est.motor === false && texto);
+  if (escrito && (texto.length < 3 || /[<>{}]/.test(texto))) {
+    showToast('Escribe tu objetivo (de 3 a 200 caracteres)', 'error');
+    est.el.querySelector('#ciaObjetivoTexto')?.focus();
+    return;
+  }
   est.cargandoSug = true;
   est.cargandoPrompt = false;
   est.elegida = null;
@@ -319,7 +343,8 @@ async function sugerir() {
   est.turno++;
   pintar();
   try {
-    const r = await invocar({ action: 'sugerir', objetivo: est.objetivo || undefined, presupuesto: est.presupuesto || undefined });
+    const r = await invocar({ action: 'sugerir', objetivo: escrito ? 'otro' : (est.objetivo || undefined),
+      objetivo_texto: escrito ? texto : undefined, presupuesto: est.presupuesto || undefined });
     est.sugerencias = r?.sugerencias ?? [];
     if (typeof r?.motor === 'boolean') est.motor = r.motor;
     if (!est.sugerencias.length) showToast('La IA no dio sugerencias. Intenta de nuevo.', 'error');
@@ -377,7 +402,12 @@ async function clic(e) {
 }
 
 async function cambio(e) {
-  if (e.target.id === 'ciaObjetivo') { est.objetivo = e.target.value; return; }
+  if (e.target.id === 'ciaObjetivo') {
+    est.objetivo = e.target.value;
+    pintar();   // muestra u oculta el campo para escribir el objetivo
+    if (est.objetivo === 'otro') est.el.querySelector('#ciaObjetivoTexto')?.focus();
+    return;
+  }
   if (e.target.id === 'ciaPresupuesto') { est.presupuesto = e.target.value; return; }
   if (e.target.name !== 'cia-sugerencia') return;
   est.elegida = Number(e.target.value);

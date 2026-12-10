@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-09 — Producto: objetivo escrito en Sugerencias de campañas
+
+- PO: además de los 10 objetivos del motor, el negocio puede elegir **✍️ Escribir mi objetivo…** y poner uno específico (p. ej. "llenar el local los martes", "más reseñas en Google").
+- El motor de estrategias usa el objetivo más cercano a lo escrito (`objetivoDeTexto` en `_shared/ai/estrategias.ts`, por palabras clave; si no reconoce ninguna, ventas) y la IA recibe el texto exacto en `<objetivo_especifico>`: todas las ideas deben perseguirlo.
+- En giros sin motor (no son de alimentos) aparece el campo "Objetivo específico (opcional)".
+
+---
+
 ## 2026-12-09 — Producto: hora de las fechas por tema (v66)
 
 - PO: en "Próximas fechas" se muestra la hora en que se realiza cada fecha encontrada por tema (🕒 20:00 h).
