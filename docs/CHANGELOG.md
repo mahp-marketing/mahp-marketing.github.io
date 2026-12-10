@@ -10,6 +10,11 @@
 
 ---
 
+## 2026-12-10 — Producto: 🔥 Oportunidades IA se mueve a Contenido IA
+
+- La sección sale de Calendario › Inspiración › Contenido Predictivo y queda como vista **🔥 Oportunidades** dentro de la pestaña Contenido IA, junto a Biblioteca, Acciones y Agente (pedido del PO).
+- Las fechas siguen saliendo de "⏰ Próximas fechas" de Contenido Predictivo. Sin cambios en la base de datos ni en la función.
+
 ## 2026-12-09 — Producto: Motor de Oportunidades IA, fases 3–12 (v68)
 
 - Nueva sección **🔥 Oportunidades IA**, en Calendario › Inspiración › Contenido Predictivo.

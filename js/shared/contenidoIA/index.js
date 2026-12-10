@@ -1,11 +1,12 @@
 // Pestaña "Contenido IA" (v65) — Centro de Operaciones de Contenido.
 // Diseño: docs/MODULO-CONTENIDO-IA.md. Monta la navegación interna
-// (Biblioteca, Acciones, Agente, Campañas, Marca), el menú de comandos
+// (Biblioteca, Oportunidades, Acciones, Agente, Campañas, Marca), el menú de comandos
 // (Ctrl+K) y carga cada vista al abrirla (import dinámico).
 import { ctx, est, fijar, esc, cargarCampanias, cargarCarpetas, catalogo, TIPOS } from './comun.js';
 
 const VISTAS = {
   biblioteca: { nombre: 'Biblioteca', icono: 'fa-photo-film', modulo: () => import('./biblioteca.js') },
+  oportunidades: { nombre: 'Oportunidades', icono: 'fa-fire', modulo: () => import('./oportunidades.js') },
   acciones:   { nombre: 'Acciones',   icono: 'fa-wand-magic-sparkles', modulo: () => import('./acciones.js') },
   agente:     { nombre: 'Agente',     icono: 'fa-robot', modulo: () => import('./agente.js') },
   campanias:  { nombre: 'Campañas',   icono: 'fa-bullhorn', modulo: () => import('./campanias.js') },

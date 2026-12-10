@@ -101,7 +101,7 @@ Card "🛠️ Eliminar actividades pendientes" en la pestaña Calendario de `emp
 - Las pantallas vacías principales (conversaciones, campañas, actividad reciente, tareas, estrategias, colaboradores, historial) explican qué hacer (`.empty-ayuda`).
 
 ### 25. Contenido IA (v65)
-`js/shared/contenidoIA/` + Edge Function `contenido-ia` + `_shared/ai/contenidoIA.ts` (diseño: `docs/MODULO-CONTENIDO-IA.md`). Pestaña "Contenido IA" de `empresa.html`, cargada al abrirla:
+`js/shared/contenidoIA/` + Edge Function `contenido-ia` + `_shared/ai/contenidoIA.ts` (diseño: `docs/MODULO-CONTENIDO-IA.md`). Pestaña "Contenido IA" de `empresa.html`, cargada al abrirla (también incluye 🔥 Oportunidades, ver #26):
 - **Biblioteca** (`biblioteca.js`): subida drag & drop al bucket `contenido-ia`, carpetas anidables (también se arrastra un archivo a una carpeta), tags, búsqueda sin acentos, filtros por tipo, tag, campaña y origen, vista de cuadrícula o lista, versiones con restauración, papelera, uso de almacenamiento y "Analizar con IA" (imágenes y PDF).
 - **Acciones** (`acciones.js`): Constructor inteligente y 12 acciones con flujo guiado (qué, para quién, cómo, material). El catálogo llega del servidor. El resultado se divide en secciones que se pueden copiar o editar, más CTA y hashtags. Se puede guardar en la biblioteca, asignar a una campaña, llevar al calendario (`actividades`) o, en "Crear campaña", crear la campaña.
 - **Agente** (`agente.js`): chat con hilos. Claude usa herramientas: buscar y leer activos (ve imágenes), campañas y mejor contenido de Meta. Propone borradores que el usuario guarda; nunca publica ni borra.
@@ -110,7 +110,7 @@ Card "🛠️ Eliminar actividades pendientes" en la pestaña Calendario de `emp
 - `index.js`: navegación interna y menú de comandos `Ctrl+K`. `comun.js`: estado, caché, URLs firmadas y utilidades.
 
 ### 26. 🔥 Oportunidades IA (v67–v68)
-`js/shared/oportunidadesIA.js` + Edge Function `oportunidades` (`index.ts` y `datos.ts`) + `_shared/ai/oportunidades*.ts` (diseño: `docs/RFC-004-MOTOR-OPORTUNIDADES-IA.md`). Vive en Calendario › 💡 Inspiración › 🔮 Contenido Predictivo, arriba del panel, y se monta desde `inspiracion.js`.
+`js/shared/oportunidadesIA.js` + Edge Function `oportunidades` (`index.ts` y `datos.ts`) + `_shared/ai/oportunidades*.ts` (diseño: `docs/RFC-004-MOTOR-OPORTUNIDADES-IA.md`). Vive en la pestaña Contenido IA › 🔥 Oportunidades (vista `contenidoIA/oportunidades.js`).
 - Detecta oportunidades a partir de "Próximas fechas" con 8 disparadores (cola `opportunity_jobs`), las clasifica en 8 categorías y les da una **prioridad explicada** (0–100, 9 factores, fórmula configurable).
 - Elige el top 3 del día.
 - Genera con Claude propuestas para Facebook, Instagram, Story, Reel e Imagen IA, usando la marca, la campaña afín, los prompts que funcionaron y las referencias visuales analizadas.

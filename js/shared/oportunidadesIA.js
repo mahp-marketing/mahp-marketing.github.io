@@ -1,5 +1,6 @@
-// 🔥 Oportunidades IA (RFC-004 Fase 9–10). Sección en Calendario › Inspiración ›
-// Contenido Predictivo, junto a "⏰ Próximas fechas".
+// 🔥 Oportunidades IA (RFC-004 Fase 9–10). Vista "🔥 Oportunidades" de la
+// pestaña Contenido IA (movida desde Calendario › Inspiración, PO 2026-12-10).
+// Las oportunidades salen de "⏰ Próximas fechas" de Contenido Predictivo.
 //
 // Lee con RLS (opportunities, opportunity_scores, opportunity_proposals,
 // opportunity_recommendations, media_analyses, opportunity_settings) y pide las

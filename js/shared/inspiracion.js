@@ -215,11 +215,7 @@ function pintar() {
     // El panel predictivo se monta una vez; los repintados de las otras
     // pestañas no lo recargan.
     if (est.cont.querySelector('#insp-predictivo')) return;
-    est.cont.innerHTML = `${barraPestanas(actual)}<div id="insp-oportunidades"></div><div id="insp-predictivo"></div>`;
-    // 🔥 Oportunidades IA (RFC-004): módulo propio, cargado aparte para no tocar predictivo.js.
-    import('./oportunidadesIA.js')
-      .then(m => m.renderOportunidadesIA(est.supabase, est.companyId, est.rol, est.cont.querySelector('#insp-oportunidades')))
-      .catch(e => console.warn('[inspiracion] oportunidades IA', e.message));
+    est.cont.innerHTML = `${barraPestanas(actual)}<div id="insp-predictivo"></div>`;
     renderPredictivo(est.supabase, est.companyId, est.rol, est.cont.querySelector('#insp-predictivo'));
     return;
   }

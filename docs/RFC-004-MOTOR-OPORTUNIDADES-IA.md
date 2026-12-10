@@ -354,7 +354,7 @@ Por pedido del PO (2026-12-09: "continúa con todas las fases"), las fases 3 a 1
 ## 16. Fase 9 — Interfaz
 
 **Archivo:** `js/shared/oportunidadesIA.js`.
-- **Ubicación:** Calendario › 💡 Inspiración › 🔮 Contenido Predictivo, arriba del panel (contenedor `#insp-oportunidades`). Se montó desde `inspiracion.js` para no tocar `predictivo.js` (R6).
+- **Ubicación:** pestaña **Contenido IA › 🔥 Oportunidades** (`contenidoIA/oportunidades.js`, adaptador de la vista). Primero estuvo en Calendario › Inspiración › Contenido Predictivo; el PO pidió moverla el 2026-12-10. No toca `predictivo.js` (R6).
 - **Top 3** con evento, prioridad, razón y acceso al contenido generado.
 - **Tarjetas** con evento, fecha y días faltantes, categoría, prioridad, motivo y tipo.
   - Estado de generación, con consulta cada 6 s mientras está "generando".
@@ -404,7 +404,7 @@ Por pedido del PO (2026-12-09: "continúa con todas las fases"), las fases 3 a 1
 | Punto | Decisión |
 |---|---|
 | Despliegue y publicación | Aprobados |
-| Ubicación | Arriba de 🔮 Contenido Predictivo (Calendario › Inspiración) |
+| Ubicación | Se movió a la pestaña Contenido IA › 🔥 Oportunidades (2026-12-10) |
 | Generación automática del top 3 | No: las propuestas se generan solo cuando se piden. La opción no se muestra en pantalla (`opportunity_settings.auto_generar` queda en false) |
 | Límite de IA | 10 paquetes de propuestas al día por empresa |
 | Permisos | Generar y subir referencias: admin, director y colaborador. Decidir: admin y director. Pesos: admin |

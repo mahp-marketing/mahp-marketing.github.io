@@ -3878,7 +3878,6 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 }
 
 /* ── 🔥 Oportunidades IA (RFC-004, v68) ───────────────────────────── */
-#insp-oportunidades { margin-bottom: 14px; }
 .opi button { width: auto; margin-top: 0; }
 .opi-cab-acc { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .opi-filtros { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
