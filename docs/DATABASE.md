@@ -240,6 +240,11 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 - **`predictive_runs.summary`** (calendario): `tipo`, `senal`, `por_dia`, `piezas`, `dias`, `experimentos`, `objetivos`, `faltantes`.
 - **Cron:** `predictivo-worker` (cada minuto, solo si hay cola) y `predictivo-semanal` (domingo 12:00 UTC).
 
+**v63 (fechas por tema en "Próximas fechas"):**
+- **`company_topic_events`:** fechas que la IA encontró con búsqueda web para un tema libre de la empresa (próximos 60 días): `topic`, `title`, `kind`, `starts_on`/`ends_on`, `source_url` (obligatoria, salió de la búsqueda), `status`, `reason` (por qué aplica), `alcance` (mundial/nacional/local), `relevancia` (alta/media), `hidden_at`/`hidden_by`. Única por empresa + título + fecha. Lectura: la propia empresa y super_admin; solo la función `predictivo` (acción `buscar_tema`) escribe.
+- **`company_topic_searches`:** bitácora de búsquedas (límite de 10 al día por empresa y caché de 24 h por tema). Solo service role.
+- **`hide_topic_event(p_id)`:** security definer; "Ocultar" para admin o director de la empresa (o super_admin).
+
 ---
 
 ## 8. Nota sobre la numeración de archivos (v1, v11)

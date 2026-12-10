@@ -7,6 +7,9 @@
 // (admin/director, la función lo valida otra vez); ciudad y búsqueda de
 // eventos locales (solo admin, RPC set_company_location + acción contexto);
 // ocultar un evento (company_event_hidden, RLS admin/director).
+// 🔎 Fechas por tema (v63): el usuario escribe un tema y la acción buscar_tema
+// (búsqueda web) guarda fechas en company_topic_events; se mezclan en
+// "Próximas fechas" y se ocultan con la RPC hide_topic_event.
 // 🎯 Seguimiento (v53): cada idea enviada al calendario se empareja con la
 // publicación real (automático o confirmado aquí) y se mide a 48 h y 7 días;
 // precisión real y estimada con el historial (RPC get_predictive_accuracy).
@@ -51,6 +54,7 @@ const est = {
   empresa: null, runs: [], run: null, ideas: [], ocultos: new Set(),
   filtroRed: '', filtroFormato: '', abiertas: new Set(), ocupado: new Set(), editandoCiudad: false, editandoGiro: false, giroBorrador: null,
   seguimiento: [], precision: null, selector: null,
+  temas: [], temaBorrador: '', porQueTema: new Set(),
 };
 const decide = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
 const esAdmin = () => ['company_admin', 'super_admin'].includes(est.rol);
@@ -62,7 +66,9 @@ export async function renderPredictivo(supabase, companyId, rol, el) {
   el.addEventListener('change', cambio);
   el.addEventListener('keydown', ev => {
     if (ev.key === 'Enter' && ev.target.id === 'pred-giro-otro') { ev.preventDefault(); guardarGiroOtro(); }
+    if (ev.key === 'Enter' && ev.target.id === 'pred-tema') { ev.preventDefault(); buscarTema(); }
   });
+  el.addEventListener('input', ev => { if (ev.target.id === 'pred-tema') est.temaBorrador = ev.target.value; });
   el.innerHTML = '<p class="mi-rango">Cargando ideas…</p>';
   await cargar();
 }
@@ -90,8 +96,30 @@ async function cargar() {
       .eq('run_id', est.run.id).neq('status', 'descartada').order('score', { ascending: false });
     est.ideas = ideas ?? [];
   }
-  await cargarSeguimiento();
+  await Promise.all([cargarSeguimiento(), cargarTemas()]);
   pintar();
+}
+
+// Fechas por tema vigentes (no ocultas y que no han pasado).
+async function cargarTemas() {
+  const { data, error } = await est.sb.from('company_topic_events')
+    .select('id, topic, title, kind, starts_on, ends_on, source_url, status, reason, alcance, relevancia')
+    .eq('company_id', est.companyId).is('hidden_at', null).gte('ends_on', hoyMx()).order('starts_on').limit(60);
+  if (error) console.warn('[predictivo] fechas por tema', error.message);
+  est.temas = data ?? [];
+}
+
+async function buscarTema() {
+  const tema = (est.el.querySelector('#pred-tema')?.value ?? est.temaBorrador).replace(/\s+/g, ' ').trim();
+  if (tema.length < 2 || tema.length > 60) { showToast('Escribe un tema de 2 a 60 caracteres', 'error'); return; }
+  est.temaBorrador = tema;
+  await conOcupado('tema', async () => {
+    const r = await invocar({ action: 'buscar_tema', tema });
+    await cargarTemas();
+    if (!r.encontrados) { showToast(`No se encontraron fechas próximas de «${tema}» que le sirvan a tu negocio`, 'error'); return; }
+    est.temaBorrador = '';
+    showToast(r.cache ? `Ya habías buscado «${tema}» hoy: se muestran esas fechas` : `${r.encontrados} fecha(s) de «${tema}» agregadas a Próximas fechas`);
+  });
 }
 
 // Ideas en el calendario + su resultado + precisión (v53).
@@ -348,18 +376,59 @@ function bloqueEmergentes(sum) {
   </section>`;
 }
 
+const diasHasta = f => Math.max(0, Math.round((Date.parse(`${f}T12:00:00Z`) - Date.parse(`${hoyMx()}T12:00:00Z`)) / 86_400_000));
+const ALCANCE_TEMA = { mundial: '🌎 mundial', nacional: '🗺️ nacional', local: '📍 local' };
+
+function itemTema(x) {
+  const dias = diasHasta(x.starts_on);
+  const abierto = est.porQueTema.has(x.id);
+  return `<li>
+      <strong>${TIPO_EVENTO[x.kind] ?? '📌'} ${s(x.title)}</strong>
+      <span>${dias === 0 ? 'hoy / en curso' : `en ${dias} día${dias === 1 ? '' : 's'}`} · ${s(ALCANCE_TEMA[x.alcance] ?? x.alcance)}</span>
+      <span class="badge pred-tema-badge" title="Encontrada al buscar este tema">🔎 ${s(x.topic)}</span>
+      ${x.status !== 'confirmado' ? '<span class="badge badge-amber">Por confirmar</span>' : ''}
+      ${/^https?:\/\//.test(x.source_url) ? `<a href="${a(x.source_url)}" target="_blank" rel="noopener noreferrer">Fuente</a>` : ''}
+      ${x.reason ? `<button type="button" class="pred-link" data-pa="tema-porque" data-id="${x.id}" aria-expanded="${abierto}">¿Por qué? ${abierto ? '▴' : '▾'}</button>` : ''}
+      ${decide() ? `<button type="button" class="pred-link" data-pa="ocultar-tema" data-id="${x.id}" title="No aplica a mi negocio" ${est.ocupado.has(`tema-${x.id}`) ? 'disabled' : ''}>Ocultar</button>` : ''}
+      ${abierto && x.reason ? `<p class="pred-tema-pq">${s(x.reason)}</p>` : ''}
+    </li>`;
+}
+
+function formTema() {
+  if (!decide()) return '';
+  const buscando = est.ocupado.has('tema');
+  return `<div class="pred-tema">
+      <label for="pred-tema" class="mi-rango">¿Buscas fechas de algún tema? (ej. deportes, moda, gastronomía)</label>
+      <div class="pred-tema-fila">
+        <input id="pred-tema" type="text" maxlength="60" placeholder="Escribe un tema" value="${a(est.temaBorrador)}" ${buscando ? 'disabled' : ''}>
+        <button type="button" class="cs-btn-sec" data-pa="buscar-tema" ${buscando ? 'disabled' : ''}>${buscando ? '⏳ Buscando…' : '🔎 Buscar fechas de este tema'}</button>
+      </div>
+      ${buscando ? '<p class="mi-tile-nota" role="status">Buscando en la web fechas de los próximos 60 días (tarda hasta un minuto)…</p>' : ''}
+    </div>`;
+}
+
 function bloqueAlertas(sum) {
   const al = (sum.alertas ?? []).filter(x => !est.ocultos.has(x.evento_id));
+  // Fechas automáticas y por tema en una sola lista, ordenadas por días.
+  const items = [
+    ...al.map(x => ({ dias: x.dias, html: itemAlerta(x) })),
+    ...est.temas.map(x => ({ dias: diasHasta(x.starts_on), html: itemTema(x) })),
+  ].sort((p, q) => p.dias - q.dias);
   return `<section class="pred-bloque">
     <h3>⏰ Próximas fechas</h3>
-    ${al.length ? `<ul class="pred-mini">${al.map(x => `<li>
+    ${items.length ? `<ul class="pred-mini">${items.map(x => x.html).join('')}</ul>` : '<p class="mi-rango">Sin fechas importantes en las próximas 3 semanas.</p>'}
+    ${formTema()}
+  </section>`;
+}
+
+function itemAlerta(x) {
+  return `<li>
       <strong>${TIPO_EVENTO[x.tipo] ?? '📌'} ${s(x.titulo)}</strong>
       <span>${x.dias === 0 ? 'hoy / en curso' : `en ${x.dias} día${x.dias === 1 ? '' : 's'}`}${x.alcance === 'ciudad' ? ' · local' : ''}</span>
       ${x.por_confirmar ? '<span class="badge badge-amber">Por confirmar</span>' : ''}
       ${x.fuente && /^https?:\/\//.test(x.fuente) ? `<a href="${a(x.fuente)}" target="_blank" rel="noopener noreferrer">Fuente</a>` : ''}
       ${decide() ? `<button type="button" class="pred-link" data-pa="ocultar-evento" data-id="${x.evento_id}" title="No aplica a mi negocio">Ocultar</button>` : ''}
-    </li>`).join('')}</ul>` : '<p class="mi-rango">Sin fechas importantes en las próximas 3 semanas.</p>'}
-  </section>`;
+    </li>`;
 }
 
 // Sparkline del score medio del top 5 en las últimas corridas (una serie, sin leyenda).
@@ -560,6 +629,19 @@ async function clic(ev) {
         const { error } = await est.sb.from('company_event_hidden').insert({ company_id: est.companyId, event_id: id });
         if (error && error.code !== '23505') throw new Error(error.message);
         est.ocultos.add(id);
+      });
+      break;
+    case 'buscar-tema': await buscarTema(); break;
+    case 'tema-porque':
+      est.porQueTema.has(id) ? est.porQueTema.delete(id) : est.porQueTema.add(id);
+      pintar();
+      break;
+    case 'ocultar-tema':
+      if (!(await showConfirm('¿Ocultar esta fecha? Ya no se mostrará.'))) return;
+      await conOcupado(`tema-${id}`, async () => {
+        const { error } = await est.sb.rpc('hide_topic_event', { p_id: id });
+        if (error) throw new Error(error.message);
+        est.temas = est.temas.filter(x => x.id !== id);
       });
       break;
     case 'editar-ciudad': est.editandoCiudad = true; pintar(); break;

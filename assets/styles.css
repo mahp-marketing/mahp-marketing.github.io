@@ -3252,6 +3252,15 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #6D28D9); out
 .pred-mini li:last-child { border-bottom: 0; }
 .pred-mini li > span:not(.badge) { color: var(--text-secondary); font-size: 12px; }
 .pred-mini a { font-size: 12px; }
+/* 🔎 Fechas por tema en "Próximas fechas" (v63) */
+.pred-tema { display: grid; gap: 6px; margin-top: 4px; padding-top: 10px; border-top: 0.5px dashed var(--border); min-width: 0; }
+.pred-tema label { margin: 0; }
+.pred-tema-fila { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.pred-tema-fila input { flex: 1 1 180px; min-width: 0; }
+.pred-tema-fila button { flex: 0 0 auto; }
+.pred-tema-badge { background: var(--surface-2, #eef2ff); color: var(--text-secondary); }
+.pred-tema-pq { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--text-secondary); }
+@media (max-width: 480px) { .pred-tema-fila button { flex: 1 1 100%; } }
 .pred-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .pred-fila { display: grid; gap: 8px; padding: 12px; border: 0.5px solid var(--border); border-radius: 12px; background: var(--surface); font-size: 13px; }
 .pred-fila p { margin: 0; }

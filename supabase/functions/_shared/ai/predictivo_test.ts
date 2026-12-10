@@ -213,3 +213,30 @@ Deno.test('Eventos: solo con fuente devuelta por la búsqueda y en rango', () =>
   assertEquals((extraerJson('texto {"a":{"b":1}} fin') as { a: { b: number } }).a.b, 1);
   assertEquals(extraerJson('sin json'), null);
 });
+
+// ── Fechas por tema (v63) ───────────────────────────────────────────
+import { normalizarTema, sistemaTema, validarFechasTema } from './predictivo.ts';
+Deno.test('Fechas por tema: tema limpio, fuente de la búsqueda, rango de 60 días y relevancia', () => {
+  assertEquals(normalizarTema('  deportes   extremos '), 'deportes extremos');
+  assertEquals(normalizarTema('x'), null);
+  assertEquals(normalizarTema('<b>moda</b>'), null);
+  assertEquals(normalizarTema('a'.repeat(61)), null);
+  assert(sistemaTema('restaurantes', 'Aguascalientes', '2026-12-09').includes('<tema>'));
+  const hoy = '2026-12-09';
+  const f = (o: Record<string, unknown>) => ({ titulo: 'Final del Mundial de Clubes', tipo: 'deportivo', inicio: '2026-12-20', fin: '2026-12-20',
+    fuente_url: 'https://fifa.com/final', confirmado: true, por_que: 'Promo para verlo en el local', relevancia: 'alta', alcance: 'mundial', ...o });
+  const texto = 'Encontré esto:\n' + JSON.stringify({ fechas: [
+    f({}),
+    f({ titulo: 'Día de la pizza', inicio: '2026-12-15', fin: '2026-12-15', relevancia: 'media', fuente_url: 'https://x.com/pizza/' }),
+    f({ titulo: 'Inventado', fuente_url: 'https://no-salio.com' }),            // fuente fuera de la búsqueda
+    f({ titulo: 'Muy lejos', inicio: '2027-03-01', fin: '2027-03-01' }),         // > 60 días
+    f({ titulo: 'Poco útil', relevancia: 'baja' }),                              // relevancia baja
+    f({ titulo: 'Ya pasó', inicio: '2026-12-01', fin: '2026-12-02' }),
+    f({}),                                                                       // duplicada
+  ] });
+  const r = validarFechasTema(texto, [{ url: 'https://fifa.com/final' }, { url: 'https://x.com/pizza' }], hoy);
+  assertEquals(r.map((x) => x.title), ['Final del Mundial de Clubes', 'Día de la pizza']);
+  assertEquals(r[1].relevancia, 'media');
+  assertEquals(r[0].status, 'confirmado');
+  assertEquals(validarFechasTema('sin json', [], hoy), []);
+});

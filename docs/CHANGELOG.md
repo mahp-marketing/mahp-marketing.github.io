@@ -10,6 +10,16 @@
 
 ---
 
+## 2026-12-09 — Producto: 🔎 fechas por tema en "Próximas fechas" (v63)
+
+- En el cuadro "Próximas fechas" de Contenido Predictivo, el admin o director escribe un tema libre (deportes, moda…) y la IA busca con **búsqueda web real** (la misma herramienta que ya usan los eventos por ciudad) fechas de los próximos 60 días relacionadas, a nivel mundial, priorizadas por el giro y la ciudad.
+- Cada fecha lleva la URL de la página que la confirma (se descartan las que no salieron de la búsqueda), "Por confirmar" si la fecha no es exacta, alcance y un "¿Por qué?" desplegable.
+- Se mezclan en la misma lista que las fechas automáticas, ordenadas por días, con su etiqueta 🔎 tema y el mismo "Ocultar". Las búsquedas anteriores se conservan hasta ocultarlas o hasta que pasan.
+- Límite: 10 búsquedas al día por empresa; repetir un tema en menos de 24 h no vuelve a cobrar. Acción `buscar_tema` en la función `predictivo`; tablas `company_topic_events` y `company_topic_searches`, RPC `hide_topic_event` (ver DATABASE.md).
+- Revisión del código: las fechas automáticas **no** se filtran por giro (solo nacionales + ciudad, menos las ocultas); la búsqueda por tema sí usa el giro.
+
+---
+
 ## 2026-12-09 — Producto: 🧭 Motor de estrategias para restaurantes en Campañas con IA (v62)
 
 - Basado en el **Restaurant Strategic Intelligence System** (investigación del PO, 2026-12-09). Módulo nuevo y probado `_shared/ai/estrategias.ts`: biblioteca de 30 estrategias (RS-01…RS-30), matriz objetivo × presupuesto, modificadores por tipo de restaurante, candado de reputación y puntuación 0–100 (S = 0.30·O + 0.15·T + 0.15·F + 0.15·M + 0.15·E + 0.10·N − R).

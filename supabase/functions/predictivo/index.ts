@@ -21,6 +21,8 @@
 //                     calendario (admin o director).
 //       - 'descartar' { idea_id } (admin o director).
 //       - 'contexto'  → busca eventos de la ciudad ahora (admin; 1 vez al día).
+//       - 'buscar_tema' { tema } → fechas de los próximos 60 días sobre un
+//                     tema libre, con búsqueda web (admin o director; v63).
 //       - 'calendario' { horizon_days: 7|15|30, start_date? } → encola un
 //                     calendario predictivo (admin o director; v54).
 //       - 'aceptar'   { idea_ids[], asignaciones? } → actividades en lote.
@@ -46,6 +48,7 @@ import {
   probabilidad, razones, seleccionarTop, SISTEMA_CANDIDATOS, SISTEMA_DETALLE, SISTEMA_FEATURES, sistemaEventos, type SubScore,
   subscoreAceleracion, subscoreEfectos, subscoreGeografico, subscoreTemporalidad, subscoreTendencias, type TendenciaModelo,
   validarCandidatos, validarDetalle, validarEventos, validarFeatures,
+  BUSQUEDAS_TEMA_POR_DIA, MAX_BUSQUEDAS_TEMA, normalizarTema, sistemaTema, validarFechasTema,
 } from '../_shared/ai/predictivo.ts';
 import {
   asignar, bloques, type CandidatoCal, cuotas, diasPeriodo, enVentanaEvento, type Experimento, experimentoDe, formatoPrincipal,
@@ -527,6 +530,41 @@ async function buscarEventos(svc: SupabaseClient, ciudad: string, estado: string
     else if (error.code !== '23505') console.warn('[predictivo] evento', error.message);
   }
   return { encontrados: eventos.length, nuevos, fuentes: r.fuentes.length };
+}
+
+// ── Fechas por tema (v63) ──────────────────────────────────────────
+async function buscarTema(svc: SupabaseClient, companyId: number, userId: string, tema: string) {
+  const hace24 = new Date(Date.now() - 24 * 3600_000).toISOString();
+  const hoy = fechaMx();
+  const { data: recientes } = await svc.from('company_topic_searches').select('topic').eq('company_id', companyId).gte('created_at', hace24);
+  // Mismo tema en menos de 24 h: se devuelve lo ya guardado, sin volver a cobrar.
+  if ((recientes ?? []).some((r: any) => String(r.topic).toLowerCase() === tema.toLowerCase())) {
+    const { count } = await svc.from('company_topic_events').select('id', { count: 'exact', head: true })
+      .eq('company_id', companyId).ilike('topic', tema).is('hidden_at', null).gte('ends_on', hoy);
+    return { ok: true, encontrados: count ?? 0, nuevos: 0, cache: true } as const;
+  }
+  if ((recientes ?? []).length >= BUSQUEDAS_TEMA_POR_DIA) {
+    return { error: `Ya se hicieron ${BUSQUEDAS_TEMA_POR_DIA} búsquedas de temas hoy. Intenta mañana.`, status: 429 } as const;
+  }
+  const { data: emp } = await svc.from('companies').select('industry, industry_other, city, state').eq('id', companyId).maybeSingle();
+  const giro = emp?.industry === 'otro' && emp.industry_other ? emp.industry_other : (GIROS[emp?.industry ?? ''] ?? 'negocios locales');
+  const ciudad = emp?.city ? `${emp.city}${emp.state ? `, ${emp.state}` : ''}` : 'México';
+  const r = await llamar(svc, companyId, {
+    system: sistemaTema(String(giro).toLowerCase(), ciudad, hoy), userId, maxSalida: 3000,
+    contenido: `<tema>${escaparDatos(tema)}</tema>
+Busca fechas próximas relacionadas con este tema que le sirvan a este negocio.`,
+    web: { maxUses: MAX_BUSQUEDAS_TEMA, city: emp?.city ?? null, region: emp?.state ?? null },
+  });
+  if ('error' in r) return { error: r.error, status: r.status } as const;
+  const fechas = validarFechasTema(r.texto, r.fuentes, hoy);
+  let nuevos = 0;
+  for (const f of fechas) {
+    const { error } = await svc.from('company_topic_events').insert({ company_id: companyId, topic: tema, created_by: userId, ...f });
+    if (!error) nuevos++;
+    else if (error.code !== '23505') console.warn('[predictivo] fecha tema', error.message);
+  }
+  await svc.from('company_topic_searches').insert({ company_id: companyId, topic: tema, found: fechas.length, created_by: userId });
+  return { ok: true, encontrados: fechas.length, nuevos, cache: false } as const;
 }
 
 async function eventosTodasLasCiudades(svc: SupabaseClient, inicio: number) {
@@ -1093,6 +1131,14 @@ Deno.serve(async (req) => {
       await svc.from('predictive_ideas').update({ status: 'publicada' }).eq('id', idea.id);
       const medicion = await evaluarEmpresa(svc, companyId, idea.id);   // si ya pasaron 48 h, se mide de una vez
       return json({ ok: true, medicion });
+    }
+    if (body.action === 'buscar_tema') {
+      if (!decide) return json({ error: 'Solo el administrador o el director pueden buscar fechas por tema.' }, 403);
+      const tema = normalizarTema(body.tema);
+      if (!tema) return json({ error: 'Escribe un tema de 2 a 60 caracteres (sin < > { }).' }, 400);
+      const r = await buscarTema(svc, companyId, user.id, tema);
+      if ('error' in r) return json({ error: r.error }, r.status as number);
+      return json(r);
     }
     if (body.action === 'contexto') {
       if (!['company_admin', 'super_admin'].includes(rol)) return json({ error: 'Solo el administrador puede buscar eventos.' }, 403);
