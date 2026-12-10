@@ -10,6 +10,32 @@
 
 ---
 
+## 2026-12-09 — Producto: Motor de Oportunidades IA, fases 3–12 (v68)
+
+- Nueva sección **🔥 Oportunidades IA**, en Calendario › Inspiración › Contenido Predictivo.
+  - Tarjetas con evento, fecha, categoría, prioridad, motivo y tipo; top 3 del día; filtros, búsqueda, orden y paginación.
+  - "¿Por qué esta prioridad?" con los 9 factores.
+- **Detección automática** con 8 disparadores:
+  - fecha nueva y fecha próxima (ventana configurable, 15 días por omisión);
+  - campaña creada o actualizada;
+  - imagen o video de inspiración;
+  - "Buscar oportunidades";
+  - contenido publicado.
+  - Funciona con cola, deduplicación, debounce, reintentos y límites por empresa.
+- **Prioridad explicada** (no es probabilidad):
+  - afinidad con la marca y con campañas, rendimiento, estacionalidad, tendencia, interacción, campañas similares e historial con eventos parecidos;
+  - conversión queda "sin datos" hasta tener una fuente.
+- **Propuestas con IA** para Facebook, Instagram, Story, Reel e Imagen IA (prompts 1080×1080, ×1350 y ×1920).
+  - Usan la marca, la campaña afín, los prompts que funcionaron (búsqueda de texto completo) y las referencias visuales analizadas (los videos, por fotogramas).
+  - También aparecen en el historial de Contenido IA.
+- **Flujo de decisión:**
+  - aprobar o rechazar con motivo y editar;
+  - programar (crea la actividad en el calendario);
+  - marcar publicada (liga la publicación de Meta y mide el resultado a las 48 h y a los 7 días);
+  - cada decisión queda en la bitácora.
+- **Aprendizaje:** cada semana el motor propone ajustes de pesos con evidencia y el administrador los aprueba. Lo aprobado y los motivos de rechazo mejoran la siguiente generación.
+- **SQL v68:** configuración, disparadores, cola, métricas, crons y presupuesto de IA `oportunidades`.
+
 ## 2026-12-09 — Producto: Motor de Oportunidades IA, fases 1 y 2 (v67)
 
 - RFC-004: análisis de arquitectura (Fase 1). El PO decidió construirlo como capa sobre Predictivo; publicar vía calendario + aprobación; presentar el score como prioridad explicada; usar búsqueda de texto en Postgres; y que una persona apruebe los ajustes de pesos.

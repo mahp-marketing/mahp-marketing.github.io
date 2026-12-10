@@ -273,6 +273,20 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
   - `content_generations.fts` (generada, con índice GIN).
 - RLS: todas las tablas nuevas las lee la empresa y las escribe solo la función. Probado como `authenticated`.
 
+**v68 (Motor de Oportunidades IA, fases 3–12, RFC-004 §10–§19):**
+- **`opportunity_settings`:** `ventana_dias` (7–30, 15 por omisión) y `auto_generar` (false). La empresa los lee; los escriben admin y director.
+- **`opportunity_enqueue(company, kind, ref, payload)`** (security definer, solo service role): inserta en `opportunity_jobs` con *debounce* y `on conflict do nothing`. Nunca lanza error.
+- **Disparadores:**
+  - `opp_calendar_event` (`calendar_events` insert → empresas activas afectadas);
+  - `opp_topic_event`;
+  - `opp_campaign` (insert, o update de nombre, objetivo, fechas o estado);
+  - `opp_inspiracion` (`content_assets` con `purpose = 'inspiracion'`);
+  - `opp_publicado` (`meta_content_insights` insert).
+- **`opportunity_claim_jobs(limit)`** (solo service role): toma trabajos con `skip locked` y libera los colgados.
+- **`get_opportunity_metrics(company)`:** estados, cola, propuestas, costo de IA de 30 días y fórmula activa o sugerida.
+- **`ai_usage.use_case`** agrega `oportunidades`.
+- **Crons:** `oportunidades-worker` (cada minuto, solo si hay trabajo), `oportunidades-diario` (12:15 UTC) y `oportunidades-aprender` (lunes 13:00 UTC).
+
 ---
 
 ## 8. Nota sobre la numeración de archivos (v1, v11)

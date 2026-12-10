@@ -3876,3 +3876,64 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
   .cx-cmd-btn kbd { display: none; }
   .cx-card-raiz { padding: 14px 12px; }
 }
+
+/* ── 🔥 Oportunidades IA (RFC-004, v68) ───────────────────────────── */
+#insp-oportunidades { margin-bottom: 14px; }
+.opi button { width: auto; margin-top: 0; }
+.opi-cab-acc { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.opi-filtros { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.opi-filtros input[type="search"] { flex: 1 1 200px; margin: 0; }
+.opi-filtros select { width: auto; margin: 0; }
+.opi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 10px; }
+.opi-card { display: grid; gap: 6px; align-content: start; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.opi-card.opi-abierta { grid-column: 1 / -1; border-color: var(--indigo); }
+.opi-card-top { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.opi-card h4 { margin: 0; font-size: 14px; line-height: 1.3; }
+.opi-fecha { margin: 2px 0 0; font-size: 12px; color: var(--slate-500); }
+.opi-motivo { margin: 0; font-size: 12.5px; color: var(--slate-700); line-height: 1.4; }
+.opi-error { margin: 0; font-size: 12px; color: #B91C1C; }
+.opi-evid { margin: 0 0 4px; font-size: 11.5px; color: var(--slate-500); line-height: 1.4; }
+.opi-score { display: inline-flex; align-items: baseline; gap: 1px; padding: 3px 9px; border-radius: 999px; font-size: 11px; white-space: nowrap; border: 1px solid transparent; }
+.opi-score b { font-size: 15px; }
+.opi-s-alta { background: var(--green-light); color: #065F46; border-color: #A7F3D0; }
+.opi-s-media { background: var(--indigo-light); color: var(--indigo-dark); border-color: #C7D2FE; }
+.opi-s-baja { background: var(--surface-2); color: var(--slate-700); border-color: var(--border); }
+.opi-s-na { background: var(--surface-2); color: var(--slate-500); }
+.opi-acc { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.opi-acc-prop { padding-top: 8px; border-top: 1px solid var(--border); }
+.opi-panel { display: grid; gap: 10px; margin-top: 6px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.opi-prop { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.55; display: grid; gap: 6px; }
+.opi-prop p, .opi-prop ol { margin: 0; }
+.opi-texto { white-space: pre-wrap; }
+.opi-prompt { display: grid; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.opi-prompt:last-child { border-bottom: 0; }
+.opi-prompt code { white-space: pre-wrap; font-size: 12px; background: var(--surface-2); padding: 8px; border-radius: 8px; }
+.opi-programar, .opi-publicar { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.opi-programar input, .opi-publicar select { width: auto; margin: 0; }
+.opi-publicar select { max-width: 260px; }
+.opi-edicion { display: grid; gap: 8px; }
+.opi-edicion label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; }
+.opi-edicion textarea, .opi-edicion input { margin: 0; font-weight: 400; }
+.opi-pag { display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 12px; color: var(--slate-500); }
+.opi-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; }
+.opi-top-it { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: start; padding: 10px 12px; border-radius: 12px; background: linear-gradient(135deg, #FFF7ED, var(--surface)); border: 1px solid #FED7AA; }
+.opi-top-it .pred-link { grid-column: 2 / -1; }
+.opi-rank { font-size: 20px; font-weight: 800; color: #C2410C; line-height: 1; }
+.opi-refs { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.opi-subir { cursor: pointer; }
+.opi-refs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.opi-ref { display: grid; gap: 4px; align-content: start; font-size: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px; }
+.opi-ref img, .opi-ref-ph { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: var(--surface-2); display: flex; align-items: center; justify-content: center; font-size: 28px; }
+.opi-color { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin: 3px 3px 0 0; border: 1px solid var(--border); vertical-align: middle; }
+.opi-ajustes label { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.opi-ajustes select { width: auto; margin: 0; }
+.opi-check input { width: auto; margin: 0; }
+.opi-metricas summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--slate-700); }
+.opi-dl { display: grid; gap: 4px; margin: 8px 0; font-size: 12.5px; }
+.opi-dl div { display: grid; grid-template-columns: 190px 1fr; gap: 8px; }
+.opi-dl dt { color: var(--slate-500); }
+.opi-dl dd { margin: 0; }
+@media (max-width: 640px) {
+  .opi-dl div { grid-template-columns: 1fr; gap: 0; }
+  .opi-publicar select { max-width: 100%; }
+}

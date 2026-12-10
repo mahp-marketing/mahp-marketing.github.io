@@ -109,6 +109,14 @@ Card "🛠️ Eliminar actividades pendientes" en la pestaña Calendario de `emp
 - **Marca** (`marca.js`): `brand_profiles`, que toda generación usa automáticamente.
 - `index.js`: navegación interna y menú de comandos `Ctrl+K`. `comun.js`: estado, caché, URLs firmadas y utilidades.
 
+### 26. 🔥 Oportunidades IA (v67–v68)
+`js/shared/oportunidadesIA.js` + Edge Function `oportunidades` (`index.ts` y `datos.ts`) + `_shared/ai/oportunidades*.ts` (diseño: `docs/RFC-004-MOTOR-OPORTUNIDADES-IA.md`). Vive en Calendario › 💡 Inspiración › 🔮 Contenido Predictivo, arriba del panel, y se monta desde `inspiracion.js`.
+- Detecta oportunidades a partir de "Próximas fechas" con 8 disparadores (cola `opportunity_jobs`), las clasifica en 8 categorías y les da una **prioridad explicada** (0–100, 9 factores, fórmula configurable).
+- Elige el top 3 del día.
+- Genera con Claude propuestas para Facebook, Instagram, Story, Reel e Imagen IA, usando la marca, la campaña afín, los prompts que funcionaron y las referencias visuales analizadas.
+- Flujo: aprobar o rechazar, editar, programar (actividad en el calendario) y marcar publicada (con el resultado real).
+- Propone ajustes de pesos que aprueba el administrador (ADR-015).
+
 ---
 
 ## Módulos diseñados pero no construidos

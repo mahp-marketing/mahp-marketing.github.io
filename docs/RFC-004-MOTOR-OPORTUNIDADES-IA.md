@@ -1,7 +1,7 @@
 # RFC-004 — Motor Inteligente de Oportunidades IA (basado en Próximas fechas)
 
 > **Fase 1: análisis de la arquitectura existente.** No incluye código.
-> Fecha: 2026-12-09. Estado: **Fase 1 cerrada (decisiones del PO en §8) · Fase 2 aplicada (v67, §9)**.
+> Fecha: 2026-12-09. Estado: **Fase 1 cerrada (decisiones del PO en §8) · Fase 2 aplicada (v67, §9) · Fases 3–12 implementadas (v68, §10–§20)**.
 > Pedido del PO: motor que detecte oportunidades de contenido a partir de "Próximas fechas" y genere propuestas (FB, IG, Story, Reel, imagen IA), en 12 fases.
 
 ---
@@ -252,3 +252,153 @@ stateDiagram-v2
 **Fórmula global v1** (activa): afinidad con la marca 0.20, afinidad con campañas 0.15, rendimiento 0.15, estacionalidad 0.15, tendencia 0.10, interacción 0.10, conversión 0.05, campañas similares 0.05, eventos similares 0.05.
 - Un factor sin datos no se inventa: la Fase 4 lo marca en `missing` y reparte su peso entre los demás.
 - Una fórmula nueva entra como `propuesta` y solo se activa con aprobación de una persona.
+
+---
+
+## 10. Fase 3 — Detección (OpportunityDetectionService)
+
+Por pedido del PO (2026-12-09: "continúa con todas las fases"), las fases 3 a 12 se implementaron seguidas. Las aprobaciones que requieren están en §20.
+
+**Archivos:**
+- `_shared/ai/oportunidadesDeteccion.ts` (dominio puro);
+- `oportunidades/datos.ts` → `eventosProximos()` (repositorio);
+- `oportunidades/index.ts` → `analizarEmpresa()` (caso de uso).
+
+**Qué hace:**
+- **Lee "Próximas fechas" igual que la pantalla de Predictivo:**
+  - fechas automáticas nacionales y de la ciudad de la empresa, sin las ocultas y con la relevancia calificada para su giro (v64);
+  - fechas por tema que no estén ocultas (v63).
+- **Ventana:** `opportunity_settings.ventana_dias`, 15 días por omisión (regla 2 del PO).
+- **Clasifica** en las 8 categorías (`clasificar()`). El título manda cuando es explícito ("Día internacional…", "Final…", "Buen Fin"); si no, decide el tipo de evento y luego el alcance (local, nacional o mundial). Se asigna "Tendencias" cuando ninguna otra categoría aplica y una tendencia externa vigente habla del evento.
+- **Agrupa** los eventos del mismo periodo con títulos parecidos (similitud de Jaccard ≥ 0.6 o idénticos sin acentos). El representante es el del calendario curado.
+- **Evita duplicados:** una oportunidad por `event_key`, garantizado por `unique(company_id, event_key)`. Las fechas con relevancia "baja" para el giro no se convierten en oportunidades.
+- **Relevancia temporal** (0–100):
+  - 3 a 10 días de anticipación: 100;
+  - en curso: 70;
+  - fuera de la ventana: baja;
+  - evento terminado: 0.
+- **Caché:** `CacheTTL` en memoria (5 min por empresa, mientras la instancia de la función sigue caliente) para el contexto de puntuación. Postgres sigue siendo la fuente de verdad (ADR-016).
+- **Eventos de dominio:** detectada, actualizada y vencida, registrados como logs JSON (`evento: 'analisis'`).
+
+## 11. Fase 4 — Motor de relevancia
+
+**Archivo:** `_shared/ai/oportunidadesScore.ts`.
+- Score de 0 a 100: **prioridad explicada**, no una probabilidad (decisión 3a).
+- Fórmula configurable (`opportunity_formulas`).
+- Cada cálculo se guarda en `opportunity_scores`, solo cuando cambia (`cambioRelevante`).
+
+| Factor | Cómo se mide (con datos reales) | Sin datos cuando… |
+|---|---|---|
+| Afinidad con la marca | Relevancia por giro (alta 85 / media 60 / baja 25); +15 si el manual de marca o el conocimiento hablan del tema | No hay giro calificado ni marca |
+| Afinidad con campañas activas | Traslape de fechas (55) + similitud de nombre y objetivo (hasta 45). Liga `campaign_id` si ≥ 40 | No hay campañas activas |
+| Rendimiento histórico | Índice medio (v40) de tus publicaciones que mencionan el evento, ajustado hacia 50 cuando hay pocas | Menos de 2 publicaciones |
+| Estacionalidad | Relevancia temporal | Nunca falta |
+| Tendencia | Similitud con tendencias externas vigentes | No hay tendencias |
+| Interacción esperada | Índice medio de tus publicaciones de fechas especiales (`tema` evento o temporada) | Menos de 3 publicaciones |
+| Conversión esperada | **Sin fuente hoy** (R2) | Siempre, hasta tener Meta Ads |
+| Campañas similares | Campañas pasadas parecidas o del mismo mes | No hay campañas pasadas |
+| Interacción con eventos similares | Tasa de aprovechamiento de oportunidades de la misma categoría, más el índice real si se midió | Menos de 2 decisiones |
+
+- Los factores sin datos reparten su peso entre los demás y se listan en `missing`.
+- Motivos: los 3 factores que más aportan, cada uno con su evidencia, más un aviso de los factores faltantes.
+
+## 12. Fase 5 — Memoria y prompts históricos
+
+**Archivo:** `_shared/ai/oportunidadesMemoria.ts`.
+- **Búsqueda (decisión 4a):** `content_generations.fts` con `websearch` en español, con las palabras del evento unidas por "or". No usa embeddings.
+- **Ranking:** 0.55 × rendimiento real (índice en `generation_outcomes`; si no se midió: 62 aprobada, 35 rechazada, 45 sin decidir) + 0.30 × similitud + 0.15 × recencia. Los prompts casi iguales se agrupan.
+- **Resultado real:** al marcar una propuesta como publicada y ligarla a una publicación de Meta se guardan alcance, interacciones, clics, CTR, conversiones (si Meta las da) y tasa. El índice se calcula a las 48 h y se vuelve a medir a los 7 días.
+- **Uso:** la IA recibe `<memoria>` con lo que funcionó y lo que no funcionó.
+
+## 13. Fase 6 — Referencias visuales
+
+**Archivo:** `_shared/ai/oportunidadesVisual.ts`.
+- **Las referencias** son activos de la biblioteca de Contenido IA con `purpose = 'inspiracion'`. Se suben desde 🔥 › Referencias.
+- **Imágenes:** Claude las ve directamente (hasta 4.5 MB).
+- **Videos** (R5): el navegador extrae 5 fotogramas con canvas y manda la duración.
+- **Persistencia:** `media_analyses`, una por versión del activo, con estilo visual, patrones, colores, composición, iluminación, tipografía, ánimo, ritmo, nivel de detalle, enfoque y elementos de marca.
+- **Derechos (R11):** se guardan solo atributos abstractos y el prompt prohíbe copiar la pieza.
+- **API:** acción `analizar_referencia`. El disparador de imagen la ejecuta solo, por la cola.
+
+## 14. Fase 7 — Propuestas
+
+**Archivo:** `_shared/ai/oportunidadesPropuestas.ts`.
+- **Una llamada a Claude** con salida JSON por esquema produce los 5 formatos:
+  - Facebook: copy, CTA y hashtags;
+  - Instagram: caption, CTA y hashtags;
+  - Story: textos, CTA y sticker;
+  - Reel: hook, guion, escenas, texto en pantalla y estilo musical;
+  - Imagen IA: prompts 1080×1080, 1080×1350 y 1080×1920, con estilo, composición, colores de marca, iluminación y elementos del evento.
+- **Contexto que recibe:** marca, conocimiento publicado, campaña afín, memoria, referencias visuales y aprendizajes.
+- **Validación:** cada formato se revisa; si la respuesta falla, se reintenta una vez con la corrección.
+- **Se guarda en:**
+  - `opportunity_proposals`: una fila por formato, versionadas;
+  - `content_generations` (`action 'oportunidad'`), con la forma de Contenido IA, así que también aparece en su historial;
+  - `opportunity_analyses`: ángulo y contexto usado.
+- **Límites:**
+  - 20 paquetes por empresa al día;
+  - una generación a la vez por oportunidad (bloqueo optimista);
+  - presupuesto de IA propio (`use_case 'oportunidades'`).
+
+## 15. Fase 8 — Ranking y Top 3
+
+**Archivo:** `_shared/ai/oportunidadesRanking.ts`.
+- **Prioridades del PO:** conversión 0.30, interacción 0.25, afinidad de marca 0.20, rendimiento 0.15 y tendencia 0.10. Si un factor no tiene datos, no cuenta.
+- **Puntaje de ranking:** 60% esas prioridades + 40% el score general.
+- **Top 3 diario** (`opportunity_recommendations`):
+  - solo oportunidades por decidir y que no han terminado;
+  - máximo 2 por categoría;
+  - cada una con su motivo.
+- **Formatos:** `rank_score` por formato ajusta el puntaje según el índice medio de la empresa en ese canal y grupo (publicación, reel o historia). La pantalla marca el formato recomendado con ★.
+
+## 16. Fase 9 — Interfaz
+
+**Archivo:** `js/shared/oportunidadesIA.js`.
+- **Ubicación:** Calendario › 💡 Inspiración › 🔮 Contenido Predictivo, arriba del panel (contenedor `#insp-oportunidades`). Se montó desde `inspiracion.js` para no tocar `predictivo.js` (R6).
+- **Top 3** con evento, prioridad, razón y acceso al contenido generado.
+- **Tarjetas** con evento, fecha y días faltantes, categoría, prioridad, motivo y tipo.
+  - Estado de generación, con consulta cada 6 s mientras está "generando".
+  - "¿Por qué esta prioridad?" muestra los 9 factores con su peso, valor o "sin datos", y su evidencia.
+- **Botones:** Generar contenido, Ver propuestas, Publicar, Programar, Guardar, Descartar y Restaurar.
+- **Filtros** por categoría, estado y tipo; búsqueda sin acentos; orden por prioridad o fecha; paginación de 8.
+- **Panel de propuestas:** pestañas por formato. Se puede copiar, editar (campos principales), aprobar, rechazar con motivo, programar (fecha y hora) y marcar publicada (ligando la publicación real).
+- **Referencias** (subir y analizar), **configuración** (ventana y generación automática) y **📊 métricas** del motor.
+
+## 17. Fase 10 — Publicación (decisión 2a)
+
+- **Generar:** propuestas en estado borrador.
+- **Guardar:** la oportunidad pasa a guardada.
+- **Aprobar o rechazar:** se registra el motivo, que alimenta el aprendizaje.
+- **Programar:** crea una actividad en `actividades` con canal, color, descripción completa, campaña afín y responsable. La propuesta pasa a programada.
+- **Publicar:** confirma la publicación. Con `media_id` liga el resultado real (`generation_outcomes`).
+- **Bitácora:** cada decisión queda en `audit_log`.
+- **No publica en Meta** (R1): requiere `pages_manage_posts` e `instagram_content_publish` y una nueva revisión de la app.
+
+## 18. Fase 11 — Escalabilidad y operación (ADR-008, ADR-016)
+
+| Pedido | Implementación |
+|---|---|
+| Event bus / colas / async | Disparadores de Postgres → `opportunity_enqueue()` → `opportunity_jobs`. Debounce (10 min fechas y campañas, 2 min referencias, 30 min publicaciones) y deduplicación por índice único parcial |
+| Workers | Cron `oportunidades-worker` cada minuto, solo si hay trabajo. `opportunity_claim_jobs()` con `for update skip locked`; los trabajos colgados más de 10 min se liberan |
+| Retry | `siguienteIntento()`: 1, 4, 16 y 64 min; después, `error` |
+| Rate limiting | 30 trabajos por empresa por hora; 20 paquetes de IA al día; "Buscar oportunidades" una vez por minuto |
+| Caché | `CacheTTL` (contexto por empresa, 5 min) |
+| Vector search | Búsqueda de texto completo en Postgres (decisión 4a) |
+| Observabilidad | Logs JSON (`fn: 'oportunidades'`) y `get_opportunity_metrics()` en pantalla |
+| Auditoría | `audit_log` |
+| Escala | Índices por empresa, estado, score y cola. Solo se usa IA bajo demanda o en el top 3 |
+
+- Un disparador nunca impide guardar la fila de origen: los errores se capturan y quedan como `warning`.
+
+## 19. Fase 12 — Inteligencia adaptativa (decisión 5a, ADR-015)
+
+**Archivo:** `_shared/ai/oportunidadesAprendizaje.ts`.
+- **Pesos:** cada lunes (`oportunidades-aprender`) se correlaciona cada factor con el resultado (publicada con índice, aprobada o programada 0.7, descartada 0).
+  - Con 20 o más decisiones se guarda una fórmula **`propuesta`**, con cambios de ±0.05 por factor como máximo y su evidencia.
+  - El administrador la aprueba o rechaza en 📊 métricas. **Nunca se activa sola.**
+- **Contenido:** la siguiente generación recibe ejemplos de lo aprobado y los motivos de rechazo (`<aprendizajes>`).
+- **Ranking y selección:** usan la interacción con eventos similares (lo aprobado y lo descartado) y el rendimiento real.
+
+## 20. Pendiente de aprobación del PO
+
+Ver el resumen de la entrega (2026-12-09).
