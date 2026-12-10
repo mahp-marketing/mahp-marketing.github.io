@@ -10,6 +10,13 @@
 
 ---
 
+## 2026-12-09 — Barra de pestañas reordenada y pestaña Contenido (producto)
+
+- `empresa.html`: la barra inferior queda en el orden Resumen, Estrategias, Campañas, Equipo, Calendario, Redes sociales, Social Hub, Contenido (decisión del PO).
+- Nueva pestaña **Contenido** (`#tab-contenido`): monta Contenido maestro (v40) cada vez que se abre. Ahí irá la edición de videos, todavía en diseño.
+- En empresa, el botón "🏆 Contenido maestro" de Redes sociales ahora lleva a esa pestaña, porque el escritorio guarda su estado en el módulo y solo puede montarse una vez. En directivo sigue abriéndose dentro del panel, como antes.
+- `contenidoMaestro.js`: el botón "← Volver a Redes sociales" solo aparece cuando hay a dónde volver.
+
 ## 2026-12-09 — Producto: 🔎 fechas por tema en "Próximas fechas" (v63)
 
 - En el cuadro "Próximas fechas" de Contenido Predictivo, el admin o director escribe un tema libre (deportes, moda…) y la IA busca con **búsqueda web real** (la misma herramienta que ya usan los eventos por ciudad) fechas de los próximos 60 días relacionadas, a nivel mundial, priorizadas por el giro y la ciudad.

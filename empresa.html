@@ -503,6 +503,14 @@
       </div>
     </div>
 
+    <!-- Contenido (v64): Contenido maestro en su propia pestaña. Aquí
+         irá también la edición de videos (en diseño). -->
+    <div id="tab-contenido" class="tab-panel">
+      <div class="card">
+        <div id="contenidoMaestroTab"><div class="skeleton skeleton-line mid"></div></div>
+      </div>
+    </div>
+
     <div id="tab-social-hub" class="tab-panel">
       <div class="card" style="padding:0; overflow:hidden;">
         <div style="padding:1rem 1.1rem 0;">
@@ -549,8 +557,8 @@
     <button onclick="cambiarTab('resumen')" id="navbtn-resumen" class="activo">
       <i class="fa-solid fa-chart-pie"></i> Resumen
     </button>
-    <button onclick="cambiarTab('calendario')" id="navbtn-calendario">
-      <i class="fa-solid fa-calendar-days"></i> Calendario
+    <button onclick="cambiarTab('estrategias')" id="navbtn-estrategias">
+      <i class="fa-solid fa-lightbulb"></i> Estrategias
     </button>
     <button onclick="cambiarTab('campanias')" id="navbtn-campanias">
       <i class="fa-solid fa-bullhorn"></i> Campañas
@@ -558,14 +566,17 @@
     <button onclick="cambiarTab('equipo')" id="navbtn-equipo">
       <i class="fa-solid fa-users"></i> Equipo
     </button>
-    <button onclick="cambiarTab('estrategias')" id="navbtn-estrategias">
-      <i class="fa-solid fa-lightbulb"></i> Estrategias
+    <button onclick="cambiarTab('calendario')" id="navbtn-calendario">
+      <i class="fa-solid fa-calendar-days"></i> Calendario
     </button>
     <button onclick="cambiarTab('seguidores')" id="navbtn-seguidores">
       <i class="fa-solid fa-users"></i> Redes sociales
     </button>
     <button onclick="cambiarTab('social-hub')" id="navbtn-social-hub">
       <i class="fa-solid fa-comments"></i> Social Hub
+    </button>
+    <button onclick="cambiarTab('contenido')" id="navbtn-contenido">
+      <i class="fa-solid fa-photo-film"></i> Contenido
     </button>
   </div>
 
