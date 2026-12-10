@@ -336,7 +336,7 @@ Por pedido del PO (2026-12-09: "continúa con todas las fases"), las fases 3 a 1
   - `content_generations` (`action 'oportunidad'`), con la forma de Contenido IA, así que también aparece en su historial;
   - `opportunity_analyses`: ángulo y contexto usado.
 - **Límites:**
-  - 20 paquetes por empresa al día;
+  - 10 paquetes por empresa al día (PO 2026-12-10);
   - una generación a la vez por oportunidad (bloqueo optimista);
   - presupuesto de IA propio (`use_case 'oportunidades'`).
 
@@ -381,7 +381,7 @@ Por pedido del PO (2026-12-09: "continúa con todas las fases"), las fases 3 a 1
 | Event bus / colas / async | Disparadores de Postgres → `opportunity_enqueue()` → `opportunity_jobs`. Debounce (10 min fechas y campañas, 2 min referencias, 30 min publicaciones) y deduplicación por índice único parcial |
 | Workers | Cron `oportunidades-worker` cada minuto, solo si hay trabajo. `opportunity_claim_jobs()` con `for update skip locked`; los trabajos colgados más de 10 min se liberan |
 | Retry | `siguienteIntento()`: 1, 4, 16 y 64 min; después, `error` |
-| Rate limiting | 30 trabajos por empresa por hora; 20 paquetes de IA al día; "Buscar oportunidades" una vez por minuto |
+| Rate limiting | 30 trabajos por empresa por hora; 10 paquetes de IA al día; "Buscar oportunidades" una vez por minuto |
 | Caché | `CacheTTL` (contexto por empresa, 5 min) |
 | Vector search | Búsqueda de texto completo en Postgres (decisión 4a) |
 | Observabilidad | Logs JSON (`fn: 'oportunidades'`) y `get_opportunity_metrics()` en pantalla |
@@ -399,6 +399,12 @@ Por pedido del PO (2026-12-09: "continúa con todas las fases"), las fases 3 a 1
 - **Contenido:** la siguiente generación recibe ejemplos de lo aprobado y los motivos de rechazo (`<aprendizajes>`).
 - **Ranking y selección:** usan la interacción con eventos similares (lo aprobado y lo descartado) y el rendimiento real.
 
-## 20. Pendiente de aprobación del PO
+## 20. Decisiones del PO sobre la entrega (2026-12-10)
 
-Ver el resumen de la entrega (2026-12-09).
+| Punto | Decisión |
+|---|---|
+| Despliegue y publicación | Aprobados |
+| Ubicación | Arriba de 🔮 Contenido Predictivo (Calendario › Inspiración) |
+| Generación automática del top 3 | No: las propuestas se generan solo cuando se piden. La opción no se muestra en pantalla (`opportunity_settings.auto_generar` queda en false) |
+| Límite de IA | 10 paquetes de propuestas al día por empresa |
+| Permisos | Generar y subir referencias: admin, director y colaborador. Decidir: admin y director. Pesos: admin |

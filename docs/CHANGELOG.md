@@ -35,6 +35,7 @@
   - cada decisión queda en la bitácora.
 - **Aprendizaje:** cada semana el motor propone ajustes de pesos con evidencia y el administrador los aprueba. Lo aprobado y los motivos de rechazo mejoran la siguiente generación.
 - **SQL v68:** configuración, disparadores, cola, métricas, crons y presupuesto de IA `oportunidades`.
+- Decisiones del PO (2026-12-10): las propuestas se generan solo a pedido y el límite es de 10 paquetes al día por empresa.
 
 ## 2026-12-09 — Producto: Motor de Oportunidades IA, fases 1 y 2 (v67)
 

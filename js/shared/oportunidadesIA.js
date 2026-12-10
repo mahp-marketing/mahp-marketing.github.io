@@ -393,7 +393,7 @@ function bloqueAjustes() {
   return `<div class="pred-contexto opi-ajustes">
     <strong>⚙️ Configuración del motor</strong>
     <label>Revisar fechas de los próximos <select data-oaj="ventana_dias">${[7, 15, 21, 30].map(d => `<option value="${d}" ${est.ajustes.ventana_dias === d ? 'selected' : ''}>${d} días</option>`).join('')}</select></label>
-    <label class="opi-check"><input type="checkbox" data-oaj="auto_generar" ${est.ajustes.auto_generar ? 'checked' : ''}> Generar cada mañana las propuestas del top 3 (usa el presupuesto de IA de la empresa: hasta 3 paquetes al día)</label>
+    <p class="mi-tile-nota">Las propuestas con IA se generan solo cuando alguien pulsa «Generar contenido» (hasta 10 paquetes al día por empresa).</p>
   </div>`;
 }
 
