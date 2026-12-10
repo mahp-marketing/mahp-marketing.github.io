@@ -90,6 +90,13 @@ revoke update on content_generations from authenticated;
 grant update (campaign_id) on content_generations to authenticated;
 
 -- 4. Activos
+-- array_to_string es "stable" en Postgres y no se admite en una columna
+-- generada; para text[] su resultado no cambia, así que se envuelve como immutable.
+create or replace function f_tags_texto(t text[])
+returns text language sql immutable parallel safe set search_path = public as $$
+  select coalesce(array_to_string(t, ' '), '');
+$$;
+
 create table if not exists content_assets (
   id              bigint generated always as identity primary key,
   company_id      bigint not null references companies(id) on delete cascade,
@@ -115,7 +122,7 @@ create table if not exists content_assets (
   fts             tsvector generated always as (
                     setweight(to_tsvector('spanish', f_unaccent(title)), 'A') ||
                     setweight(to_tsvector('spanish', f_unaccent(coalesce(description, ''))), 'B') ||
-                    setweight(to_tsvector('spanish', f_unaccent(array_to_string(tags, ' '))), 'B')) stored,
+                    setweight(to_tsvector('spanish', f_unaccent(f_tags_texto(tags))), 'B')) stored,
   check (storage_path is null or split_part(storage_path, '/', 1) = company_id::text),
   check (kind = 'texto' or storage_path is not null),
   check (kind <> 'texto' or body is not null)
