@@ -10,6 +10,15 @@
 
 ---
 
+## 2026-12-09 — Producto: fechas automáticas filtradas por giro (v64)
+
+- PO: las fechas automáticas de "Próximas fechas" (calendario nacional y de la ciudad) se filtran por el giro del negocio.
+- En la corrida diaria, la IA califica cada fecha para el giro (alta / media / baja + por qué). Se guarda en `event_industry_relevance` y se reutiliza: cada fecha se califica una sola vez por giro.
+- Las de relevancia baja no se borran: quedan agrupadas en "Mostrar N fechas que no aplican a tu giro". Cada fecha automática tiene su "¿Por qué?".
+- Si la IA falla, las fechas se muestran como antes (sin filtrar). Sin giro elegido, tampoco se filtra.
+
+---
+
 ## 2026-12-09 — Barra de pestañas reordenada y pestaña Contenido (producto)
 
 - `empresa.html`: la barra inferior queda en el orden Resumen, Estrategias, Campañas, Equipo, Calendario, Redes sociales, Social Hub, Contenido (decisión del PO).

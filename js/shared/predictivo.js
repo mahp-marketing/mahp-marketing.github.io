@@ -54,7 +54,7 @@ const est = {
   empresa: null, runs: [], run: null, ideas: [], ocultos: new Set(),
   filtroRed: '', filtroFormato: '', abiertas: new Set(), ocupado: new Set(), editandoCiudad: false, editandoGiro: false, giroBorrador: null,
   seguimiento: [], precision: null, selector: null,
-  temas: [], temaBorrador: '', porQueTema: new Set(),
+  temas: [], temaBorrador: '', porQueTema: new Set(), porQueEvento: new Set(), verNoAplican: false,
 };
 const decide = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
 const esAdmin = () => ['company_admin', 'super_admin'].includes(est.rol);
@@ -408,7 +408,10 @@ function formTema() {
 }
 
 function bloqueAlertas(sum) {
-  const al = (sum.alertas ?? []).filter(x => !est.ocultos.has(x.evento_id));
+  const todas = (sum.alertas ?? []).filter(x => !est.ocultos.has(x.evento_id));
+  // v64: las automáticas vienen calificadas para el giro; las de relevancia baja se agrupan aparte.
+  const al = todas.filter(x => x.relevancia !== 'baja');
+  const noAplican = todas.filter(x => x.relevancia === 'baja');
   // Fechas automáticas y por tema en una sola lista, ordenadas por días.
   const items = [
     ...al.map(x => ({ dias: x.dias, html: itemAlerta(x) })),
@@ -416,7 +419,10 @@ function bloqueAlertas(sum) {
   ].sort((p, q) => p.dias - q.dias);
   return `<section class="pred-bloque">
     <h3>⏰ Próximas fechas</h3>
-    ${items.length ? `<ul class="pred-mini">${items.map(x => x.html).join('')}</ul>` : '<p class="mi-rango">Sin fechas importantes en las próximas 3 semanas.</p>'}
+    ${items.length ? `<ul class="pred-mini">${items.map(x => x.html).join('')}</ul>` : `<p class="mi-rango">Sin fechas importantes para tu giro en las próximas 3 semanas.</p>`}
+    ${noAplican.length ? `<button type="button" class="pred-link pred-noaplican" data-pa="ver-noaplican" aria-expanded="${est.verNoAplican}">
+        ${est.verNoAplican ? '▴ Ocultar' : '▾ Mostrar'} ${noAplican.length} fecha${noAplican.length === 1 ? '' : 's'} que no aplica${noAplican.length === 1 ? '' : 'n'} a tu giro</button>
+      ${est.verNoAplican ? `<ul class="pred-mini pred-mini-tenue">${noAplican.map(itemAlerta).join('')}</ul>` : ''}` : ''}
     ${formTema()}
   </section>`;
 }
@@ -427,7 +433,9 @@ function itemAlerta(x) {
       <span>${x.dias === 0 ? 'hoy / en curso' : `en ${x.dias} día${x.dias === 1 ? '' : 's'}`}${x.alcance === 'ciudad' ? ' · local' : ''}</span>
       ${x.por_confirmar ? '<span class="badge badge-amber">Por confirmar</span>' : ''}
       ${x.fuente && /^https?:\/\//.test(x.fuente) ? `<a href="${a(x.fuente)}" target="_blank" rel="noopener noreferrer">Fuente</a>` : ''}
+      ${x.por_que ? `<button type="button" class="pred-link" data-pa="evento-porque" data-id="${x.evento_id}" aria-expanded="${est.porQueEvento.has(x.evento_id)}">¿Por qué? ${est.porQueEvento.has(x.evento_id) ? '▴' : '▾'}</button>` : ''}
       ${decide() ? `<button type="button" class="pred-link" data-pa="ocultar-evento" data-id="${x.evento_id}" title="No aplica a mi negocio">Ocultar</button>` : ''}
+      ${x.por_que && est.porQueEvento.has(x.evento_id) ? `<p class="pred-tema-pq">${s(x.por_que)}</p>` : ''}
     </li>`;
 }
 
@@ -632,6 +640,11 @@ async function clic(ev) {
       });
       break;
     case 'buscar-tema': await buscarTema(); break;
+    case 'evento-porque':
+      est.porQueEvento.has(id) ? est.porQueEvento.delete(id) : est.porQueEvento.add(id);
+      pintar();
+      break;
+    case 'ver-noaplican': est.verNoAplican = !est.verNoAplican; pintar(); break;
     case 'tema-porque':
       est.porQueTema.has(id) ? est.porQueTema.delete(id) : est.porQueTema.add(id);
       pintar();

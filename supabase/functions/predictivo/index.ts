@@ -49,6 +49,7 @@ import {
   subscoreAceleracion, subscoreEfectos, subscoreGeografico, subscoreTemporalidad, subscoreTendencias, type TendenciaModelo,
   validarCandidatos, validarDetalle, validarEventos, validarFeatures,
   BUSQUEDAS_TEMA_POR_DIA, MAX_BUSQUEDAS_TEMA, normalizarTema, sistemaTema, validarFechasTema,
+  type Alerta, claveGiro, ESQUEMA_RELEVANCIA, sistemaRelevancia, validarRelevancia,
 } from '../_shared/ai/predictivo.ts';
 import {
   asignar, bloques, type CandidatoCal, cuotas, diasPeriodo, enVentanaEvento, type Experimento, experimentoDe, formatoPrincipal,
@@ -463,10 +464,13 @@ async function generarCorrida(svc: SupabaseClient, companyId: number, userId: st
     .map((t) => ({ id: t.id, titulo: t.titulo, acelPct: Math.round((t.acel ?? 0) * 100), tema: NOMBRE_TEMA[t.tema ?? ''] ?? null }));
   const faltantes = COMPONENTES.filter((k) => top.every((c: any) => c._subs[k].valor == null));
   const top5 = [...top].sort((a, b) => b.score - a.score).slice(0, 5);
+  // Fechas automáticas calificadas para el giro (v64); si la IA falla, se muestran sin calificar.
+  const rel = await relevanciaAlertas(svc, companyId, userId, d.empresa, alertas(d.eventos, hoy));
+  costo += rel.costo;
   const summary = {
     fecha_objetivo: manana,
     emergentes: temasEmergentes, tendencias_acelerando: tendAcel,
-    alertas: alertas(d.eventos, hoy),
+    alertas: rel.alertas,
     faltantes,
     top5_media: top5.length ? Math.round(top5.reduce((a, c) => a + c.score, 0) / top5.length) : null,
     piezas_propias: d.base.filter((p) => p.indice != null).length, piezas_red: d.red.length, ambito_red: d.ambitoRed,
@@ -530,6 +534,36 @@ async function buscarEventos(svc: SupabaseClient, ciudad: string, estado: string
     else if (error.code !== '23505') console.warn('[predictivo] evento', error.message);
   }
   return { encontrados: eventos.length, nuevos, fuentes: r.fuentes.length };
+}
+
+// ── Relevancia de las fechas automáticas por giro (v64) ─────────────
+async function relevanciaAlertas(svc: SupabaseClient, companyId: number, userId: string | null, empresa: any, lista: Alerta[]) {
+  const clave = claveGiro(empresa?.industry, empresa?.industry_other);
+  if (!clave || !lista.length) return { alertas: lista, costo: 0 };
+  const giro = String(empresa.industry === 'otro' ? empresa.industry_other : (GIROS[empresa.industry] ?? empresa.industry)).toLowerCase();
+  const { data: hechas } = await svc.from('event_industry_relevance').select('event_id, relevancia, reason')
+    .eq('giro', clave).in('event_id', lista.map((a) => a.evento_id));
+  const mapa = new Map<number, { relevancia: any; por_que: string | null }>((hechas ?? []).map((h: any) => [h.event_id, { relevancia: h.relevancia, por_que: h.reason }]));
+  const faltan = lista.filter((a) => !mapa.has(a.evento_id));
+  let costo = 0;
+  if (faltan.length) {
+    const contenido = `<fechas>
+${escaparDatos(faltan.map((a) => `id ${a.evento_id}: ${a.titulo} (${a.tipo}, ${a.alcance === 'ciudad' ? 'evento local' : 'nacional'})`).join('\n'))}
+</fechas>`;
+    const r = await llamar(svc, companyId, { system: sistemaRelevancia(giro), contenido, esquema: ESQUEMA_RELEVANCIA as any, maxSalida: 300 + 120 * faltan.length, userId });
+    costo = r.costo ?? 0;
+    if ('error' in r) console.warn('[predictivo] relevancia por giro', companyId, r.error);
+    else {
+      const v = validarRelevancia(r.texto, faltan.map((a) => a.evento_id));
+      const filas = [...v].map(([id, x]) => ({ event_id: id, giro: clave, relevancia: x.relevancia, reason: x.por_que }));
+      if (filas.length) {
+        const { error } = await svc.from('event_industry_relevance').upsert(filas, { onConflict: 'event_id,giro', ignoreDuplicates: true });
+        if (error) console.warn('[predictivo] guardar relevancia', error.message);
+      }
+      for (const [id, x] of v) mapa.set(id, x);
+    }
+  }
+  return { alertas: lista.map((a) => (mapa.has(a.evento_id) ? { ...a, ...mapa.get(a.evento_id) } : a)), costo };
 }
 
 // ── Fechas por tema (v63) ──────────────────────────────────────────

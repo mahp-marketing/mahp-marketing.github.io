@@ -240,3 +240,24 @@ Deno.test('Fechas por tema: tema limpio, fuente de la búsqueda, rango de 60 dí
   assertEquals(r[0].status, 'confirmado');
   assertEquals(validarFechasTema('sin json', [], hoy), []);
 });
+
+// ── Relevancia por giro (v64) ───────────────────────────────────────
+import { claveGiro, sistemaRelevancia, validarRelevancia } from './predictivo.ts';
+Deno.test('Relevancia por giro: clave del giro y validación de calificaciones', () => {
+  assertEquals(claveGiro('restaurante', null), 'restaurante');
+  assertEquals(claveGiro('otro', '  Taller  Mecánico '), 'otro:taller mecánico');
+  assertEquals(claveGiro('otro', ''), null);
+  assertEquals(claveGiro(null, 'x'), null);
+  assert(sistemaRelevancia('restaurantes').includes('"baja"'));
+  const r = validarRelevancia(JSON.stringify({ fechas: [
+    { id: 1, relevancia: 'alta', por_que: 'Cenas  navideñas' },
+    { id: 2, relevancia: 'baja', por_que: '' },
+    { id: 3, relevancia: 'nula', por_que: 'x' },       // valor inválido
+    { id: 9, relevancia: 'alta', por_que: 'x' },       // no se pidió
+    { id: 1, relevancia: 'baja', por_que: 'dup' },     // repetida
+  ] }), [1, 2, 3]);
+  assertEquals([...r.keys()], [1, 2]);
+  assertEquals(r.get(1), { relevancia: 'alta', por_que: 'Cenas navideñas' });
+  assertEquals(r.get(2)?.por_que, null);
+  assertEquals(validarRelevancia('basura', [1]).size, 0);
+});

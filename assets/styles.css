@@ -3261,6 +3261,9 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #6D28D9); out
 .pred-tema-badge { background: var(--surface-2, #eef2ff); color: var(--text-secondary); }
 .pred-tema-pq { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--text-secondary); }
 @media (max-width: 480px) { .pred-tema-fila button { flex: 1 1 100%; } }
+/* Fechas automáticas que no aplican al giro (v64) */
+.pred-noaplican { justify-self: start; font-size: 12px; }
+.pred-mini-tenue { opacity: .7; }
 .pred-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .pred-fila { display: grid; gap: 8px; padding: 12px; border: 0.5px solid var(--border); border-radius: 12px; background: var(--surface); font-size: 13px; }
 .pred-fila p { margin: 0; }

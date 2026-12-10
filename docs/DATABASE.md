@@ -245,6 +245,9 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 - **`company_topic_searches`:** bitácora de búsquedas (límite de 10 al día por empresa y caché de 24 h por tema). Solo service role.
 - **`hide_topic_event(p_id)`:** security definer; "Ocultar" para admin o director de la empresa (o super_admin).
 
+**v64 (fechas automáticas por giro):**
+- **`event_industry_relevance`** (`event_id`, `giro`) → `relevancia` (alta/media/baja) y `reason`. La IA califica cada fecha de `calendar_events` una sola vez por giro (clave: giro del catálogo u `otro:<texto>`), en la corrida diaria de `predictivo`; se reutiliza para todas las empresas del giro. Solo service role. `predictive_runs.summary.alertas[]` ahora trae `relevancia` y `por_que`.
+
 ---
 
 ## 8. Nota sobre la numeración de archivos (v1, v11)
