@@ -1,7 +1,7 @@
 # RFC-004 — Motor Inteligente de Oportunidades IA (basado en Próximas fechas)
 
 > **Fase 1: análisis de la arquitectura existente.** No incluye código.
-> Fecha: 2026-12-09. Estado: **reporte técnico, pendiente de decisiones del PO** (§8).
+> Fecha: 2026-12-09. Estado: **Fase 1 cerrada (decisiones del PO en §8) · Fase 2 aplicada (v67, §9)**.
 > Pedido del PO: motor que detecte oportunidades de contenido a partir de "Próximas fechas" y genere propuestas (FB, IG, Story, Reel, imagen IA), en 12 fases.
 
 ---
@@ -144,3 +144,111 @@ Patrón propuesto: una tabla `opportunity_jobs` (cola) + un worker por `pg_cron`
 4. **Búsqueda semántica (R4):** ¿texto completo en Postgres (sin costo nuevo, recomendado para empezar), o `pgvector` + proveedor de embeddings (nueva clave y costo mensual)?
 5. **Aprendizaje (R3):** ¿los ajustes de pesos los aprueba una persona (respeta ADR-015, recomendado) o reabrimos el ADR?
 6. **Coordinación (R6):** ¿espero a que la otra sesión termine con Predictivo antes de tocar `predictivo.js` para montar la sección?
+
+**Respuesta del PO (2026-12-09):**
+
+| Decisión | Respuesta |
+|---|---|
+| 1 | Capa sobre Predictivo |
+| 2 | Publicación = calendario + aprobación; sin trámite nuevo de Meta por ahora |
+| 3 | El score es una prioridad explicada |
+| 4 | Búsqueda de texto completo en Postgres |
+| 5 | Una persona aprueba los ajustes de pesos (ADR-015 se mantiene) |
+| 6 | No esperar: se empieza ya, con código en archivos propios |
+
+---
+
+## 9. Fase 2 — Modelo de datos (v67, aplicado 2026-12-09)
+
+**Archivos:**
+- `supabase_schema_v67.sql`
+- `supabase/functions/_shared/ai/oportunidades.ts`: dominio puro con tipos, value objects, máquina de estados y eventos de dominio.
+- `oportunidades_test.ts`: 7 pruebas. Una de ellas compara las enumeraciones con los CHECK del SQL y requiere `--allow-read`.
+
+**DDD aplicado al stack:**
+
+| Pieza | Implementación |
+|---|---|
+| Aggregate root | `opportunities`, una por (empresa, `event_key`) |
+| Entidades hijas | `opportunity_scores`, `opportunity_analyses`, `opportunity_proposals` (+ `proposal_assets`) |
+| Value objects | `score()` (entero 0–100), `validarPesos()` (factores conocidos, suma 1), `eventKey()` (`cal:`, `tema:` o `grupo:`), `Categoria` |
+| Eventos de dominio | Filas de `opportunity_jobs` con deduplicación (índice único parcial), *debounce* por tipo y reintento exponencial (`siguienteIntento`) |
+| Repositorios | Consultas con `supabase-js` en la función (Fase 3) |
+
+**Entidades pedidas → tablas:**
+
+| Entidad pedida | Tabla |
+|---|---|
+| Opportunity | `opportunities` |
+| OpportunityScore | `opportunity_scores` (+ fórmula en `opportunity_formulas`) |
+| OpportunityAnalysis | `opportunity_analyses` |
+| HistoricalPrompt | `content_generations` (v65) + `opportunity_id` + `fts`, con resultado en `generation_outcomes` |
+| MediaReference | `content_assets` (v65) con `purpose = 'inspiracion'` |
+| MediaAnalysis | `media_analyses` |
+| GeneratedProposal | `opportunity_proposals` |
+| GeneratedAsset | `proposal_assets` (rol `resultado`) |
+| EventRelevance | `event_industry_relevance` (v64, por giro) + factor `afinidad_marca` por empresa en `opportunity_scores.factors` |
+| ContentRecommendation | `opportunity_recommendations` (Top 3 del día) |
+
+**ERD**
+
+```mermaid
+erDiagram
+  companies ||--o{ opportunities : tiene
+  calendar_events |o--o{ opportunities : origina
+  company_topic_events |o--o{ opportunities : origina
+  campaigns |o--o{ opportunities : "campaña afín"
+  opportunity_formulas |o--o{ opportunity_scores : "versión"
+  opportunities ||--o{ opportunity_scores : "cálculos"
+  opportunities ||--o{ opportunity_analyses : contexto
+  opportunities ||--o{ opportunity_proposals : "por formato"
+  opportunities ||--o{ opportunity_recommendations : "top 3"
+  opportunities |o--o{ content_generations : "prompts"
+  opportunity_proposals ||--o{ proposal_assets : archivos
+  content_assets ||--o{ proposal_assets : ""
+  content_assets ||--o{ media_analyses : "análisis visual"
+  opportunity_proposals |o--o| actividades : "programada en"
+  opportunity_proposals |o--o| content_generations : "generada por"
+  content_generations ||--o| generation_outcomes : "resultado real"
+  companies ||--o{ opportunity_jobs : "eventos de dominio"
+```
+
+**Estados de una oportunidad**
+
+```mermaid
+stateDiagram-v2
+  [*] --> detectada
+  detectada --> puntuada
+  puntuada --> generando
+  generando --> propuestas_listas
+  generando --> puntuada: falla
+  propuestas_listas --> guardada
+  propuestas_listas --> aprobada
+  guardada --> aprobada
+  aprobada --> programada: actividad en calendario
+  programada --> publicada: confirmar publicación
+  aprobada --> publicada
+  detectada --> descartada
+  puntuada --> descartada
+  propuestas_listas --> descartada
+  descartada --> puntuada: restaurar
+  puntuada --> vencida: el evento terminó
+  publicada --> [*]
+  vencida --> [*]
+```
+
+**Seguridad:**
+- Las 10 tablas tienen RLS: lee la empresa (y `super_admin`); escribe solo la función con service role.
+- `opportunity_jobs` está cerrada al navegador.
+- Probado como `authenticated` con un `company_admin` real, en una transacción revertida y con `statement_timeout` de 8 s:
+  - leer oportunidades y la fórmula global: permitido;
+  - insertar oportunidades, leer la cola y modificar `content_generations`: bloqueado.
+
+**Índices:**
+- Por empresa y estado, y por empresa y score.
+- Cola por (`status`, `run_after`), más un índice único parcial que deduplica.
+- GIN en `content_generations.fts`.
+
+**Fórmula global v1** (activa): afinidad con la marca 0.20, afinidad con campañas 0.15, rendimiento 0.15, estacionalidad 0.15, tendencia 0.10, interacción 0.10, conversión 0.05, campañas similares 0.05, eventos similares 0.05.
+- Un factor sin datos no se inventa: la Fase 4 lo marca en `missing` y reparte su peso entre los demás.
+- Una fórmula nueva entra como `propuesta` y solo se activa con aprobación de una persona.

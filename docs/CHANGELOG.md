@@ -10,6 +10,13 @@
 
 ---
 
+## 2026-12-09 — Producto: Motor de Oportunidades IA, fases 1 y 2 (v67)
+
+- RFC-004: análisis de arquitectura (Fase 1). El PO decidió construirlo como capa sobre Predictivo; publicar vía calendario + aprobación; presentar el score como prioridad explicada; usar búsqueda de texto en Postgres; y que una persona apruebe los ajustes de pesos.
+- Fase 2, modelo de datos (`supabase_schema_v67.sql`, aplicado): 10 tablas nuevas (oportunidad, scores, análisis, fórmulas, propuestas, archivos, top 3, cola de eventos, análisis visual y resultado de prompts) y 3 columnas en tablas de Contenido IA.
+- Dominio puro en `_shared/ai/oportunidades.ts`: categorías, estados y su máquina de transiciones, value objects (score, pesos, `event_key`) y eventos de dominio con deduplicación, *debounce* y reintentos. 7 pruebas.
+- Sin cambios visibles todavía: la sección 🔥 Oportunidades IA llega en la Fase 9.
+
 ## 2026-12-09 — Producto: objetivo escrito en Sugerencias de campañas
 
 - PO: además de los 10 objetivos del motor, el negocio puede elegir **✍️ Escribir mi objetivo…** y poner uno específico (p. ej. "llenar el local los martes", "más reseñas en Google").

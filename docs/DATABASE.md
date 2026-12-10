@@ -261,6 +261,18 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 - **Bucket `contenido-ia`:** privado, 50 MB por archivo. Lee la empresa; suben admin, director y collaborator; borran admin, director o el dueño del archivo.
 - **`ai_usage.use_case`** agrega `contenido_ia`.
 
+**v67 (Motor de Oportunidades IA, `docs/RFC-004-MOTOR-OPORTUNIDADES-IA.md` §9):**
+- **`opportunities`** (aggregate root): una por empresa y `event_key` (`cal:<id>`, `tema:<id>` o `grupo:<texto>|<fecha>`), con origen en `calendar_events` o `company_topic_events`. Lleva categoría (8), tipo, fechas, alcance, estado (10, máquina en `_shared/ai/oportunidades.ts`), `score` y `score_id` (último cálculo), campaña afín y disparador.
+- **`opportunity_scores`:** cada cálculo, con `factors` jsonb (valor, peso, aporte y evidencia), `reasons`, `missing` (factores sin datos) y versión de la fórmula.
+- **`opportunity_formulas`:** pesos configurables, globales (`company_id` null) o por empresa. Una sola activa por ámbito; los ajustes entran como `propuesta` y los aprueba una persona (ADR-015). La v1 global se siembra en la migración.
+- **`opportunity_analyses`**, **`opportunity_proposals`** (formato facebook, instagram, story, reel o imagen_ia; versión, contenido, estado y ligas a `content_generations` y `actividades`), **`proposal_assets`**, **`opportunity_recommendations`** (top 3 por día), **`media_analyses`** (análisis visual estructurado por versión del activo) y **`generation_outcomes`** (resultado real de un prompt).
+- **`opportunity_jobs`:** cola de eventos de dominio con los 8 disparadores. Un índice único parcial deja un solo trabajo vivo por empresa y clave. Solo service role.
+- Columnas nuevas:
+  - `content_assets.purpose` (`material` o `inspiracion`; el cliente puede actualizarla);
+  - `content_generations.opportunity_id`;
+  - `content_generations.fts` (generada, con índice GIN).
+- RLS: todas las tablas nuevas las lee la empresa y las escribe solo la función. Probado como `authenticated`.
+
 ---
 
 ## 8. Nota sobre la numeración de archivos (v1, v11)
