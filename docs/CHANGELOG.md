@@ -10,6 +10,15 @@
 
 ---
 
+## 2026-12-11 — Producto: congruencia con el evento en imágenes y videos (RFC-005 §14)
+
+Reporte del PO: un video de referencia con banderas de béisbol terminó en una oportunidad de la NBA, el fondo era de fútbol y no salió el logo.
+- Claude ahora **ve** las fotos del material ("Foto 0", "Foto 1"…; las de más de 3.5 MB solo se cuentan) en `diseno` y `guion`, y tiene una regla de congruencia: no usa fotos de otro evento, deporte, banderas o equipos que no correspondan a la oportunidad.
+- Plantillas nuevas `basquetbol` (duela y aro) y `beisbol` (diamante). `partido` queda solo para fútbol; los otros deportes usan `evento`.
+- FLUX: `reglaEvento` ancla la imagen al título y la categoría de la oportunidad, y la inspiración ya no puede heredar banderas, equipos, deporte, marcadores ni fechas.
+- Video animado: aviso «No encontramos tu logo» con «⬆️ Subir logo» (se guarda en ⭐ marca como «logo»). Imagen IA muestra un consejo cuando no hay logo.
+- Arreglo: los botones de las tarjetas (Grabar video, Descargar, Enviar a Calendario, Agregar a Campaña) no tenían color de texto.
+
 ## 2026-12-10 — Producto: video igual a una referencia (RFC-005 §13)
 
 - Reel: botón «📼 Igual a un video de referencia». En el diálogo del video animado, el usuario sube un video o lo elige de la Biblioteca MAHP; el navegador toma 6 escenas a intervalos iguales (JPEG ≤768 px) y `video-animado` (`guion`) se las pasa a Claude como imágenes dentro de `<video_referencia>`.

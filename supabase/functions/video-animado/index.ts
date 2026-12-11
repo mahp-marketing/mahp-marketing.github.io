@@ -83,16 +83,51 @@ async function contexto(svc: SupabaseClient, s: Sesion, body: any, formato: 'ree
 }
 
 // Una llamada a Claude con salida JSON, cobrada al presupuesto de IA de la empresa (use_case 'video_animado').
-const TOKENS_POR_IMAGEN = 1600;   // estimación holgada para la reserva (imágenes de ≤768 px)
+const TOKENS_POR_IMAGEN = 1600;
+const MAX_BYTES_FOTO = 3_500_000;   // fotos más pesadas no se muestran a Claude (solo se cuentan)
+type Img = { media_type: 'image/jpeg' | 'image/png' | 'image/webp'; data: string };
 
-async function pedirAClaude(svc: SupabaseClient, s: Sesion, sistema: string, esquema: unknown, maxSalida: number, texto: string, negativa: string, imagenes: string[] = []) {
+const aBase64 = (b: Uint8Array) => { let t = ''; for (let i = 0; i < b.length; i += 0x8000) t += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(t); };
+
+/** Descarga las fotos del material para que Claude vea qué muestran (en el orden de foto_ids). */
+async function fotosParaClaude(svc: SupabaseClient, companyId: number, ids: number[]): Promise<(Img | null)[]> {
+  if (!ids.length) return [];
+  const { data } = await svc.from('content_assets').select('id, storage_path, mime_type').eq('company_id', companyId).in('id', ids);
+  const porId = new Map((data ?? []).map((a: any) => [a.id, a]));
+  return await Promise.all(ids.map(async (id) => {
+    const a: any = porId.get(id);
+    const tipo = String(a?.mime_type ?? '');
+    if (!a?.storage_path || !/^image\/(jpeg|png|webp)$/.test(tipo)) return null;
+    const { data: blob } = await svc.storage.from(BUCKET).download(a.storage_path);
+    if (!blob || blob.size > MAX_BYTES_FOTO) return null;
+    return { media_type: tipo as Img['media_type'], data: aBase64(new Uint8Array(await blob.arrayBuffer())) };
+  }));
+}
+
+/** Bloques de imagen: escenas del video de referencia y fotos del material, cada grupo con su etiqueta. */
+function bloquesImagen(referencia: string[], fotos: (Img | null)[]) {
+  const b: any[] = [];
+  if (referencia.length) {
+    b.push({ type: 'text', text: `<video_referencia>\nEscenas del video de referencia, en orden (${referencia.length}):` });
+    for (const data of referencia) b.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } });
+    b.push({ type: 'text', text: '</video_referencia>' });
+  }
+  fotos.forEach((f, i) => {
+    if (!f) return;
+    b.push({ type: 'text', text: `Foto ${i} del material:` });
+    b.push({ type: 'image', source: { type: 'base64', ...f } });
+  });
+  return b;
+}   // estimación holgada para la reserva (imágenes de ≤768 px)
+
+async function pedirAClaude(svc: SupabaseClient, s: Sesion, sistema: string, esquema: unknown, maxSalida: number, texto: string, negativa: string, imagenes: any[] = []) {
   const ledger = new SupabaseLedger(svc);
   const limites = await ledger.limits(s.companyId);
   if (!limites || limites.suspended) throw new ErrorNegocio('La IA está suspendida para esta empresa.', 503);
   const modelo: ModelConfig = limites.defaultModel;
   const reserva = await ledger.reserve({
     companyId: s.companyId, useCase: 'video_animado', modelId: modelo.modelId, userId: s.userId,
-    estCostUsd: costoMaximoUsd(modelo, estimarTokens(sistema + texto) + imagenes.length * TOKENS_POR_IMAGEN, maxSalida + modelo.reasoningAllowance),
+    estCostUsd: costoMaximoUsd(modelo, estimarTokens(sistema + texto) + imagenes.filter((b) => b.type === 'image').length * TOKENS_POR_IMAGEN, maxSalida + modelo.reasoningAllowance),
   });
   if (reserva.usageId === null) throw new ErrorNegocio('Se agotó el presupuesto de IA de hoy.', 402);
   const inicio = Date.now();
@@ -102,13 +137,7 @@ async function pedirAClaude(svc: SupabaseClient, s: Sesion, sistema: string, esq
       model: modelo.modelId, max_tokens: maxSalida + modelo.reasoningAllowance, system: sistema,
       messages: [{
         role: 'user',
-        content: imagenes.length
-          ? [
-            { type: 'text', text: `<video_referencia>\nEscenas del video de referencia, en orden (${imagenes.length}):` },
-            ...imagenes.map((data) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data } })),
-            { type: 'text', text: `</video_referencia>\n${texto}` },
-          ]
-          : texto,
+        content: imagenes.length ? [...imagenes, { type: 'text', text: texto }] : texto,
       }],
       ...(modelo.reasoningAllowance > 0 ? {} : { thinking: { type: 'disabled' as const } }),
       output_config: { effort: 'low', format: { type: 'json_schema' as const, schema: esquema as Record<string, unknown> } },
@@ -142,7 +171,8 @@ async function guion(svc: SupabaseClient, s: Sesion, body: any) {
     `<material>\nLogo disponible: ${c.logo ? 'sí' : 'no'}\nFotos disponibles: ${c.fotos.length}\n</material>`,
     ref ? `<referencia_info>\nEl video de referencia dura ${ref.segundos || 'unos'} segundos; se muestran ${ref.escenas.length} escenas tomadas a intervalos iguales.\n</referencia_info>` : '',
   ].filter(Boolean).join('\n');
-  const { salida, modelo, costo } = await pedirAClaude(svc, s, SISTEMA_GUION, ESQUEMA_GUION, MAX_SALIDA_GUION, texto, 'La IA no puede ayudar con este video.', ref?.escenas ?? []);
+  const { salida, modelo, costo } = await pedirAClaude(svc, s, SISTEMA_GUION, ESQUEMA_GUION, MAX_SALIDA_GUION, texto, 'La IA no puede ayudar con este video.',
+    bloquesImagen(ref?.escenas ?? [], await fotosParaClaude(svc, s.companyId, c.fotos)));
   let g;
   try { g = validarGuion(salida, { fotos: c.fotos.length, hayLogo: Boolean(c.logo) }); } catch (e) {
     log('guion_invalido', { companyId: s.companyId, error: (e as Error).message }, 'error');
@@ -174,7 +204,8 @@ async function diseno(svc: SupabaseClient, s: Sesion, body: any) {
     c.instrucciones ? `<instrucciones>\n${escaparDatos(c.instrucciones)}\n</instrucciones>` : '',
     `<material>\nTamaño: ${medidas[tamano]}\nLogo disponible: ${c.logo ? 'sí' : 'no'}\nFotos disponibles: ${c.fotos.length}\n</material>`,
   ].filter(Boolean).join('\n');
-  const { salida, modelo, costo } = await pedirAClaude(svc, s, SISTEMA_DISENO, ESQUEMA_DISENO, MAX_SALIDA_DISENO, texto, 'La IA no puede ayudar con esta imagen.');
+  const { salida, modelo, costo } = await pedirAClaude(svc, s, SISTEMA_DISENO, ESQUEMA_DISENO, MAX_SALIDA_DISENO, texto, 'La IA no puede ayudar con esta imagen.',
+    bloquesImagen([], await fotosParaClaude(svc, s.companyId, c.fotos)));
   let d;
   try { d = validarDiseno(salida, { fotos: c.fotos.length, hayLogo: Boolean(c.logo) }); } catch (e) {
     log('diseno_invalido', { companyId: s.companyId, error: (e as Error).message }, 'error');

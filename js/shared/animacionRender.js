@@ -81,6 +81,50 @@ export function fondo(ctx, W, H, g, t) {
     ctx.beginPath(); ctx.ellipse(W / 2, top + (H - top) * 0.45, W * 0.22, (H - top) * 0.18, 0, 0, Math.PI * 2); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, top + (H - top) * 0.45); ctx.lineTo(W, top + (H - top) * 0.45); ctx.stroke();
     ctx.fillStyle = c.primario; ctx.fillRect(0, top - 10, W, 10);
+  } else if (g.plantilla === 'basquetbol') {
+    // Arena: gradas oscuras con luces y duela de madera con líneas, aro y llave pintada.
+    const gr = ctx.createLinearGradient(0, 0, 0, H * 0.55);
+    gr.addColorStop(0, '#05070f'); gr.addColorStop(1, c.fondo);
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+    for (let i = 0; i < 60; i++) {
+      const x = (i * 173.1) % W, y = H * 0.12 + ((i * 61.7) % (H * 0.3));
+      ctx.fillStyle = `rgba(255,255,255,${0.2 + 0.55 * Math.abs(Math.sin(t * 2.2 + i))})`; ctx.fillRect(x, y, 3, 3);
+    }
+    const top = H * 0.58;
+    for (let i = 0; i < 14; i++) { ctx.fillStyle = i % 2 ? '#c98b4a' : '#d39a5a'; ctx.fillRect(i * W / 14, top, W / 14 + 1, H - top); }
+    ctx.fillStyle = 'rgba(0,0,0,.12)'; for (let y = top; y < H; y += 46) ctx.fillRect(0, y, W, 2);
+    const cx = W / 2;
+    ctx.fillStyle = c.primario + 'cc'; ctx.fillRect(cx - W * 0.16, top, W * 0.32, (H - top) * 0.55);
+    ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 6;
+    ctx.strokeRect(cx - W * 0.16, top, W * 0.32, (H - top) * 0.55);
+    ctx.beginPath(); ctx.ellipse(cx, top + (H - top) * 0.55, W * 0.16, (H - top) * 0.16, 0, 0, Math.PI); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(cx, top, W * 0.44, (H - top) * 0.85, 0, 0, Math.PI); ctx.stroke();
+    // aro y tablero
+    ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fillRect(cx - W * 0.09, top - H * 0.13, W * 0.18, H * 0.09);
+    ctx.strokeStyle = c.primario; ctx.lineWidth = 5; ctx.strokeRect(cx - W * 0.04, top - H * 0.1, W * 0.08, H * 0.05);
+    ctx.strokeStyle = '#f97316'; ctx.lineWidth = 7; ctx.beginPath(); ctx.ellipse(cx, top - H * 0.035, W * 0.05, H * 0.008, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 2;
+    for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(cx + i * W * 0.02, top - H * 0.035); ctx.lineTo(cx + i * W * 0.012, top + H * 0.01); ctx.stroke(); }
+  } else if (g.plantilla === 'beisbol') {
+    // Estadio de noche: cielo, luces, jardín con franjas y diamante de tierra con bases.
+    const cielo = ctx.createLinearGradient(0, 0, 0, H * 0.5);
+    cielo.addColorStop(0, '#040814'); cielo.addColorStop(1, c.fondo);
+    ctx.fillStyle = cielo; ctx.fillRect(0, 0, W, H);
+    for (let i = 0; i < 70; i++) {
+      const x = (i * 157.3) % W, y = H * 0.3 + ((i * 89.7) % (H * 0.16));
+      ctx.fillStyle = `rgba(255,255,255,${0.25 + 0.6 * Math.abs(Math.sin(t * 2 + i))})`; ctx.fillRect(x, y, 3, 3);
+    }
+    const top = H * 0.5;
+    for (let i = 0; i < 10; i++) { ctx.fillStyle = i % 2 ? '#1f7a33' : '#27913f'; ctx.fillRect(0, top + i * (H - top) / 10, W, (H - top) / 10 + 1); }
+    ctx.fillStyle = c.primario; ctx.fillRect(0, top - 12, W, 12);
+    const cx = W / 2, by = H * 0.97, r = Math.min(W * 0.36, (H - top) * 0.55);
+    ctx.fillStyle = '#b5703c';
+    ctx.beginPath(); ctx.moveTo(cx, by); ctx.lineTo(cx + r, by - r); ctx.lineTo(cx, by - 2 * r); ctx.lineTo(cx - r, by - r); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#27913f';
+    ctx.beginPath(); ctx.moveTo(cx, by - r * 0.3); ctx.lineTo(cx + r * 0.7, by - r); ctx.lineTo(cx, by - r * 1.7); ctx.lineTo(cx - r * 0.7, by - r); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    for (const [x, y] of [[cx, by - 6], [cx + r, by - r], [cx, by - 2 * r], [cx - r, by - r]]) { ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 4); ctx.fillRect(-14, -14, 28, 28); ctx.restore(); }
+    ctx.fillStyle = '#b5703c'; ctx.beginPath(); ctx.arc(cx, by - r, r * 0.12, 0, Math.PI * 2); ctx.fill();
   } else if (g.plantilla === 'evento') {
     ctx.fillStyle = c.fondo; ctx.fillRect(0, 0, W, H);
     for (let i = 0; i < 24; i++) {

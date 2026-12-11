@@ -577,7 +577,9 @@ async function clic(e, raiz) {
       const direccion = (raiz.querySelector(`[data-med-prompt="${prop}"]`)?.value ?? '').trim();
       return conOcupado(`gi-${prop}-${t}`, b, async () => {
         b.innerHTML = '⏳ Claude diseña tu imagen…';
-        const g = await disenar({ tamano: t, direccion, proposal_id: prop, ...(await materialDe(String(prop))) });
+        const mat = await materialDe(String(prop));
+        if (!mat.logo_id) showToast('Consejo: sube tu logo en ⭐ Biblioteca de marca con el nombre «logo» para que salga en tus diseños.');
+        const g = await disenar({ tamano: t, direccion, proposal_id: prop, ...mat });
         await verDiseno(g);
       });
     }
@@ -728,7 +730,8 @@ async function dialogoAnimado({ prop = null, opp = null, instruccionesIniciales 
       <span data-a="ref">${pintarRef()}</span>
       <span><button type="button" class="cx-link-btn" data-a="ref-subir">⬆️ Subir video</button> · <button type="button" class="cx-link-btn" data-a="ref-biblioteca">📚 De la Biblioteca MAHP</button></span>
       <p class="cx-mute">Claude copia su estructura, ritmo, estilo de textos y colores, pero con los datos de esta oportunidad. Nunca copia logos, marcas ni precios de otros.</p></div>
-    <div class="med-campo"><strong>Logo</strong> <span data-a="logo">${miniatura(logo)}</span> <button type="button" class="cx-link-btn" data-a="elegir-logo">Cambiar</button></div>
+    <div class="med-campo"><strong>Logo</strong> <span data-a="logo">${miniatura(logo)}</span> <button type="button" class="cx-link-btn" data-a="elegir-logo">Cambiar</button> · <button type="button" class="cx-link-btn" data-a="subir-logo">⬆️ Subir logo</button></div>
+    <p class="med-aviso" data-a="aviso-logo" ${logo ? 'hidden' : ''}>⚠️ No encontramos tu logo. Súbelo aquí (PNG con fondo transparente es ideal): se guarda en tu ⭐ Biblioteca de marca como «logo» y se usará solo en todos tus videos e imágenes. MAHP no puede recortarlo de un video.</p>
     <div class="med-campo"><strong>Fotos</strong> <span data-a="fotos">${fotos.map(miniatura).join('') || '<span class="cx-mute">Ninguna</span>'}</span> <button type="button" class="cx-link-btn" data-a="elegir-fotos">Cambiar</button></div>
     <label>Instrucciones (opcional)<textarea class="med-txt" rows="3" maxlength="1000" placeholder="Ej.: promo de botanas de mariscos y precios especiales durante el partido">${s(instruccionesIniciales)}</textarea></label>
     <div class="modal-botones"><button type="button" class="modal-btn-cancelar">Cancelar</button><button type="button" class="modal-btn-aceptar">Crear guion</button></div>`);
@@ -736,8 +739,20 @@ async function dialogoAnimado({ prop = null, opp = null, instruccionesIniciales 
     if (e.target.closest('.modal-btn-cancelar') || e.target === ov) { ov.remove(); return; }
     if (e.target.closest('[data-a="elegir-logo"]')) {
       const xs = await elegirImagenes({ max: 1, titulo: 'Logo del negocio' });
-      if (xs) { logo = xs[0] ?? null; ov.querySelector('[data-a="logo"]').innerHTML = miniatura(logo); }
+      if (xs) { logo = xs[0] ?? null; ov.querySelector('[data-a="logo"]').innerHTML = miniatura(logo); ov.querySelector('[data-a="aviso-logo"]').hidden = Boolean(logo); }
       return;
+    }
+    const bLogo = e.target.closest('[data-a="subir-logo"]');
+    if (bLogo) {
+      const f = await elegirArchivo();
+      if (!f) return;
+      return conOcupado('subir-logo', bLogo, async () => {
+        const ext = f.type === 'image/png' ? 'png' : f.type === 'image/webp' ? 'webp' : 'jpg';
+        logo = await subirImagen(new File([f], `logo.${ext}`, { type: f.type }), 'marca');
+        ov.querySelector('[data-a="logo"]').innerHTML = miniatura(logo);
+        ov.querySelector('[data-a="aviso-logo"]').hidden = true;
+        showToast('Logo guardado en tu Biblioteca de marca');
+      });
     }
     if (e.target.closest('[data-a="elegir-fotos"]')) {
       const xs = await elegirImagenes({ max: 4, titulo: 'Fotos del negocio', preseleccion: fotos.map(x => x.id) });

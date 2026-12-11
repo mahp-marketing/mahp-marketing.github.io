@@ -222,3 +222,7 @@ Combinación: «Poner textos con Claude» sobre una foto FLUX manda esa foto com
 
 Pedido del PO: subir un video (o elegirlo de la biblioteca) para que MAHP haga uno igual con los datos de la oportunidad, como lo hacía a mano en la app de Claude. Claude no recibe video: el navegador toma 6 escenas a intervalos iguales y Claude las ve como imágenes (≈+US$0.02 por guion). El resultado usa las plantillas del render animado, así que reproduce estructura, ritmo, textos y colores, no la filmación original. Si es video propio, sus escenas pueden usarse como fotos.
 
+## 14. Congruencia con el evento (2026-12-11)
+
+Causa del reporte del PO: Claude solo sabía *cuántas* fotos había, no qué mostraban; había un solo fondo deportivo (fútbol), y la inspiración de FLUX podía heredar el contenido de otro evento. Arreglos: visión de las fotos del material, regla de congruencia en `SISTEMA_GUION` y `SISTEMA_DISENO`, plantillas `basquetbol` y `beisbol`, y `reglaEvento` en FLUX. El logo no se recorta de los videos: se pide subirlo una vez a la Biblioteca de marca.
+

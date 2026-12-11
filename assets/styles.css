@@ -3965,7 +3965,7 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 .med-tag { font-weight: 600; }
 .med-prompt { margin: 4px 0; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
 .med-acc { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 8px; }
-.med-acc button { border: 1px solid var(--border); background: var(--surface-2); border-radius: 999px; padding: 4px 8px; font-size: 12px; cursor: pointer; min-height: 32px; }
+.med-acc button { border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary); border-radius: 999px; padding: 4px 8px; font-size: 12px; cursor: pointer; min-height: 32px; }
 .med-hint { margin: 8px 0 0; font-size: 13px; }
 .med-reel { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
 .med-reel-acc { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -4011,4 +4011,4 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 .med-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .cx-pick video { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: #0f172a; }
 [data-med-vgal] > p { grid-column: 1 / -1; }
-
+.med-aviso { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: #fffbeb; color: #92400e; font-size: 12px; }
