@@ -15,7 +15,7 @@
 Reporte del PO: un video de referencia con banderas de béisbol terminó en una oportunidad de la NBA, el fondo era de fútbol y no salió el logo.
 - Claude ahora **ve** las fotos del material ("Foto 0", "Foto 1"…; las de más de 3.5 MB solo se cuentan) en `diseno` y `guion`, y tiene una regla de congruencia: no usa fotos de otro evento, deporte, banderas o equipos que no correspondan a la oportunidad.
 - Plantillas nuevas `basquetbol` (duela y aro) y `beisbol` (diamante). `partido` queda solo para fútbol; los otros deportes usan `evento`.
-- FLUX: `reglaEvento` ancla la imagen al título y la categoría de la oportunidad, y la inspiración ya no puede heredar banderas, equipos, deporte, marcadores ni fechas.
+- FLUX sin cambios: a petición del PO se descartó la regla que ataba la imagen al evento (la inspiración se sigue usando libremente).
 - Video animado: aviso «No encontramos tu logo» con «⬆️ Subir logo» (se guarda en ⭐ marca como «logo»). Imagen IA muestra un consejo cuando no hay logo.
 - Arreglo: los botones de las tarjetas (Grabar video, Descargar, Enviar a Calendario, Agregar a Campaña) no tenían color de texto.
 

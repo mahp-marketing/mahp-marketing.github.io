@@ -113,12 +113,3 @@ Deno.test('firma del webhook: válida, alterada, vieja y sin encabezados', async
   assertEquals((await verificarFirma({ ...h, firma: null }, bytes, llaves, ahora)).ok, false);
   assertEquals((await verificarFirma({ ...h, firma: 'zz' }, bytes, llaves, ahora)).ok, false);
 });
-
-Deno.test('evento: ancla la imagen al evento y prohíbe heredar banderas o deporte de la inspiración', () => {
-  const p = pedidoImagen({ prompt: 'seafood snack on a table', tamano: 'feed', refs: [{ url: 'https://x/a.jpg', marca: false }], evento: 'NBA: Lakers vs Celtics <b>\n' });
-  const txt = String(p.input.prompt);
-  assert(txt.includes('NBA: Lakers vs Celtics b'));
-  assert(txt.includes('flags, teams, sport'));
-  assertEquals(String(pedidoImagen({ prompt: 'x', tamano: 'feed', refs: [] }).input.prompt).includes('must clearly match'), false);
-});
-

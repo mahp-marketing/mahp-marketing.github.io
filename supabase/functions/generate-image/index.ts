@@ -23,17 +23,7 @@ Deno.serve(async (req) => {
     const firmados = await assetsFirmados(svc, s.companyId, todos);
     // La imagen que se ajusta se trata como propia: se conserva fiel.
     const refs: Referencia[] = firmados.map((a) => ({ url: a.url, marca: a.marca || a.id === base }));
-    // Evento de la oportunidad (por la propuesta o directo): ancla deporte y contexto de la imagen.
-    let oppId = Number(body.opportunity_id) > 0 ? Number(body.opportunity_id) : null;
-    if (!oppId && Number(body.proposal_id) > 0) {
-      const { data: p } = await svc.from('opportunity_proposals').select('opportunity_id').eq('id', Number(body.proposal_id)).eq('company_id', s.companyId).maybeSingle();
-      oppId = p?.opportunity_id ?? null;
-    }
-    const { data: opp } = oppId
-      ? await svc.from('opportunities').select('title, category').eq('id', oppId).eq('company_id', s.companyId).maybeSingle()
-      : { data: null };
-    const evento = opp ? [opp.title, opp.category].filter(Boolean).join(' · ') : null;
-    const pedido = pedidoImagen({ prompt: body.prompt, tamano: body.tamano, refs, evento });
+    const pedido = pedidoImagen({ prompt: body.prompt, tamano: body.tamano, refs });
     const gen = await encolar(svc, s, 'imagen', pedido, {
       prompt: String(body.prompt).trim(), tamano: body.tamano, referencias: todos,
       proposal_id: Number(body.proposal_id) > 0 ? Number(body.proposal_id) : null,

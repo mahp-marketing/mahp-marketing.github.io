@@ -54,19 +54,13 @@ export function reglasReferencias(refs: Referencia[]): string {
   if (!refs.length) return '';
   const partes = refs.map((r, i) => r.marca
     ? `Image ${i + 1} is the brand's own asset: keep its logo, product and colors faithful.`
-    : `Image ${i + 1} is inspiration only: borrow mood, palette and composition, never copy its logos, text, people, flags, teams, sport, scores, dates or exact layout.`);
+    : `Image ${i + 1} is inspiration only: borrow mood, palette and composition, never copy its logos, text, people or exact layout.`);
   return ` ${partes.join(' ')}`;
 }
 
 const REGLA_BASE = ' No third-party logos or trademarks, no real recognizable people, no watermarks.';
 
-/** Ancla la imagen al evento de la oportunidad (deporte, equipos y contexto) para que no herede los de la inspiración. */
-export function reglaEvento(evento?: string | null): string {
-  const e = String(evento ?? '').replace(/[\r\n<>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
-  return e ? ` The image must clearly match this event: "${e}". Sport, venue, flags, team colors and every visual element must be consistent with it.` : '';
-}
-
-export function pedidoImagen(o: { prompt: string; tamano: Tamano; refs: Referencia[]; semilla?: number; evento?: string | null }): Pedido {
+export function pedidoImagen(o: { prompt: string; tamano: Tamano; refs: Referencia[]; semilla?: number }): Pedido {
   const prompt = limpiarPrompt(o.prompt);
   if (!esTamano(o.tamano)) throw new PedidoInvalido('Tamaño no válido.');
   if (o.refs.length > MAX_REFERENCIAS) throw new PedidoInvalido(`Máximo ${MAX_REFERENCIAS} imágenes de inspiración.`);
@@ -75,7 +69,7 @@ export function pedidoImagen(o: { prompt: string; tamano: Tamano; refs: Referenc
     ? ' No other brands\' logos, no real recognizable people, no watermarks.'
     : REGLA_BASE;
   const input: Record<string, unknown> = {
-    prompt: (prompt + reglaEvento(o.evento) + reglasReferencias(o.refs) + base).slice(0, MAX_PROMPT + 1100),
+    prompt: (prompt + reglasReferencias(o.refs) + base).slice(0, MAX_PROMPT + 800),
     aspect_ratio: TAMANOS[o.tamano].proporcion,
     num_images: 1,
     output_format: 'jpeg',

@@ -224,5 +224,5 @@ Pedido del PO: subir un video (o elegirlo de la biblioteca) para que MAHP haga u
 
 ## 14. Congruencia con el evento (2026-12-11)
 
-Causa del reporte del PO: Claude solo sabía *cuántas* fotos había, no qué mostraban; había un solo fondo deportivo (fútbol), y la inspiración de FLUX podía heredar el contenido de otro evento. Arreglos: visión de las fotos del material, regla de congruencia en `SISTEMA_GUION` y `SISTEMA_DISENO`, plantillas `basquetbol` y `beisbol`, y `reglaEvento` en FLUX. El logo no se recorta de los videos: se pide subirlo una vez a la Biblioteca de marca.
+Causa del reporte del PO: Claude solo sabía *cuántas* fotos había, no qué mostraban; había un solo fondo deportivo (fútbol), y la inspiración de FLUX podía heredar el contenido de otro evento. Arreglos: visión de las fotos del material, regla de congruencia en `SISTEMA_GUION` y `SISTEMA_DISENO`, plantillas `basquetbol` y `beisbol`. El PO pidió **no** atar FLUX al evento: la inspiración de FLUX se usa libremente. El logo no se recorta de los videos: se pide subirlo una vez a la Biblioteca de marca.
 
