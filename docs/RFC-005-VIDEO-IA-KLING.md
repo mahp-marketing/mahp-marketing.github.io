@@ -195,3 +195,13 @@ El PO pidió en la misma fecha imágenes y videos reales en Contenido IA y el **
 
 - fal.ai, páginas de modelo: [Kling 2.6 Pro](https://fal.ai/models/fal-ai/kling-video/v2.6/pro/image-to-video), [Kling 4.0](https://fal.ai/models/fal-ai/kling-video/v4/image-to-video/llms.txt), [Kling 2.1 Pro](https://fal.ai/models/fal-ai/kling-video/v2.1/pro/image-to-video/llms.txt), [Kling O3 4K](https://fal.ai/models/fal-ai/kling-video/o3/4k/image-to-video/playground), [guía Kling API](https://fal.ai/learn/tools/kling-api)
 - Comparativas: [AIReiter](https://aireiter.com/blog/kling-api-pricing), [Developers Digest](https://www.developersdigest.tech/models/video-generation/kling), [Runway API pricing](https://docs.dev.runwayml.com/guides/pricing/)
+
+## 11. Cambio de rumbo: solo Claude + navegador (2026-12-10)
+
+El PO decidió no usar fal.ai: «Claude Opus 5.5 (el modelo del motor) + render en navegador, US$0.15–0.20».
+
+- **Imagen:** Claude no crea fotos; diseña la pieza completa (composición, textos, fecha exacta de la oportunidad, colores de marca, equipos con nombre y colores, CTA) en un JSON validado por `validarDiseno` (`_shared/media/diseno.ts`). El navegador la dibuja al tamaño exacto con el logo y las fotos reales del negocio (`js/shared/disenoRender.js`) y la sube como PNG.
+- **Video:** el video animado (§10) sigue igual. Kling queda fuera de la interfaz.
+- **Costo:** solo Claude, ~US$0.10 por imagen y ~US$0.15 por video, al presupuesto de IA de la empresa (`ai_usage` use_case `video_animado`). Límite común: 20 diseños y videos por empresa cada 24 h. La cuota mensual de v69 (`media_quotas`) ya no se consume.
+- **Pendiente del PO:** decidir si se borran `generate-image`, `generate-video`, `media-webhook`, el cron `media-barrido` y el secreto `FAL_KEY` (si se creó).
+

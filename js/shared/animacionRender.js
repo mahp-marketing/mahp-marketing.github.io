@@ -3,8 +3,8 @@
 // Todo pasa en el navegador: sin costo de render. Formato: MP4 si el navegador lo permite, si no WebM.
 // Los equipos se dibujan solo con su nombre y colores (nunca escudos oficiales: son marcas registradas).
 
-const FUENTE_TITULO = '"Impact", "Anton", "Arial Black", system-ui, sans-serif';
-const FUENTE_TEXTO = '"Segoe UI", system-ui, -apple-system, sans-serif';
+export const FUENTE_TITULO = '"Impact", "Anton", "Arial Black", system-ui, sans-serif';
+export const FUENTE_TEXTO = '"Segoe UI", system-ui, -apple-system, sans-serif';
 const ENTRADA = 0.45;   // s de animación de entrada
 const SALIDA = 0.3;     // s de fundido de salida
 
@@ -22,7 +22,7 @@ export function formatoGrabacion() {
 }
 
 /** Carga una imagen sin "ensuciar" el canvas (fetch con CORS → ImageBitmap). */
-async function cargar(url) {
+export async function cargar(url) {
   if (!url) return null;
   try {
     const r = await fetch(url, { mode: 'cors' });
@@ -31,19 +31,19 @@ async function cargar(url) {
   } catch { return null; }
 }
 
-function cubrir(ctx, img, x, y, w, h, zoom = 1) {
+export function cubrir(ctx, img, x, y, w, h, zoom = 1) {
   const r = Math.max(w / img.width, h / img.height) * zoom;
   const iw = img.width * r, ih = img.height * r;
   ctx.drawImage(img, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
 }
 
-function contener(ctx, img, cx, cy, maxW, maxH, escala = 1) {
+export function contener(ctx, img, cx, cy, maxW, maxH, escala = 1) {
   const r = Math.min(maxW / img.width, maxH / img.height) * escala;
   const iw = img.width * r, ih = img.height * r;
   ctx.drawImage(img, cx - iw / 2, cy - ih / 2, iw, ih);
 }
 
-function texto(ctx, t, x, y, { tam, max, color, fuente = FUENTE_TITULO, sombra = true, peso = '' }) {
+export function texto(ctx, t, x, y, { tam, max, color, fuente = FUENTE_TITULO, sombra = true, peso = '' }) {
   if (!t) return;
   let s = tam;
   ctx.font = `${peso} ${s}px ${fuente}`;
@@ -55,14 +55,14 @@ function texto(ctx, t, x, y, { tam, max, color, fuente = FUENTE_TITULO, sombra =
   ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
 }
 
-function rectRedondo(ctx, x, y, w, h, r) {
+export function rectRedondo(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
 // ── Fondos por plantilla ──────────────────────────────────────────
-function fondo(ctx, W, H, g, t) {
+export function fondo(ctx, W, H, g, t) {
   const c = g.colores;
   if (g.plantilla === 'partido') {
     const cielo = ctx.createLinearGradient(0, 0, 0, H * 0.62);

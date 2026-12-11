@@ -1,12 +1,13 @@
-// 🎨 Contenido IA genera imágenes y videos reales (v69–v70).
-//   - Imagen: FLUX.1 Kontext [pro] (fal.ai) — Edge Function generate-image.
-//   - Video realista: Kling 2.6 Pro (fal.ai) — generate-video.
-//   - Video animado: guion de Claude (video-animado) + render en el navegador (animacionRender.js).
-// La llave de fal.ai nunca llega al navegador: aquí solo se llaman las funciones y se lee con RLS
-// (media_generations, get_cuota_media, content_assets). Los resultados llegan por Realtime.
+// 🎨 Contenido IA crea imágenes y videos con Claude + render en el navegador (v69–v70, sin fal.ai).
+//   - Imagen: Claude diseña (composición, textos, colores) en video-animado action 'diseno';
+//     disenoRender.js la dibuja con el logo y las fotos reales al tamaño exacto y se guarda como PNG.
+//   - Video animado: guion de Claude (action 'guion') + render en el navegador (animacionRender.js).
+// Costo: solo Claude (~US$0.10 por imagen, ~US$0.15 por video), cobrado al presupuesto de IA de la empresa.
+// Aquí se leen media_generations y content_assets con RLS; los cambios llegan por Realtime.
 // Lo usan: las propuestas de Oportunidades IA (pestañas Imagen IA y Reel) y la vista "Imágenes y videos".
-import { sHtml as s, showToast, showConfirm } from '../ui.js';
+import { sHtml as s, showToast } from '../ui.js';
 import { duracionDe, formatoGrabacion, grabar, prepararRecursos, previsualizar } from './animacionRender.js';
+import { dibujarDiseno, exportarDiseno, recursosDiseno } from './disenoRender.js';
 
 const BUCKET = 'contenido-ia';
 const MAX_INSPIRACION = 10 * 1024 * 1024;
@@ -16,12 +17,11 @@ export const TAMANOS = {
   vertical: { ancho: 1080, alto: 1350, etiqueta: '1080×1350', uso: 'Instagram vertical' },
   story: { ancho: 1080, alto: 1920, etiqueta: '1080×1920', uso: 'Story / Reel' },
 };
-const COSTO = { imagen: 0.04, video5: 0.35, video10: 0.7 };
 const a = v => s(v ?? '').replace(/"/g, '&quot;');
 
 const m = {
   sb: null, companyId: null, rol: null, userId: null,
-  gens: new Map(), assets: new Map(), urls: new Map(), cuota: null,
+  gens: new Map(), assets: new Map(), urls: new Map(),
   insp: new Map(),          // clave (propuesta o 'libre') → [{ id, title, purpose, url }]
   tam: new Map(),           // propuesta → tamaño elegido en Imagen IA
   prompts: new Map(),       // 'propuesta:tamaño' → prompt editado por el usuario
@@ -36,7 +36,7 @@ export async function configurarMedia({ sb, companyId, rol }) {
   Object.assign(m, { sb, companyId: Number(companyId), rol });
   if (!m.userId) { const { data } = await sb.auth.getUser().catch(() => ({ data: {} })); m.userId = data?.user?.id ?? null; }
   if (cambia) {
-    m.gens.clear(); m.assets.clear(); m.cargadas.clear(); m.cuota = null;
+    m.gens.clear(); m.assets.clear(); m.cargadas.clear();
     m.canal?.unsubscribe?.();
     m.canal = sb.channel(`media-${m.companyId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'media_generations', filter: `company_id=eq.${m.companyId}` }, async p => {
@@ -46,9 +46,8 @@ export async function configurarMedia({ sb, companyId, rol }) {
         m.gens.set(g.id, g);
         if (g.asset_id && !m.assets.has(g.asset_id)) await cargarAssets([g.asset_id]);
         if (antes?.estado !== g.estado && ['lista', 'error'].includes(g.estado) && g.created_by === m.userId) {
-          if (g.estado === 'lista' && g.tipo !== 'animacion') showToast(g.tipo === 'video' ? '🎬 Tu video está listo' : '🖼️ Tu imagen está lista');
+          if (g.estado === 'lista' && !g.guion) showToast(g.tipo === 'video' ? '🎬 Tu video está listo' : '🖼️ Tu imagen está lista');
           if (g.estado === 'error') showToast(g.error || 'No se pudo generar', 'error');
-          m.cuota = null;
         }
         repintar();
       })
@@ -66,14 +65,6 @@ async function invocar(fn, body) {
   }
   if (data?.error) throw new Error(data.error);
   return data;
-}
-
-export async function cuotaMedia(forzar = false) {
-  if (!m.cuota || forzar) {
-    const { data } = await m.sb.rpc('get_cuota_media', { p_company_id: m.companyId });
-    m.cuota = data ?? null;
-  }
-  return m.cuota;
 }
 
 async function firmar(rutas) {
@@ -101,7 +92,7 @@ export async function cargarGeneraciones({ propuestas = null, tipo = null, limit
   const { data, error } = await q;
   if (error) throw error;
   (data ?? []).forEach(g => m.gens.set(g.id, g));
-  await cargarAssets((data ?? []).flatMap(g => [g.asset_id, ...(g.tipo === 'animacion' ? (g.referencias ?? []) : [])]));
+  await cargarAssets((data ?? []).flatMap(g => [g.asset_id, ...(g.guion ? (g.referencias ?? []) : [])]));
   return data ?? [];
 }
 
@@ -208,16 +199,70 @@ function modal(html, clase = '') {
   return ov;
 }
 
-// ── Generar ──────────────────────────────────────────────────────────
-export async function generarImagen(o) {
-  const r = await invocar('generate-image', o);
-  m.gens.set(r.generacion.id, r.generacion); m.cuota = null;
+// ── Diseñar imagen con Claude ───────────────────────────────────────
+/** Logo (de la Biblioteca de marca, o una imagen llamada «logo») y fotos (la inspiración, o las de marca). */
+async function materialDe(clave) {
+  const marca = await bibliotecaMarca().catch(() => []);
+  const esLogo = x => /logo/i.test(`${x.title} ${(x.tags ?? []).join(' ')}`);
+  const insp = m.insp.get(clave) ?? [];
+  const logo = insp.find(esLogo) ?? marca.find(esLogo) ?? null;
+  let fotos = insp.filter(x => x.id !== logo?.id);
+  if (!fotos.length) fotos = marca.filter(x => x.id !== logo?.id).slice(0, 2);
+  return { logo_id: logo?.id ?? null, foto_ids: fotos.slice(0, 4).map(x => x.id) };
+}
+
+async function disenar(o) {
+  const r = await invocar('video-animado', { action: 'diseno', ...o });
+  m.gens.set(r.generacion.id, r.generacion);
+  repintar();
   return r.generacion;
 }
-export async function generarVideo(o) {
-  const r = await invocar('generate-video', o);
-  m.gens.set(r.generacion.id, r.generacion); m.cuota = null;
-  return r.generacion;
+
+/** Vista previa del diseño: guardar en la biblioteca u otra versión. */
+async function verDiseno(g) {
+  if (!g?.guion) return;
+  const d = g.guion;
+  await cargarAssets([d.logo_id, ...(d.foto_ids ?? [])]);
+  const url = id => { const x = m.assets.get(id); return x ? urlDe(x.storage_path) : null; };
+  const rec = await recursosDiseno({ logoUrl: url(d.logo_id), fotoUrls: (d.foto_ids ?? []).map(url) });
+  const t = TAMANOS[g.tamano] ?? TAMANOS.feed;
+  const guardada = Boolean(g.asset_id);
+  const ov = modal(`<h3>🎨 ${s(d.titulo || d.destacado || 'Diseño con Claude')}</h3>
+    <div class="med-lienzo med-lienzo-img"><canvas aria-label="Vista previa de la imagen"></canvas></div>
+    <p class="cx-mute">${t.etiqueta} · ${s(t.uso)}. Claude diseñó la composición y los textos con tu logo y tus fotos.</p>
+    ${d.texto_publicacion ? `<details open><summary>Texto sugerido para publicar</summary><p class="med-prompt">${s(d.texto_publicacion)}</p>
+      <button type="button" class="cx-link-btn" data-a="copiar-texto">Copiar texto</button></details>` : ''}
+    <div class="modal-botones"><button type="button" class="modal-btn-cancelar">Cerrar</button>
+      ${puedeCrear() ? '<button type="button" class="cs-btn-sec" data-a="otra">🔄 Otra versión</button>' : ''}
+      ${guardada ? '' : '<button type="button" class="modal-btn-aceptar">💾 Guardar en biblioteca</button>'}</div>`, 'med-modal-ancho');
+  const canvas = ov.querySelector('canvas');
+  dibujarDiseno(canvas, d, g.tamano, rec);
+  ov.addEventListener('click', async e => {
+    if (e.target.closest('[data-a="copiar-texto"]')) { await navigator.clipboard?.writeText(d.texto_publicacion); showToast('Texto copiado'); return; }
+    if (e.target.closest('.modal-btn-cancelar') || e.target === ov) { ov.remove(); return; }
+    const otra = e.target.closest('[data-a="otra"]');
+    if (otra) {
+      return conOcupado(`otra-${g.id}`, otra, async () => {
+        otra.innerHTML = '⏳ Claude diseña…';
+        const n = await disenar({ tamano: g.tamano, direccion: g.prompt, proposal_id: g.proposal_id, opportunity_id: g.opportunity_id, logo_id: d.logo_id, foto_ids: d.foto_ids ?? [] });
+        ov.remove(); await verDiseno(n);
+      });
+    }
+    const ok = e.target.closest('.modal-btn-aceptar');
+    if (!ok) return;
+    await conOcupado(`guardar-${g.id}`, ok, async () => {
+      ok.innerHTML = '⏳ Guardando…';
+      const { blob, mime } = await exportarDiseno(canvas);
+      const ruta = `${m.companyId}/${crypto.randomUUID()}.${mime === 'image/png' ? 'png' : 'jpg'}`;
+      const { error } = await m.sb.storage.from(BUCKET).upload(ruta, blob, { contentType: mime });
+      if (error) throw new Error(`No se pudo subir la imagen: ${error.message}`);
+      const r = await invocar('video-animado', { action: 'guardar', generation_id: g.id, storage_path: ruta, size_bytes: blob.size, mime_type: mime });
+      m.gens.set(g.id, { ...g, asset_id: r.asset_id });
+      await cargarAssets([r.asset_id]);
+      ov.remove(); repintar();
+      showToast('🖼️ Imagen guardada en tu biblioteca');
+    });
+  });
 }
 
 // ── Descargar (imágenes recortadas al tamaño exacto) ─────────────────
@@ -231,12 +276,14 @@ async function descargar(g) {
   let ext = (x.mime_type ?? '').includes('png') ? 'png' : (x.mime_type ?? '').startsWith('video/') ? ((x.mime_type ?? '').includes('webm') ? 'webm' : 'mp4') : 'jpg';
   const t = TAMANOS[g.tamano];
   if (x.kind === 'imagen' && t) {
-    // Kontext entrega ~1 MP en la proporción más cercana: se recorta y escala al tamaño exacto de la red.
+    // Las imágenes antiguas (fal.ai) no medían exacto: se recortan al tamaño de la red. Los diseños ya miden exacto.
     const img = await createImageBitmap(blob);
-    const c = document.createElement('canvas'); c.width = t.ancho; c.height = t.alto;
-    const k = Math.max(t.ancho / img.width, t.alto / img.height);
-    c.getContext('2d').drawImage(img, (t.ancho - img.width * k) / 2, (t.alto - img.height * k) / 2, img.width * k, img.height * k);
-    blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92)); ext = 'jpg';
+    if (img.width !== t.ancho || img.height !== t.alto) {
+      const c = document.createElement('canvas'); c.width = t.ancho; c.height = t.alto;
+      const k = Math.max(t.ancho / img.width, t.alto / img.height);
+      c.getContext('2d').drawImage(img, (t.ancho - img.width * k) / 2, (t.alto - img.height * k) / 2, img.width * k, img.height * k);
+      blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92)); ext = 'jpg';
+    }
   }
   const enlace = document.createElement('a');
   enlace.href = URL.createObjectURL(blob);
@@ -246,22 +293,22 @@ async function descargar(g) {
 }
 
 // ── Pintado ──────────────────────────────────────────────────────────
-export function htmlCuota(c) {
-  if (!c) return '<span class="med-cuota">Cuota del mes…</span>';
-  const r = (x, l) => `${Math.max(0, x.limite - x.usados)} de ${x.limite} ${l}`;
-  return `<span class="med-cuota" title="Cuota mensual de tu empresa">Te quedan 🖼️ ${r(c.imagenes, 'imágenes')} · 🎬 ${r(c.videos, 'videos')} este mes</span>`;
+export function htmlCuota() {
+  return '<span class="med-cuota" title="Se cobra al presupuesto de IA de tu empresa">Con Claude · ~US$0.10 por imagen · ~US$0.15 por video · hasta 20 al día</span>';
 }
 
 function tarjeta(g, { enPropuesta = false } = {}) {
   const x = g.asset_id ? m.assets.get(g.asset_id) : null;
   const url = x ? urlDe(x.storage_path) : null;
   const t = TAMANOS[g.tamano];
-  const etiqueta = g.tipo === 'imagen' ? `🖼️ ${t?.etiqueta ?? ''}` : g.tipo === 'video' ? `🎬 Kling ${g.duracion}s` : `🎞️ Animado ${g.guion?.segundos ?? ''}s`;
+  const etiqueta = g.tipo === 'imagen' ? `${g.guion ? '🎨' : '🖼️'} ${t?.etiqueta ?? ''}` : g.tipo === 'video' ? `🎬 Kling ${g.duracion}s` : `🎞️ Animado ${g.guion?.segundos ?? ''}s`;
   let vista;
   if (g.estado === 'en_cola' || g.estado === 'procesando') {
     vista = `<div class="med-espera"><span class="med-spin" aria-hidden="true"></span>${g.tipo === 'video' ? 'Generando video… (1 a 5 min)' : 'Generando imagen… (10 a 40 s)'}</div>`;
   } else if (g.estado === 'error') {
     vista = `<div class="med-espera med-err">❌ ${s(g.error || 'No se pudo generar')}</div>`;
+  } else if (g.tipo === 'imagen' && g.guion && !x) {
+    vista = `<button type="button" class="med-espera med-pend" data-med="ver-diseno" data-gen="${g.id}">🎨 Diseño listo, falta guardarlo. <u>Ver</u></button>`;
   } else if (g.tipo === 'animacion' && !x) {
     vista = '<div class="med-espera">Guion listo, falta grabar el video.</div>';
   } else if (x?.kind === 'video') {
@@ -272,10 +319,8 @@ function tarjeta(g, { enPropuesta = false } = {}) {
   const listo = g.estado === 'lista' && x && !x.deleted_at;
   const acc = [];
   if (listo) acc.push(`<button type="button" data-med="descargar" data-gen="${g.id}" title="Descargar">⬇️ Descargar</button>`);
-  if (puedeCrear() && g.tipo === 'imagen') {
-    acc.push(`<button type="button" data-med="regenerar" data-gen="${g.id}">🔄 Regenerar</button>`);
-    if (listo) acc.push(`<button type="button" data-med="ajustar" data-gen="${g.id}">✏️ Ajustar</button>`, `<button type="button" data-med="usar-video" data-gen="${g.id}">🎬 Usar para video</button>`);
-  }
+  if (g.tipo === 'imagen' && g.guion) acc.push(`<button type="button" data-med="ver-diseno" data-gen="${g.id}">${x ? '👁️ Ver' : '💾 Ver y guardar'}</button>`);
+  if (puedeCrear() && g.tipo === 'imagen' && g.guion) acc.push(`<button type="button" data-med="regenerar" data-gen="${g.id}">🔄 Otra versión</button>`);
   if (puedeCrear() && g.tipo === 'animacion' && !x) acc.push(`<button type="button" data-med="grabar" data-gen="${g.id}">⏺️ Grabar video</button>`);
   if (listo && g.proposal_id) acc.push(`<button type="button" data-med="calendario" data-gen="${g.id}">📅 Enviar a Calendario</button>`);
   if (listo) acc.push(`<button type="button" data-med="campana" data-gen="${g.id}">📣 Agregar a Campaña</button>`);
@@ -304,22 +349,20 @@ function repintar() {
       const xs = gensDe(g => g.proposal_id === prop && g.tipo !== 'imagen').slice(0, 6);
       el.innerHTML = xs.length ? xs.map(g => tarjeta(g, { enPropuesta: true })).join('') : '<p class="cx-mute">Aún no hay videos para este Reel.</p>';
     });
-    raiz.querySelectorAll('[data-med-cuota]').forEach(el => { el.innerHTML = htmlCuota(m.cuota); });
     raiz.querySelectorAll('[data-med-insp]').forEach(el => { el.innerHTML = htmlInspiracion(el.dataset.medInsp); });
     raiz.querySelectorAll('[data-med-historial]').forEach(el => pintarHistorial(el));
   }
-  if (!m.cuota) cuotaMedia().then(c => { for (const r of m.raices) r.querySelectorAll('[data-med-cuota]').forEach(el => { el.innerHTML = htmlCuota(c); }); });
 }
 
 function htmlInspiracion(clave) {
   const xs = m.insp.get(clave) ?? [];
-  return `<span class="med-insp-t">Inspiración:</span>
+  return `<span class="med-insp-t">Fotos:</span>
     <button type="button" class="med-chip ${xs.length ? '' : 'on'}" data-med="insp-ninguna" data-clave="${a(clave)}">Ninguna</button>
     <button type="button" class="med-chip" data-med="insp-biblioteca" data-clave="${a(clave)}">📚 Biblioteca MAHP</button>
     <button type="button" class="med-chip" data-med="insp-subir" data-clave="${a(clave)}">⬆️ Subir imagen o video</button>
     ${xs.map(x => `<span class="med-ref">${urlDe(x.storage_path) ? `<img src="${a(urlDe(x.storage_path))}" alt="">` : ''}${x.purpose === 'marca' ? '⭐ ' : ''}${s(x.title)}
       <button type="button" data-med="insp-quitar" data-clave="${a(clave)}" data-id="${x.id}" aria-label="Quitar">×</button></span>`).join('')}
-    <span class="cx-mute med-insp-n">${xs.length ? (xs.some(x => x.purpose === 'marca') ? 'Lo de ⭐ marca se reproduce fiel; lo demás es solo estilo.' : 'Se usa solo como estilo; nunca se copia.') : 'Hasta 4: imágenes PNG, JPG o WEBP (máx. 10 MB) o un video (se toma un fotograma).'}</span>`;
+    <span class="cx-mute med-insp-n">${xs.length ? 'Claude pone estas fotos tal cual en el diseño (una imagen llamada «logo» se usa como logo).' : 'Hasta 4 fotos PNG, JPG o WEBP (máx. 10 MB) o un video (se toma un fotograma). Sin elegir, se usan las de tu ⭐ Biblioteca de marca.'}</span>`;
 }
 
 // ── Montaje en una propuesta de Oportunidades IA ──────────────────────
@@ -328,32 +371,32 @@ const detallesPrompt = (prop, t) => {
   const x = prop.content?.[t] ?? {};
   return `<p class="mi-rango">${s(x.explicacion)}</p>
     <p class="opi-evid">Estilo: ${s(x.estilo)} · Composición: ${s(x.composicion)} · Iluminación: ${s(x.iluminacion)}${x.colores?.length ? ` · Colores: ${s(x.colores.join(', '))}` : ''}</p>
-    <button type="button" class="cx-link-btn" data-med="copiar-prompt" data-prop="${prop.id}">Copiar prompt</button>`;
+    <button type="button" class="cx-link-btn" data-med="copiar-prompt" data-prop="${prop.id}">Copiar texto</button>`;
 };
+const etiquetaBoton = t => `🎨 Diseñar imagen con Claude · ${TAMANOS[t].etiqueta} <small>(~US$0.10)</small>`;
 const promptDe = (prop, t) => m.prompts.get(`${prop.id}:${t}`) ?? prop.content?.[t]?.prompt ?? '';
 export function htmlImagenIA(prop) {
   const t = m.tam.get(prop.id) ?? 'feed';
   return `<div class="med-img" data-med-img="${prop.id}">
-    <div class="med-barra"><div data-med-cuota>${htmlCuota(m.cuota)}</div></div>
+    <div class="med-barra"><div data-med-cuota>${htmlCuota()}</div></div>
     <div class="med-paso"><strong>1. Tamaño</strong>
       <div class="med-tams" role="group" aria-label="Tamaño">${Object.entries(TAMANOS).map(([k, x]) => `<button type="button" class="med-chip ${k === t ? 'on' : ''}" aria-pressed="${k === t}" data-med="tam" data-prop="${prop.id}" data-t="${k}">${x.etiqueta} <small>${s(x.uso)}</small></button>`).join('')}</div></div>
-    <label class="med-paso"><strong>2. Prompt</strong> <span class="cx-mute">Lo escribió la IA para esta oportunidad; cámbialo como quieras.</span>
+    <label class="med-paso"><strong>2. Dirección creativa</strong> <span class="cx-mute">La escribió la IA para esta oportunidad. Cámbiala o agrega tu promo, precios o textos: Claude la sigue al diseñar.</span>
       <textarea class="med-txt" data-med-prompt="${prop.id}" rows="5" maxlength="4000">${s(promptDe(prop, t))}</textarea></label>
-    <div class="med-paso"><strong>3. Inspiración <span class="cx-mute">(opcional)</span></strong>
+    <div class="med-paso"><strong>3. Fotos y logo <span class="cx-mute">(opcional)</span></strong>
       <div class="med-insp" data-med-insp="${prop.id}">${htmlInspiracion(String(prop.id))}</div></div>
-    ${puedeCrear() ? `<button type="button" class="cs-btn-pri med-generar" data-med="gen-img" data-prop="${prop.id}">✨ Generar imagen · ${TAMANOS[t].etiqueta}</button>` : ''}
-    <details class="med-det"><summary>¿Por qué este prompt?</summary><div data-med-det>${detallesPrompt(prop, t)}</div></details>
+    ${puedeCrear() ? `<button type="button" class="cs-btn-pri med-generar" data-med="gen-img" data-prop="${prop.id}">${etiquetaBoton(t)}</button>` : ''}
+    <details class="med-det"><summary>¿Por qué esta dirección?</summary><div data-med-det>${detallesPrompt(prop, t)}</div></details>
     <div class="med-gal" data-med-gal="todas" data-prop="${prop.id}"></div>
   </div>`;
 }
 export function htmlVideoReel(prop, oppId) {
   return `<div class="med-reel">
-    <div class="cx-sec-h"><h4>🎬 Video del Reel</h4><div data-med-cuota>${htmlCuota(m.cuota)}</div></div>
+    <div class="cx-sec-h"><h4>🎬 Video del Reel</h4><div data-med-cuota>${htmlCuota()}</div></div>
     ${puedeCrear() ? `<div class="med-reel-acc">
       <button type="button" class="cs-btn-pri" data-med="animado" data-prop="${prop.id}" data-opp="${oppId}">🎞️ Video animado con Claude <small>(~US$0.15)</small></button>
-      <button type="button" class="cs-btn-sec" data-med="kling" data-prop="${prop.id}" data-opp="${oppId}">🎬 Video realista con Kling <small>(US$0.35 / 5 s)</small></button>
     </div>
-    <p class="cx-mute">Animado: textos, fecha, logo y fotos exactos (ideal para promos y partidos). Realista: movimiento natural a partir de una imagen; no sirve para textos exactos.</p>` : ''}
+    <p class="cx-mute">Claude escribe las escenas con textos, fecha, logo y fotos exactos; tu navegador dibuja y graba el video (1080×1920).</p>` : ''}
     <div class="med-gal" data-med-vgal="${prop.id}"></div>
   </div>`;
 }
@@ -416,7 +459,7 @@ async function clic(e, raiz) {
     }
     case 'insp-subir': {
       const actuales = m.insp.get(clave) ?? [];
-      if (actuales.length >= 4) { showToast('Máximo 4 imágenes de inspiración', 'error'); return; }
+      if (actuales.length >= 4) { showToast('Máximo 4 fotos', 'error'); return; }
       const f = await elegirArchivo('image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm');
       if (!f) return;
       return conOcupado(`subir-${clave}`, b, async () => {
@@ -435,30 +478,26 @@ async function clic(e, raiz) {
       panel?.querySelectorAll('[data-med="tam"]').forEach(x => { const on = x.dataset.t === t; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
       const ta = panel?.querySelector('[data-med-prompt]'); if (ta) ta.value = promptDe(p, t);
       const det = panel?.querySelector('[data-med-det]'); if (det) det.innerHTML = detallesPrompt(p, t);
-      const gen = panel?.querySelector('.med-generar'); if (gen) gen.innerHTML = `✨ Generar imagen · ${TAMANOS[t].etiqueta}`;
+      const gen = panel?.querySelector('.med-generar'); if (gen) gen.innerHTML = etiquetaBoton(t);
       return;
     }
     case 'gen-img': {
       const t = m.tam.get(prop) ?? 'feed';
-      const prompt = (raiz.querySelector(`[data-med-prompt="${prop}"]`)?.value ?? '').trim();
-      if (!prompt) { showToast('Escribe el prompt de la imagen', 'error'); return; }
-      const refs = (m.insp.get(String(prop)) ?? []).map(x => x.id);
+      const direccion = (raiz.querySelector(`[data-med-prompt="${prop}"]`)?.value ?? '').trim();
       return conOcupado(`gi-${prop}-${t}`, b, async () => {
-        await generarImagen({ tamano: t, prompt, referencias: refs, proposal_id: prop });
-        showToast(`Generando imagen (US$${COSTO.imagen.toFixed(2)}). Te avisamos al terminar.`);
-        repintar();
+        b.innerHTML = '⏳ Claude diseña tu imagen…';
+        const g = await disenar({ tamano: t, direccion, proposal_id: prop, ...(await materialDe(String(prop))) });
+        await verDiseno(g);
       });
     }
     case 'regenerar': {
-      if (!gen) return;
+      if (!gen?.guion) return;
       return conOcupado(`rg-${gen.id}`, b, async () => {
-        await generarImagen({ tamano: gen.tamano, prompt: gen.prompt, referencias: gen.referencias ?? [], proposal_id: gen.proposal_id, opportunity_id: gen.opportunity_id });
-        showToast('Generando otra versión…'); repintar();
+        const g = await disenar({ tamano: gen.tamano, direccion: gen.prompt, proposal_id: gen.proposal_id, opportunity_id: gen.opportunity_id, logo_id: gen.guion.logo_id, foto_ids: gen.guion.foto_ids ?? [] });
+        await verDiseno(g);
       });
     }
-    case 'ajustar': return ajustar(gen);
-    case 'usar-video': return dialogoKling({ fuente: gen, prop: gen?.proposal_id, opp: gen?.opportunity_id, raiz });
-    case 'kling': return dialogoKling({ prop, opp: Number(b.dataset.opp) || null, raiz });
+    case 'ver-diseno': return verDiseno(gen);
     case 'animado': return dialogoAnimado({ prop, opp: Number(b.dataset.opp) || null });
     case 'grabar': return grabarGuion(gen);
     case 'descargar': return conOcupado(`d-${gen?.id}`, b, () => descargar(gen));
@@ -473,64 +512,6 @@ async function clic(e, raiz) {
   }
 }
 
-async function ajustar(g) {
-  if (!g) return;
-  const ov = modal(`<h3>✏️ Ajustar imagen</h3>
-    <p class="cx-mute">Describe el cambio. Se parte de esta imagen y se conserva lo demás (cuesta 1 imagen de tu cuota).</p>
-    <textarea class="med-txt" rows="4" maxlength="1500" placeholder="Ej.: cambia el fondo a atardecer y agrega más luz cálida"></textarea>
-    <div class="modal-botones"><button type="button" class="modal-btn-cancelar">Cancelar</button><button type="button" class="modal-btn-aceptar">Generar ajuste</button></div>`);
-  ov.querySelector('textarea').focus();
-  ov.addEventListener('click', async e => {
-    if (e.target.closest('.modal-btn-cancelar') || e.target === ov) ov.remove();
-    const ok = e.target.closest('.modal-btn-aceptar');
-    if (!ok) return;
-    const cambio = ov.querySelector('textarea').value.trim();
-    if (!cambio) { showToast('Escribe el cambio', 'error'); return; }
-    await conOcupado(`aj-${g.id}`, ok, async () => {
-      await generarImagen({ tamano: g.tamano, prompt: `Edit the image: ${cambio}`, base_asset_id: g.asset_id, proposal_id: g.proposal_id, opportunity_id: g.opportunity_id });
-      ov.remove(); showToast('Generando el ajuste…'); repintar();
-    });
-  });
-}
-
-async function dialogoKling({ fuente = null, prop = null, opp = null, raiz = null }) {
-  // Imagen de partida: la elegida, o la última story generada de la oportunidad.
-  let inicio = fuente;
-  if (!inicio && opp) inicio = gensDe(g => g.opportunity_id === opp && g.tipo === 'imagen' && g.estado === 'lista' && g.tamano === 'story')[0] ?? null;
-  let assetId = inicio?.asset_id ?? null;
-  const reel = raiz ? propuestaDe(raiz, prop) : null;
-  const sugerido = reel?.content?.hook ? `${reel.content.hook}. Slow cinematic camera push-in, natural motion.` : 'Slow cinematic camera push-in, steam and natural motion, warm lighting.';
-  const c = await cuotaMedia();
-  const pintarFuente = () => {
-    const x = assetId ? m.assets.get(assetId) : null;
-    return x ? `<img class="med-fuente" src="${a(urlDe(x.storage_path))}" alt="">` : '<p class="cx-mute">Elige la imagen de partida (para Reel conviene una de 1080×1920).</p>';
-  };
-  const ov = modal(`<h3>🎬 Video realista con Kling</h3>
-    <div data-fuente>${pintarFuente()}</div>
-    <button type="button" class="cs-btn-sec" data-k="elegir">Elegir otra imagen</button>
-    <label>Movimiento (en inglés funciona mejor)<textarea class="med-txt" rows="3" maxlength="1500">${s(sugerido)}</textarea></label>
-    <label>Duración <select data-k="dur"><option value="5">5 segundos · US$0.35</option><option value="10">10 segundos · US$0.70</option></select></label>
-    <p class="cx-mute">${c ? `Te quedan ${Math.max(0, c.videos.limite - c.videos.usados)} de ${c.videos.limite} videos este mes. ` : ''}Tarda de 1 a 5 minutos; te avisamos al terminar. Kling no escribe textos exactos: para fechas y precios usa el video animado.</p>
-    <div class="modal-botones"><button type="button" class="modal-btn-cancelar">Cancelar</button><button type="button" class="modal-btn-aceptar">Generar video</button></div>`);
-  ov.addEventListener('click', async e => {
-    if (e.target.closest('.modal-btn-cancelar') || e.target === ov) { ov.remove(); return; }
-    if (e.target.closest('[data-k="elegir"]')) {
-      const xs = await elegirImagenes({ max: 1, titulo: 'Imagen de partida del video' });
-      if (xs?.[0]) { assetId = xs[0].id; ov.querySelector('[data-fuente]').innerHTML = pintarFuente(); }
-      return;
-    }
-    const ok = e.target.closest('.modal-btn-aceptar');
-    if (!ok) return;
-    if (!assetId) { showToast('Elige la imagen de partida', 'error'); return; }
-    const dur = Number(ov.querySelector('[data-k="dur"]').value);
-    if (!(await showConfirm(`¿Generar un video de ${dur} s? Cuesta aprox. US$${dur === 10 ? COSTO.video10.toFixed(2) : COSTO.video5.toFixed(2)} y usa 1 video de tu cuota.`))) return;
-    await conOcupado(`k-${assetId}`, ok, async () => {
-      await generarVideo({ fuente_id: assetId, prompt: ov.querySelector('textarea').value, duracion: dur, proposal_id: prop, opportunity_id: opp });
-      ov.remove(); showToast('Generando video… te avisamos al terminar.'); repintar();
-    });
-  });
-}
-
 // ── Video animado ─────────────────────────────────────────────────────
 async function dialogoAnimado({ prop = null, opp = null, instruccionesIniciales = '' }) {
   if (!formatoGrabacion()) { showToast('Tu navegador no puede grabar video. Usa Chrome, Edge o Safari actualizados.', 'error'); return; }
@@ -539,7 +520,7 @@ async function dialogoAnimado({ prop = null, opp = null, instruccionesIniciales 
   let fotos = marca.filter(x => x.id !== logo?.id).slice(0, 2);
   const miniatura = x => x ? `<span class="med-ref"><img src="${a(urlDe(x.storage_path))}" alt="">${s(x.title)}</span>` : '<span class="cx-mute">Ninguno</span>';
   const ov = modal(`<h3>🎞️ Video animado con Claude</h3>
-    <p class="cx-mute">Claude escribe el guion (escenas, textos y colores) y tu navegador dibuja el video con tu logo y tus fotos. Costo aprox. US$0.15; no usa la cuota de videos de Kling.</p>
+    <p class="cx-mute">Claude escribe el guion (escenas, textos y colores) y tu navegador dibuja el video con tu logo y tus fotos. Costo aprox. US$0.15 de tu presupuesto de IA.</p>
     <div class="med-campo"><strong>Logo</strong> <span data-a="logo">${miniatura(logo)}</span> <button type="button" class="cx-link-btn" data-a="elegir-logo">Cambiar</button></div>
     <div class="med-campo"><strong>Fotos</strong> <span data-a="fotos">${fotos.map(miniatura).join('') || '<span class="cx-mute">Ninguna</span>'}</span> <button type="button" class="cx-link-btn" data-a="elegir-fotos">Cambiar</button></div>
     <label>Instrucciones (opcional)<textarea class="med-txt" rows="3" maxlength="1000" placeholder="Ej.: promo de botanas de mariscos y precios especiales durante el partido">${s(instruccionesIniciales)}</textarea></label>
@@ -635,7 +616,7 @@ async function agregarACampana(g) {
 const hist = { tipo: '', estado: '' };
 function pintarHistorial(el) {
   const xs = gensDe(g => (!hist.tipo || g.tipo === hist.tipo) && (!hist.estado || g.estado === hist.estado));
-  el.innerHTML = xs.length ? `<div class="med-grid">${xs.map(g => tarjeta(g)).join('')}</div>` : '<p class="cx-mute">Aún no has generado imágenes ni videos. Empieza en una propuesta de Oportunidades o con «Crear» arriba.</p>';
+  el.innerHTML = xs.length ? `<div class="med-grid">${xs.map(g => tarjeta(g)).join('')}</div>` : '<p class="cx-mute">Aún no has creado imágenes ni videos. Empieza en una propuesta de Oportunidades o con «Crear» arriba.</p>';
 }
 
 export async function renderImagenesVideos(el, { sb, companyId, rol }) {
@@ -643,34 +624,33 @@ export async function renderImagenesVideos(el, { sb, companyId, rol }) {
   if (!m.raices.has(el)) { m.raices.add(el); el.addEventListener('click', e => clic(e, el)); el.addEventListener('click', e => clicVista(e, el)); el.addEventListener('change', e => cambioVista(e, el)); }
   el.__medCtx = { propuestas: [] };
   el.innerHTML = `<section class="med-vista-raiz">
-    <div class="cx-sec-h"><h3>🎨 Imágenes y videos</h3><div data-med-cuota>${htmlCuota(m.cuota)}</div></div>
+    <div class="cx-sec-h"><h3>🎨 Imágenes y videos</h3><div data-med-cuota>${htmlCuota()}</div></div>
     ${puedeCrear() ? `<div class="med-crear">
       <h4>Crear</h4>
       <div class="med-crear-fila">
         <select data-mv="tamano" aria-label="Tamaño">${Object.entries(TAMANOS).map(([k, t]) => `<option value="${k}">${t.etiqueta} · ${t.uso}</option>`).join('')}</select>
-        <input data-mv="prompt" maxlength="1500" placeholder="Describe la imagen (ej.: botana de mariscos en mesa de madera, luz cálida)">
-        <button type="button" class="cs-btn-pri" data-mv="gen-img">✨ Generar imagen</button>
+        <input data-mv="prompt" maxlength="1000" placeholder="¿Qué quieres publicar? (ej.: 2x1 en micheladas el viernes desde las 6 pm)">
+        <button type="button" class="cs-btn-pri" data-mv="gen-img">🎨 Diseñar imagen con Claude</button>
       </div>
       <div class="med-insp" data-med-insp="libre">${htmlInspiracion('libre')}</div>
       <div class="med-crear-fila">
         <button type="button" class="cs-btn-sec" data-mv="animado">🎞️ Video animado con Claude</button>
-        <button type="button" class="cs-btn-sec" data-med="kling">🎬 Video realista con Kling</button>
       </div>
     </div>` : ''}
     <div class="med-marca">
       <div class="cx-sec-h"><h4>⭐ Biblioteca de marca</h4>
         ${puedeCrear() ? `<span><button type="button" class="cs-btn-sec" data-mv="marca-subir">⬆️ Subir logo o foto</button> <button type="button" class="cs-btn-sec" data-mv="marca-agregar">📚 Agregar desde la biblioteca</button></span>` : ''}</div>
-      <p class="cx-mute">Tu logo, productos y fotos del local. Se usan como referencia fiel en imágenes y en los videos animados. Nombra «logo» a tu logo para que se elija solo.</p>
+      <p class="cx-mute">Tu logo, productos y fotos del local. Claude los pone tal cual en tus imágenes y videos animados. Nombra «logo» a tu logo para que se elija solo.</p>
       <div data-mv-marca class="med-marca-lista">Cargando…</div>
     </div>
     <div class="med-hist">
       <div class="cx-sec-h"><h4>🕘 Mis generaciones</h4>
-        <span><select data-mv="f-tipo" aria-label="Tipo"><option value="">Todo</option><option value="imagen">Imágenes</option><option value="video">Videos Kling</option><option value="animacion">Videos animados</option></select>
-        <select data-mv="f-estado" aria-label="Estado"><option value="">Cualquier estado</option><option value="lista">Listas</option><option value="en_cola">En proceso</option><option value="error">Con error</option></select></span></div>
+        <span><select data-mv="f-tipo" aria-label="Tipo"><option value="">Todo</option><option value="imagen">Imágenes</option><option value="animacion">Videos animados</option></select>
+        <select data-mv="f-estado" aria-label="Estado"><option value="">Cualquier estado</option><option value="lista">Listas</option><option value="error">Con error</option></select></span></div>
       <div data-med-historial>Cargando…</div>
     </div>
   </section>`;
-  await Promise.all([cargarGeneraciones({ limite: 80 }).catch(() => {}), cuotaMedia().catch(() => {}), pintarMarca(el)]);
+  await Promise.all([cargarGeneraciones({ limite: 80 }).catch(() => {}), pintarMarca(el)]);
   repintar();
 }
 
@@ -688,12 +668,13 @@ async function clicVista(e, el) {
   if (!b) return;
   switch (b.dataset.mv) {
     case 'gen-img': {
-      const prompt = el.querySelector('[data-mv="prompt"]').value.trim();
-      if (!prompt) { showToast('Describe la imagen', 'error'); return; }
+      const instrucciones = el.querySelector('[data-mv="prompt"]').value.trim();
+      if (!instrucciones) { showToast('Describe qué quieres publicar', 'error'); return; }
       const tamano = el.querySelector('[data-mv="tamano"]').value;
       return conOcupado('gen-libre', b, async () => {
-        await generarImagen({ tamano, prompt, referencias: (m.insp.get('libre') ?? []).map(x => x.id) });
-        showToast('Generando imagen… te avisamos al terminar.'); repintar();
+        b.innerHTML = '⏳ Claude diseña…';
+        const g = await disenar({ tamano, instrucciones, ...(await materialDe('libre')) });
+        await verDiseno(g);
       });
     }
     case 'animado': return dialogoAnimado({ instruccionesIniciales: el.querySelector('[data-mv="prompt"]')?.value ?? '' });

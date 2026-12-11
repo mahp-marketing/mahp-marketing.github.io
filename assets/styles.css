@@ -3977,6 +3977,9 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 .med-campo { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
 .med-lienzo { display: flex; justify-content: center; background: #0f172a; border-radius: var(--radius-sm); padding: 8px; }
 .med-lienzo canvas { width: min(100%, 270px); height: auto; aspect-ratio: 9 / 16; border-radius: 6px; }
+.med-lienzo-img canvas { width: auto; max-width: 100%; max-height: min(62vh, 520px); aspect-ratio: auto; }
+.med-pend { width: 100%; border: 0; cursor: pointer; font: inherit; }
+.med-pend:hover, .med-pend:focus-visible { color: var(--text); }
 .med-progreso { height: 8px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
 .med-progreso span { display: block; height: 100%; width: 0; background: currentColor; transition: width .2s; }
 .med-vista-raiz { display: grid; gap: 16px; }

@@ -10,6 +10,15 @@
 
 ---
 
+## 2026-12-10 — Producto: imágenes diseñadas por Claude, sin fal.ai (RFC-005 §11)
+
+- **Decisión del PO:** las imágenes y los videos se hacen con Claude (el modelo del motor) + render en el navegador; no se usa fal.ai.
+- `video-animado` suma la acción `diseno`: Claude devuelve un diseño JSON (plantilla, título, destacado, versus, banner, CTA, colores, uso del logo y las fotos) para 1080×1080, 1080×1350 o 1080×1920. Comparte el límite de 20 por día con los videos animados y se cobra al presupuesto de IA (~US$0.10). `guardar` acepta también PNG/JPEG.
+- Nuevo `js/shared/disenoRender.js`: dibuja el diseño en un canvas con el logo y las fotos reales y lo exporta en PNG.
+- Panel Imagen IA: botón «🎨 Diseñar imagen con Claude», «Dirección creativa» editable, «Fotos y logo»; vista previa con «Guardar en biblioteca» y «Otra versión».
+- Se quitan de la interfaz Kling, «Ajustar», «Usar para video» y la cuota de fal. Las funciones `generate-image`, `generate-video` y `media-webhook` siguen desplegadas pero sin uso (pendiente decidir si se borran).
+- Sin cambios de base de datos (usa `media_generations.guion` de v70).
+
 ## 2026-12-10 — Producto: Contenido IA genera imágenes y videos reales (v69–v70, RFC-005)
 
 - **Imágenes reales** con FLUX.1 Kontext [pro] vía fal.ai.
