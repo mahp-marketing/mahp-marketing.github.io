@@ -31,6 +31,66 @@ export async function cargar(url) {
   } catch { return null; }
 }
 
+/**
+ * Quita el fondo blanco de un logo o escudo: vuelve transparente el blanco (o casi blanco) que toca los
+ * bordes, sin tocar el blanco de adentro (letras, detalles). Si la imagen ya es transparente o no tiene
+ * borde blanco (es una foto), la devuelve igual. El resultado se guarda en caché.
+ */
+const cacheSinFondo = new WeakMap();
+export function sinFondo(img) {
+  if (!img) return img;
+  if (cacheSinFondo.has(img)) return cacheSinFondo.get(img);
+  const k = Math.min(1, 1200 / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, w, h);
+  let d;
+  try { d = ctx.getImageData(0, 0, w, h); } catch { cacheSinFondo.set(img, img); return img; }
+  const p = d.data;
+  const claro = i => p[i + 3] > 200 && p[i] > 228 && p[i + 1] > 228 && p[i + 2] > 228
+    && Math.max(p[i], p[i + 1], p[i + 2]) - Math.min(p[i], p[i + 1], p[i + 2]) < 28;
+  // ¿El borde es blanco? (y no transparente)
+  let bordeClaro = 0, bordeTransp = 0, total = 0;
+  const borde = (x, y) => { const i = (y * w + x) * 4; total++; if (p[i + 3] < 60) bordeTransp++; else if (claro(i)) bordeClaro++; };
+  for (let x = 0; x < w; x++) { borde(x, 0); borde(x, h - 1); }
+  for (let y = 1; y < h - 1; y++) { borde(0, y); borde(w - 1, y); }
+  if (bordeTransp / total > 0.3 || bordeClaro / total < 0.55) { cacheSinFondo.set(img, img); return img; }
+  // Relleno desde los bordes (solo píxeles claros conectados al borde).
+  const visto = new Uint8Array(w * h), pila = new Int32Array(w * h);
+  let n = 0;
+  const empujar = (x, y) => { const j = y * w + x; if (!visto[j] && claro(j * 4)) { visto[j] = 1; pila[n++] = j; } };
+  for (let x = 0; x < w; x++) { empujar(x, 0); empujar(x, h - 1); }
+  for (let y = 0; y < h; y++) { empujar(0, y); empujar(w - 1, y); }
+  while (n) {
+    const j = pila[--n], x = j % w, y = (j / w) | 0;
+    p[j * 4 + 3] = 0;
+    if (x > 0) empujar(x - 1, y); if (x < w - 1) empujar(x + 1, y);
+    if (y > 0) empujar(x, y - 1); if (y < h - 1) empujar(x, y + 1);
+  }
+  // Borde suave: los píxeles claros junto a lo transparente se vuelven semitransparentes.
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const j = y * w + x, i = j * 4;
+    if (visto[j] || p[i + 3] === 0) continue;
+    if (!(visto[j - 1] || visto[j + 1] || visto[j - w] || visto[j + w])) continue;
+    const prom = (p[i] + p[i + 1] + p[i + 2]) / 3;
+    if (prom > 180) p[i + 3] = Math.min(p[i + 3], Math.round((255 - prom) * 3.4));
+  }
+  ctx.putImageData(d, 0, 0);
+  cacheSinFondo.set(img, c);
+  return c;
+}
+
+/** Escudo de un equipo dentro de su panel del versus (sin fondo blanco). */
+export function escudoEnPanel(ctx, rec, eq, x, y, pw, ph) {
+  const img = eq?.escudo >= 0 ? rec?.fotos?.[eq.escudo] : null;
+  if (!img) return false;
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = 18;
+  contener(ctx, sinFondo(img), x + pw / 2, y + ph * 0.36, pw * 0.62, ph * 0.56);
+  ctx.restore();
+  return true;
+}
+
 export function cubrir(ctx, img, x, y, w, h, zoom = 1) {
   const r = Math.max(w / img.width, h / img.height) * zoom;
   const iw = img.width * r, ih = img.height * r;
@@ -185,6 +245,7 @@ function escena(ctx, W, H, g, e, ts, rec) {
         ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(x, py + ph * 0.72, pw, ph * 0.28);
         ctx.restore();
         ctx.lineWidth = 6; ctx.strokeStyle = '#ffffff'; rectRedondo(ctx, x, py, pw, ph, 22); ctx.stroke();
+        escudoEnPanel(ctx, rec, eq, x, py, pw, ph);
         texto(ctx, eq.nombre.toUpperCase(), x + pw / 2, py + ph * 0.86, { tam: 48, max: pw * 0.9, color: '#ffffff' });
       };
       equipo(e.equipo_a, W * 0.04, -1);
@@ -254,7 +315,7 @@ export const duracionDe = g => g.escenas.reduce((a, e) => a + e.duracion, 0);
 /** Prepara recursos (logo y fotos) una sola vez. */
 export async function prepararRecursos({ logoUrl, fotoUrls = [] }) {
   const [logo, ...fotos] = await Promise.all([cargar(logoUrl), ...fotoUrls.map(cargar)]);
-  return { logo, fotos };
+  return { logo: sinFondo(logo), fotos };
 }
 
 /** Vista previa en bucle (no graba). Devuelve una función para detenerla. */

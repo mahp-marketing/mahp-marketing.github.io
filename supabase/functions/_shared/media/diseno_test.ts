@@ -37,3 +37,12 @@ Deno.test('sin textos → error', () => {
   assertThrows(() => validarDiseno({ ...base, titulo: '', destacado: '', banner: { texto: '', subtexto: '' }, versus: { activo: false } }, { fotos: 1, hayLogo: true }));
   assertThrows(() => validarDiseno(null, { fotos: 0, hayLogo: false }));
 });
+
+Deno.test('escudos: índice válido se conserva, inválido es -1 y no se repite como foto de fondo', () => {
+  const d = validarDiseno({ ...base, foto: 1, foto_modo: 'fondo', versus: { activo: true, equipo_a: { nombre: 'Lakers', color1: '#552583', color2: '#fdb927', escudo: 1 }, equipo_b: { nombre: 'Celtics', color1: '#007a33', color2: '#ffffff', escudo: 9 } } }, { fotos: 3, hayLogo: true });
+  assertEquals(d.versus.equipo_a.escudo, 1);
+  assertEquals(d.versus.equipo_b.escudo, -1);
+  assertEquals(d.foto, -1);
+  assertEquals(d.foto_modo, 'ninguna');
+});
+

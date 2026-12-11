@@ -2,14 +2,14 @@
 // 'diseno' de video-animado, con el logo y las fotos reales del negocio. Sin fal.ai: el navegador pinta.
 // Capas: fondo de plantilla → foto (fondo/mitad/círculo) → etiqueta → versus o foto en círculo →
 // título → destacado → subtítulo → banner → botón CTA → logo.
-import { cargar, contener, cubrir, fondo, FUENTE_TEXTO, FUENTE_TITULO, rectRedondo, texto } from './animacionRender.js';
+import { cargar, contener, cubrir, escudoEnPanel, fondo, FUENTE_TEXTO, FUENTE_TITULO, rectRedondo, sinFondo, texto } from './animacionRender.js';
 
 export const MEDIDAS = { feed: [1080, 1080], vertical: [1080, 1350], story: [1080, 1920] };
 
 /** Carga el logo y las fotos del diseño. */
 export async function recursosDiseno({ logoUrl, fotoUrls = [] }) {
   const [logo, ...fotos] = await Promise.all([cargar(logoUrl), ...fotoUrls.map(cargar)]);
-  return { logo, fotos };
+  return { logo: sinFondo(logo), fotos };
 }
 
 function pildora(ctx, t, cx, y, { alto, color, fondoColor, fuente = FUENTE_TEXTO, max }) {
@@ -90,6 +90,7 @@ export function dibujarDiseno(canvas, d, tamano, rec = {}) {
         ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(x, y + ph * 0.68, pw, ph * 0.32);
         ctx.restore();
         ctx.lineWidth = 6 * u; ctx.strokeStyle = '#ffffff'; rectRedondo(ctx, x, y, pw, ph, 22 * u); ctx.stroke();
+        escudoEnPanel(ctx, rec, eq, x, y, pw, ph * 0.84);
         texto(ctx, eq.nombre.toUpperCase(), x + pw / 2, y + ph * 0.84, { tam: 50 * u * k, max: pw * 0.88, color: '#ffffff' });
       };
       equipo(d.versus.equipo_a, W * 0.06); equipo(d.versus.equipo_b, W * 0.54);

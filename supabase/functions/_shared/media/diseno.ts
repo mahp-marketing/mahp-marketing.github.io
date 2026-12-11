@@ -2,13 +2,12 @@
 // 🎨 Imagen diseñada por Claude (sin fal.ai, PO 2026-12-10): Claude elige la composición, los textos y
 // los colores; el navegador la dibuja al tamaño exacto con el logo y las fotos reales de la marca.
 // Claude no crea fotos nuevas: compone con lo que hay en la biblioteca. Dominio puro y probado.
-import { PLANTILLAS, type Plantilla } from './animacion.ts';
+import { equipo, type Equipo, PLANTILLAS, type Plantilla } from './animacion.ts';
 
 export const MAX_SALIDA_DISENO = 1200;
 export const LOGO_POSICIONES = ['arriba', 'abajo', 'ninguno'] as const;
 export const FOTO_MODOS = ['fondo', 'mitad', 'circulo', 'ninguna'] as const;
 
-export interface Equipo { nombre: string; color1: string; color2: string }
 export interface Diseno {
   plantilla: Plantilla; titulo: string; subtitulo: string; etiqueta: string; destacado: string;
   foto: number; foto_modo: typeof FOTO_MODOS[number]; oscurecer: number;
@@ -19,8 +18,8 @@ export interface Diseno {
 }
 
 const equipoEsq = {
-  type: 'object', additionalProperties: false, required: ['nombre', 'color1', 'color2'],
-  properties: { nombre: { type: 'string' }, color1: { type: 'string' }, color2: { type: 'string' } },
+  type: 'object', additionalProperties: false, required: ['nombre', 'color1', 'color2', 'escudo'],
+  properties: { nombre: { type: 'string' }, color1: { type: 'string' }, color2: { type: 'string' }, escudo: { type: 'integer' } },
 };
 export const ESQUEMA_DISENO = {
   type: 'object', additionalProperties: false,
@@ -46,7 +45,7 @@ Capas disponibles:
 - etiqueta: texto pequeño en una píldora arriba (ej. "FINAL DE VUELTA · APERTURA 2026").
 - titulo: el texto más grande. subtitulo: una línea de apoyo.
 - destacado: fecha, hora o dato clave muy visible (ej. "¡DOMINGO 8:07 PM!").
-- versus: dos equipos con su nombre corto y dos colores hex cada uno (solo para partidos; activo=false si no aplica).
+- versus: dos equipos con su nombre corto, dos colores hex y su escudo (número de foto o -1) (solo para partidos; activo=false si no aplica).
 - banner: recuadro inferior con la promoción (texto + subtexto).
 - cta: llamado a la acción en un botón (ej. "Reserva por WhatsApp").
 - logo: arriba, abajo o ninguno (solo si hay logo).
@@ -57,7 +56,7 @@ Reglas:
 - Sigue la dirección creativa de <direccion> y las <instrucciones> del usuario; si chocan, mandan las instrucciones.
 - Usa la fecha y hora EXACTAS de <oportunidad>; nunca inventes otras.
 - Solo menciona promociones, precios o productos que aparezcan en <instrucciones>, <direccion> o <informacion_del_negocio>. Si no hay, usa un llamado genérico. Nunca inventes precios.
-- Nunca escudos ni logotipos de terceros: equipos solo con nombre y colores.
+- Escudos y logos de equipos, ligas o del evento: si alguna foto de <material> es un escudo, logo o elemento de un equipo, liga o del evento, ponla en equipo_a.escudo / equipo_b.escudo (número de esa foto) y NO la uses como foto de fondo. Si no hay, usa -1 y representa al equipo con su nombre corto y sus colores. Nunca inventes escudos.
 - Textos MUY cortos en español de México: titulo ≤ 32 caracteres, destacado ≤ 28, etiqueta ≤ 34, subtitulo ≤ 60, banner.texto ≤ 32, banner.subtexto ≤ 60, cta ≤ 28. Deja vacío ("") lo que no ayude: menos es más.
 - Colores hex (#rrggbb) de la paleta de <marca> si existe; buen contraste entre "texto" y "fondo".
 - "texto_publicacion": texto sugerido para publicar (máximo 300 caracteres, 1 a 3 emojis).
@@ -71,7 +70,6 @@ const hex = (v: unknown, def: string) => {
   return def;
 };
 const corto = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
-const equipo = (e: any): Equipo => ({ nombre: corto(e?.nombre, 20), color1: hex(e?.color1, '#ffffff'), color2: hex(e?.color2, '#1d4ed8') });
 
 /** Corrige y valida el diseño. Lanza si no tiene nada que dibujar. */
 export function validarDiseno(d: any, o: { fotos: number; hayLogo: boolean }): Diseno {
@@ -82,7 +80,7 @@ export function validarDiseno(d: any, o: { fotos: number; hayLogo: boolean }): D
     titulo: corto(d.titulo, 32), subtitulo: corto(d.subtitulo, 60), etiqueta: corto(d.etiqueta, 34), destacado: corto(d.destacado, 28),
     foto: fotoOk ? d.foto : (o.fotos && d.foto_modo !== 'ninguna' ? 0 : -1),
     foto_modo: 'ninguna', oscurecer: Math.min(0.8, Math.max(0, Number(d.oscurecer) || 0.45)),
-    versus: { activo: false, equipo_a: equipo(d.versus?.equipo_a), equipo_b: equipo(d.versus?.equipo_b) },
+    versus: { activo: false, equipo_a: equipo(d.versus?.equipo_a, o.fotos), equipo_b: equipo(d.versus?.equipo_b, o.fotos) },
     banner: { texto: corto(d.banner?.texto, 32), subtexto: corto(d.banner?.subtexto, 60) },
     cta: corto(d.cta, 28),
     logo: o.hayLogo && (LOGO_POSICIONES as readonly string[]).includes(d.logo) ? d.logo : 'ninguno',
@@ -91,6 +89,9 @@ export function validarDiseno(d: any, o: { fotos: number; hayLogo: boolean }): D
   };
   if (r.foto >= 0) r.foto_modo = (FOTO_MODOS as readonly string[]).includes(d.foto_modo) && d.foto_modo !== 'ninguna' ? d.foto_modo : 'fondo';
   r.versus.activo = d.versus?.activo === true && Boolean(r.versus.equipo_a.nombre && r.versus.equipo_b.nombre);
+  if (!r.versus.activo) { r.versus.equipo_a.escudo = -1; r.versus.equipo_b.escudo = -1; }
+  // Una foto que es escudo no va también de fondo.
+  if (r.versus.activo && r.foto >= 0 && [r.versus.equipo_a.escudo, r.versus.equipo_b.escudo].includes(r.foto)) { r.foto = -1; r.foto_modo = 'ninguna'; }
   if (!r.titulo && !r.destacado && !r.banner.texto && !r.versus.activo) throw new Error('El diseño no tiene textos');
   return r;
 }

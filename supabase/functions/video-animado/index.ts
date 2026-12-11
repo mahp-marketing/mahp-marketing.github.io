@@ -26,7 +26,7 @@ import { ESQUEMA_DISENO, MAX_SALIDA_DISENO, SISTEMA_DISENO, validarDiseno } from
 import { BUCKET, corsHeaders, ErrorNegocio, json, log, periodoActual, servicio, sesion, type Sesion } from '../_shared/media/servicio.ts';
 
 const ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_API_KEY') ?? '';
-const MAX_FOTOS = 4;
+const MAX_FOTOS = 6;   // fotos + escudos o elementos del evento
 const TAMANOS = ['feed', 'vertical', 'story'];
 
 async function idsValidos(svc: SupabaseClient, companyId: number, ids: number[]) {

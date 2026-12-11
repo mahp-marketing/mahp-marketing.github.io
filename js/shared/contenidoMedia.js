@@ -284,7 +284,7 @@ async function materialDe(clave) {
   const logo = insp.find(esLogo) ?? marca.find(esLogo) ?? null;
   let fotos = insp.filter(x => x.id !== logo?.id);
   if (!fotos.length) fotos = marca.filter(x => x.id !== logo?.id).slice(0, 2);
-  return { logo_id: logo?.id ?? null, foto_ids: fotos.slice(0, 4).map(x => x.id) };
+  return { logo_id: logo?.id ?? null, foto_ids: fotos.slice(0, 6).map(x => x.id) };
 }
 
 async function disenar(o) {
@@ -446,7 +446,7 @@ function htmlInspiracion(clave) {
     <button type="button" class="med-chip" data-med="insp-subir" data-clave="${a(clave)}">⬆️ Subir imagen o video</button>
     ${xs.map(x => `<span class="med-ref">${urlDe(x.storage_path) ? `<img src="${a(urlDe(x.storage_path))}" alt="">` : ''}${x.purpose === 'marca' ? '⭐ ' : ''}${s(x.title)}
       <button type="button" data-med="insp-quitar" data-clave="${a(clave)}" data-id="${x.id}" aria-label="Quitar">×</button></span>`).join('')}
-    <span class="cx-mute med-insp-n">${xs.length ? '🎨 Claude las pone tal cual en el diseño (la llamada «logo» va como logo). 📸 FLUX las usa como referencia de estilo.' : 'Hasta 4 fotos PNG, JPG o WEBP (máx. 10 MB) o un video (se toma un fotograma). Sin elegir, se usan las de tu ⭐ Biblioteca de marca.'}</span>`;
+    <span class="cx-mute med-insp-n">${xs.length ? '🎨 Claude las pone tal cual en el diseño (la llamada «logo» va como logo). 📸 FLUX las usa como referencia de estilo.' : 'Hasta 6: fotos, escudos o logos de los equipos o del evento (PNG, JPG o WEBP, máx. 10 MB) o un video (se toma un fotograma). El fondo blanco de logos y escudos se quita solo. Sin elegir, se usan las de tu ⭐ Biblioteca de marca.'}</span>`;
 }
 
 // ── Montaje en una propuesta de Oportunidades IA ──────────────────────
@@ -544,13 +544,13 @@ async function clic(e, raiz) {
     case 'insp-ninguna': m.insp.set(clave, []); return repintar();
     case 'insp-quitar': m.insp.set(clave, (m.insp.get(clave) ?? []).filter(x => x.id !== Number(b.dataset.id))); return repintar();
     case 'insp-biblioteca': {
-      const elegidas = await elegirImagenes({ max: 4, preseleccion: (m.insp.get(clave) ?? []).map(x => x.id) });
-      if (elegidas) { m.insp.set(clave, elegidas.slice(0, 4)); repintar(); }
+      const elegidas = await elegirImagenes({ max: 6, preseleccion: (m.insp.get(clave) ?? []).map(x => x.id) });
+      if (elegidas) { m.insp.set(clave, elegidas.slice(0, 6)); repintar(); }
       return;
     }
     case 'insp-subir': {
       const actuales = m.insp.get(clave) ?? [];
-      if (actuales.length >= 4) { showToast('Máximo 4 fotos', 'error'); return; }
+      if (actuales.length >= 6) { showToast('Máximo 6 fotos', 'error'); return; }
       const f = await elegirArchivo('image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm');
       if (!f) return;
       return conOcupado(`subir-${clave}`, b, async () => {
@@ -601,7 +601,7 @@ async function clic(e, raiz) {
       const t = m.tam.get(prop) ?? 'feed';
       const prompt = (raiz.querySelector(`[data-med-prompt="${prop}"]`)?.value ?? '').trim();
       if (!prompt) { showToast('Escribe la dirección creativa (en inglés funciona mejor)', 'error'); return; }
-      const refs = (m.insp.get(String(prop)) ?? []).map(x => x.id);
+      const refs = (m.insp.get(String(prop)) ?? []).map(x => x.id).slice(0, 4);   // FLUX acepta hasta 4
       return conOcupado(`gf-${prop}-${t}`, b, async () => {
         await generarImagen({ tamano: t, prompt, referencias: refs, proposal_id: prop });
         showToast(`Generando foto (US$${COSTO.imagen.toFixed(2)}). Te avisamos al terminar.`); repintar();
@@ -714,7 +714,7 @@ async function dialogoAnimado({ prop = null, opp = null, instruccionesIniciales 
   // Si se abre desde el panel Imagen IA, se usan las fotos ya elegidas ahí (la llamada «logo» va como logo).
   const elegidas = clave ? (m.insp.get(clave) ?? []) : [];
   let logo = elegidas.find(esLogo) ?? marca.find(esLogo) ?? null;
-  let fotos = elegidas.filter(x => x.id !== logo?.id).slice(0, 4);
+  let fotos = elegidas.filter(x => x.id !== logo?.id).slice(0, 6);
   if (!fotos.length) fotos = marca.filter(x => x.id !== logo?.id).slice(0, 2);
   const miniatura = x => x ? `<span class="med-ref"><img src="${a(urlDe(x.storage_path))}" alt="">${s(x.title)}</span>` : '<span class="cx-mute">Ninguno</span>';
   // Video de referencia: { nombre, escenas (base64), archivos (File), segundos }
@@ -755,7 +755,7 @@ async function dialogoAnimado({ prop = null, opp = null, instruccionesIniciales 
       });
     }
     if (e.target.closest('[data-a="elegir-fotos"]')) {
-      const xs = await elegirImagenes({ max: 4, titulo: 'Fotos del negocio', preseleccion: fotos.map(x => x.id) });
+      const xs = await elegirImagenes({ max: 6, titulo: 'Fotos, escudos o elementos del evento', preseleccion: fotos.map(x => x.id) });
       if (xs) { fotos = xs; ov.querySelector('[data-a="fotos"]').innerHTML = fotos.map(miniatura).join('') || '<span class="cx-mute">Ninguna</span>'; }
       return;
     }
@@ -797,7 +797,7 @@ async function dialogoAnimado({ prop = null, opp = null, instruccionesIniciales 
         const elegidas = ref.archivos.filter((_, i) => i % paso === 0).slice(0, 4);
         const subidas = [];
         for (const f of elegidas) subidas.push(await subirImagen(f, 'inspiracion'));
-        fotosFinal = [...subidas, ...fotos].slice(0, 4);
+        fotosFinal = [...subidas, ...fotos].slice(0, 6);
       }
       ok.innerHTML = ref ? '⏳ Claude analiza tu referencia…' : '⏳ Claude escribe el guion…';
       const r = await invocar('video-animado', {
@@ -944,7 +944,7 @@ async function clicVista(e, el) {
       if (!prompt) { showToast('Describe la foto (ej.: botana de mariscos en mesa de madera, luz cálida)', 'error'); return; }
       const tamano = el.querySelector('[data-mv="tamano"]').value;
       return conOcupado('foto-libre', b, async () => {
-        await generarImagen({ tamano, prompt, referencias: (m.insp.get('libre') ?? []).map(x => x.id) });
+        await generarImagen({ tamano, prompt, referencias: (m.insp.get('libre') ?? []).map(x => x.id).slice(0, 4) });
         showToast('Generando foto… te avisamos al terminar.'); repintar();
       });
     }

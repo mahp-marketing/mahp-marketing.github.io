@@ -64,3 +64,11 @@ Deno.test('referencia: solo JPEG base64 válidos, máximo 6, segundos acotados',
   assertEquals(validarReferencia({ escenas: ['B'.repeat(400_001)] }), null);
 });
 
+Deno.test('escudos en el versus del guion: se validan contra las fotos disponibles', () => {
+  const g = validarGuion({ ...base, escenas: base.escenas.map((e: any) => e.tipo === 'versus'
+    ? { ...e, equipo_a: { ...e.equipo_a, escudo: 0 }, equipo_b: { ...e.equipo_b, escudo: 5 } } : e) }, { fotos: 2, hayLogo: true });
+  const v = g.escenas.find((e) => e.tipo === 'versus')!;
+  assertEquals(v.equipo_a.escudo, 0);
+  assertEquals(v.equipo_b.escudo, -1);
+});
+

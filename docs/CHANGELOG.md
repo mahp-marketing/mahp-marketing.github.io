@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-12-11 — Producto: escudos y elementos del evento + logos sin fondo blanco (RFC-005 §15)
+
+- **Decisión del PO:** se quita el bloqueo de «solo nombre y colores». Si el usuario sube escudos, logos o elementos de los equipos, la liga o el evento, Claude (que ya ve las fotos) los pone en el versus (`equipo.escudo` = número de foto, validado) y no los usa como foto de fondo. Riesgo de marca comunicado al PO; la decisión es suya.
+- Fondo blanco: `sinFondo()` (animacionRender.js) vuelve transparente el blanco conectado a los bordes del logo y de los escudos al dibujar, sin tocar el blanco interior. Las imágenes ya transparentes o las fotos quedan igual.
+- Hasta 6 fotos o escudos por diseño o video (FLUX sigue con un máximo de 4 referencias).
+
 ## 2026-12-11 — Producto: congruencia con el evento en imágenes y videos (RFC-005 §14)
 
 Reporte del PO: un video de referencia con banderas de béisbol terminó en una oportunidad de la NBA, el fondo era de fútbol y no salió el logo.
