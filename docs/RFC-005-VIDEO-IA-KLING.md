@@ -205,3 +205,16 @@ El PO decidió no usar fal.ai: «Claude Opus 5.5 (el modelo del motor) + render 
 - **Costo:** solo Claude, ~US$0.10 por imagen y ~US$0.15 por video, al presupuesto de IA de la empresa (`ai_usage` use_case `video_animado`). Límite común: 20 diseños y videos por empresa cada 24 h. La cuota mensual de v69 (`media_quotas`) ya no se consume.
 - **Pendiente del PO:** decidir si se borran `generate-image`, `generate-video`, `media-webhook`, el cron `media-barrido` y el secreto `FAL_KEY` (si se creó).
 
+## 12. Modelo híbrido (2026-12-10, más tarde)
+
+El PO decidió que fal.ai sí se use, pero solo para lo complejo:
+
+| Necesidad | Motor | Costo |
+|---|---|---|
+| Publicación con textos exactos (fecha, promo, equipos, logo) | Claude + navegador (`diseno`) | ~US$0.10, presupuesto de IA |
+| Video con textos exactos | Claude + navegador (`guion`) | ~US$0.15, presupuesto de IA |
+| Foto nueva realista (sin textos) | FLUX.1 Kontext (`generate-image`) | US$0.04, cuota mensual |
+| Movimiento realista a partir de una imagen | Kling 2.6 Pro (`generate-video`) | US$0.07/s, cuota mensual |
+
+Combinación: «Poner textos con Claude» sobre una foto FLUX manda esa foto como `foto_ids` del diseño. La llave vive solo en el secreto `FAL_KEY` de Supabase (creada sin caducidad, sin lista de IP y limitada a los 4 modelos).
+

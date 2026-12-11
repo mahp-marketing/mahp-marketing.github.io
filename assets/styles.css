@@ -4002,4 +4002,6 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 .med-tams { display: flex; flex-wrap: wrap; gap: 6px; }
 .med-tams .med-chip { min-height: 40px; }
 .med-generar { justify-self: start; font-size: 16px; padding: 12px 20px; min-height: 48px; }
-@media (max-width: 640px) { .med-generar { justify-self: stretch; } .med-tams .med-chip { flex: 1 1 30%; } }
+.med-generar-foto { justify-self: start; min-height: 44px; }
+.med-ayuda { margin: 0; font-size: 12px; }
+@media (max-width: 640px) { .med-generar, .med-generar-foto { justify-self: stretch; } .med-tams .med-chip { flex: 1 1 30%; } }

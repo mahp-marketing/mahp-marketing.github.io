@@ -10,6 +10,13 @@
 
 ---
 
+## 2026-12-10 — Producto: modelo híbrido Claude + fal.ai (RFC-005 §12)
+
+- **Decisión del PO:** Claude hace lo principal (diseño con textos exactos y video animado); fal.ai hace lo complejo. El PO creó la llave y la guardó como secreto `FAL_KEY` en Supabase.
+- Panel Imagen IA: «🎨 Diseñar imagen con Claude» como botón principal y «📸 Foto realista con IA (FLUX)» como opción. Las fotos de FLUX tienen «🎨 Poner textos con Claude» (la foto pasa a ser la foto del diseño), «✏️ Ajustar» y «🎬 Animar con Kling».
+- Reel y vista Imágenes y videos: vuelve «🎬 Video realista con Kling». La barra muestra el costo de Claude y la cuota mensual de fal (fotos y videos Kling).
+- Sin cambios de servidor ni de base de datos.
+
 ## 2026-12-10 — Producto: imágenes diseñadas por Claude, sin fal.ai (RFC-005 §11)
 
 - **Decisión del PO:** las imágenes y los videos se hacen con Claude (el modelo del motor) + render en el navegador; no se usa fal.ai.
