@@ -287,6 +287,24 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 - **`ai_usage.use_case`** agrega `oportunidades`.
 - **Crons:** `oportunidades-worker` (cada minuto, solo si hay trabajo), `oportunidades-diario` (12:15 UTC) y `oportunidades-aprender` (lunes 13:00 UTC).
 
+**v69 (Imágenes y videos con IA, fal.ai — RFC-005):**
+- **`content_assets.purpose`** agrega `marca` (Biblioteca de marca: se reproduce fiel).
+- **`media_quotas`** (empresa, `imagenes_mes` 60, `videos_mes` 10): la empresa la lee; solo el super admin la escribe.
+- **`media_usage`** (empresa, periodo = primer día del mes en hora del centro, tipo, usados): la empresa la lee.
+- **`media_generations`:** tipo, modelo, prompt, tamaño, duración, referencias, `fuente_id`, propuesta y oportunidad, estado (`en_cola → procesando → lista | error`), `fal_request_id` único, `asset_id`, periodo y `cuota_devuelta`. La empresa la lee; solo las funciones la escriben. Está en Realtime.
+- **Funciones:**
+  - `consumir_cuota_media(company, tipo)` (solo service role; atómica, no pasa del límite);
+  - `devolver_cuota_media(generation)` (solo service role; una sola vez);
+  - `get_cuota_media(company)` (lo que queda del mes);
+  - `media_periodo_actual()`.
+- Probado como `authenticated` (10/10).
+
+**v70 (sobre v69):**
+- `media_generations.costo_usd` y `guion` (jsonb).
+- `media_generations.tipo` agrega `animacion` (video por plantilla), que exige guion.
+- `ai_usage.use_case` agrega `video_animado`.
+- **Cron `media-barrido`** (cada 5 min, solo si hay trabajos de fal pendientes por más de 3 min). Llama a `media-webhook` con `x-cron-secret`.
+
 ---
 
 ## 8. Nota sobre la numeración de archivos (v1, v11)

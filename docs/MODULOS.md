@@ -117,6 +117,15 @@ Card "🛠️ Eliminar actividades pendientes" en la pestaña Calendario de `emp
 - Flujo: aprobar o rechazar, editar, programar (actividad en el calendario) y marcar publicada (con el resultado real).
 - Propone ajustes de pesos que aprueba el administrador (ADR-015).
 
+### 27. 🎨 Imágenes y videos con IA (v69–v70)
+`js/shared/contenidoMedia.js` + `js/shared/animacionRender.js` + Edge Functions `generate-image`, `generate-video`, `media-webhook` y `video-animado` + `_shared/media/` (`fal.ts`, `servicio.ts`, `animacion.ts`). Diseño: `docs/RFC-005-VIDEO-IA-KLING.md`. Contenido IA › Imágenes y videos (vista `contenidoIA/medios.js`) y dentro de las propuestas de Oportunidades.
+- **Imagen:** FLUX.1 Kontext [pro] vía la cola de fal.ai. Usa text-to-image, kontext (1 referencia) o kontext/multi (2–4). 3:4 para 1080×1350 y recorte exacto al descargar.
+- **Video realista:** Kling 2.6 Pro (imagen a video, sin audio, 5 o 10 s).
+- **Video animado:** guion de Claude (`use_case video_animado`, 20 por día) dibujado y grabado en el navegador con 4 plantillas (partido, promo, evento, lanzamiento) y 7 escenas.
+- Cuota mensual, Biblioteca de marca, Mis generaciones e Inspiración (marca = fiel, lo demás = estilo).
+- El resultado se guarda en `content_assets` (`origin = generado`) y se liga a la propuesta (`proposal_assets.role = 'resultado'`).
+- `media-webhook`: token HMAC + firma Ed25519 (JWKS de fal), idempotente, procesa en segundo plano. Incluye un barrido por cron.
+
 ---
 
 ## Módulos diseñados pero no construidos

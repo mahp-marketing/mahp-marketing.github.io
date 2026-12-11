@@ -453,10 +453,19 @@ async function programar(svc: SupabaseClient, companyId: number, userId: string,
   }
   const opp = await cargarOpp(svc, companyId, p.opportunity_id);
   const canal = CANAL_FORMATO[p.format as Formato];
+  // Imágenes y videos generados con IA para esta oportunidad (v69): quedan anotados en la actividad.
+  const { data: props } = await svc.from('opportunity_proposals').select('id').eq('opportunity_id', opp.id).eq('company_id', companyId);
+  const { data: resultados } = props?.length
+    ? await svc.from('proposal_assets').select('content_assets(title, kind, deleted_at)').eq('role', 'resultado').eq('company_id', companyId)
+      .in('proposal_id', props.map((x: any) => x.id))
+    : { data: [] as any[] };
+  const archivos = (resultados ?? []).map((r: any) => r.content_assets).filter((x: any) => x && !x.deleted_at)
+    .map((x: any) => `- ${x.kind === 'video' ? '🎬' : '🖼️'} ${x.title}`).slice(0, 10);
   const descripcion = [
     `🔥 Oportunidad IA: ${opp.title} (prioridad ${opp.score ?? '—'}/100)${hora ? ` · hora sugerida: ${hora}` : ''}`,
     `${canal.nombre}:\n${propuestaATexto(p.format as Formato, p.content)}`,
-  ].join('\n\n').slice(0, 8000);
+    archivos.length ? `Archivos con IA (Contenido IA › Biblioteca):\n${archivos.join('\n')}` : '',
+  ].filter(Boolean).join('\n\n').slice(0, 8000);
   const { data: act, error } = await svc.from('actividades').insert({
     company_id: companyId, titulo: `${canal.nombre}: ${opp.title}`.slice(0, 200), canal: canal.canal, descripcion, fecha, status: 'pendiente',
     progress_pct: 0, color: canal.color, assigned_to: asignado, campaign_id: opp.campaign_id,

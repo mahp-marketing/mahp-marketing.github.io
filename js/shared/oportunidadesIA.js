@@ -10,6 +10,7 @@
 // Publicar en Meta no es posible hoy (RFC-004 R1): "Publicar" confirma la
 // publicación y la liga a su resultado real; "Programar" crea la actividad.
 import { sHtml as s, showToast, showConfirm, showPrompt } from '../ui.js';
+import { configurarMedia, hidratarPropuestas, htmlBarraImagen, htmlTamano, htmlVideoReel } from './contenidoMedia.js';
 
 const CATEGORIAS = {
   deportes: '⚽ Deportes', festividades: '🎉 Festividades', temporadas_comerciales: '🛍️ Temporadas comerciales',
@@ -56,6 +57,7 @@ export async function renderOportunidadesIA(supabase, companyId, rol, el) {
   Object.assign(est, { sb: supabase, companyId: Number(companyId), rol, el });
   const { data: { user } = {} } = await supabase.auth.getUser().catch(() => ({ data: {} }));
   est.userId = user?.id ?? null;
+  configurarMedia({ sb: supabase, companyId, rol }).catch(e => console.error('[oportunidades] medios', e));
   el.addEventListener('click', clic);
   el.addEventListener('change', cambio);
   el.addEventListener('input', ev => { if (ev.target.matches('[data-oq]')) { est.filtro.q = ev.target.value; est.pagina = 1; pintarLista(); } });
@@ -198,6 +200,9 @@ function pintarLista() {
       <button type="button" class="cs-btn-sec" data-oa="pag" data-p="${est.pagina - 1}" ${est.pagina <= 1 ? 'disabled' : ''}>‹ Anterior</button>
       <span>Página ${est.pagina} de ${paginas} · ${lista.length} oportunidades</span>
       <button type="button" class="cs-btn-sec" data-oa="pag" data-p="${est.pagina + 1}" ${est.pagina >= paginas ? 'disabled' : ''}>Siguiente ›</button></nav>` : ''}`;
+  // Imágenes y videos reales de la propuesta abierta (contenidoMedia.js).
+  const abiertas = est.abierta ? est.propuestas.get(est.abierta) : null;
+  if (abiertas?.length) hidratarPropuestas(est.el, { propuestas: abiertas, oportunidad: est.abierta }).catch(e => console.error('[oportunidades] medios', e));
 }
 
 function pastilla(score) {
@@ -289,20 +294,17 @@ const tags = hs => (hs?.length ? `<div class="cx-hashtags">${hs.map(h => `<span 
 function contenidoPropuesta(p) {
   const c = p.content ?? {};
   let cuerpo = '';
-  if (p.format === 'facebook') cuerpo = `<p class="opi-texto">${s(c.copy)}</p><p><strong>CTA:</strong> ${s(c.cta)}</p>${tags(c.hashtags)}`;
-  else if (p.format === 'instagram') cuerpo = `<p class="opi-texto">${s(c.caption)}</p><p><strong>CTA:</strong> ${s(c.cta)}</p>${tags(c.hashtags)}`;
-  else if (p.format === 'story') cuerpo = `<div><strong>Pantallas</strong>${lista(c.textos)}</div><p><strong>CTA:</strong> ${s(c.cta)}</p><p><strong>Sticker sugerido:</strong> ${s(c.sticker)}</p>`;
+  const irImagen = t => `<p class="med-hint">🖼️ <button type="button" class="cx-link-btn" data-oa="formato" data-f="imagen_ia">Genera la imagen ${t} en la pestaña Imagen IA</button></p>`;
+  if (p.format === 'facebook') cuerpo = `<p class="opi-texto">${s(c.copy)}</p><p><strong>CTA:</strong> ${s(c.cta)}</p>${tags(c.hashtags)}${irImagen('de 1080×1080')}`;
+  else if (p.format === 'instagram') cuerpo = `<p class="opi-texto">${s(c.caption)}</p><p><strong>CTA:</strong> ${s(c.cta)}</p>${tags(c.hashtags)}${irImagen('de 1080×1080 o 1080×1350')}`;
+  else if (p.format === 'story') cuerpo = `<div><strong>Pantallas</strong>${lista(c.textos)}</div><p><strong>CTA:</strong> ${s(c.cta)}</p><p><strong>Sticker sugerido:</strong> ${s(c.sticker)}</p>${irImagen('de 1080×1920')}`;
   else if (p.format === 'reel') {
     cuerpo = `<p><strong>🎣 Hook:</strong> ${s(c.hook)}</p><div><strong>🎬 Guion</strong>${lista(c.guion)}</div>
       <div><strong>Escenas</strong><ol>${(c.escenas ?? []).map(e => `<li>(${e.duracion_seg}s) ${s(e.descripcion)}${e.texto_pantalla ? ` — <em>«${s(e.texto_pantalla)}»</em>` : ''}</li>`).join('')}</ol></div>
-      ${c.texto_pantalla?.length ? `<p><strong>Texto en pantalla:</strong> ${s(c.texto_pantalla.join(' / '))}</p>` : ''}<p><strong>🎵 Estilo musical:</strong> ${s(c.estilo_musical)}</p>`;
+      ${c.texto_pantalla?.length ? `<p><strong>Texto en pantalla:</strong> ${s(c.texto_pantalla.join(' / '))}</p>` : ''}<p><strong>🎵 Estilo musical:</strong> ${s(c.estilo_musical)}</p>
+      ${htmlVideoReel(p, est.abierta)}`;
   } else {
-    cuerpo = ['feed', 'vertical', 'story'].map(t => {
-      const x = c[t] ?? {};
-      return `<div class="opi-prompt"><div class="cx-sec-h"><h4>${s(x.tamano ?? t)}</h4><button type="button" class="cx-link-btn" data-oa="copiar-prompt" data-t="${t}">Copiar prompt</button></div>
-        <code>${s(x.prompt)}</code><p class="mi-rango">${s(x.explicacion)}</p>
-        <p class="opi-evid">Estilo: ${s(x.estilo)} · Composición: ${s(x.composicion)} · Iluminación: ${s(x.iluminacion)}${x.colores?.length ? ` · Colores: ${s(x.colores.join(', '))}` : ''}</p></div>`;
-    }).join('');
+    cuerpo = htmlBarraImagen(p) + ['feed', 'vertical', 'story'].map(t => htmlTamano(p, t, c[t] ?? {})).join('');
   }
   return `<div class="opi-prop" data-prop="${p.id}">${cuerpo}</div>`;
 }
@@ -554,12 +556,6 @@ async function clic(e) {
     case 'editar': est.editando = id; return pintarLista();
     case 'cancelar-edicion': est.editando = null; return pintarLista();
     case 'copiar': { const p = propuesta(); if (p) { await navigator.clipboard?.writeText(textoPropuesta(p)); showToast('Copiado'); } return; }
-    case 'copiar-prompt': {
-      const p = (est.propuestas.get(est.abierta) ?? []).find(x => x.format === 'imagen_ia');
-      const t = p?.content?.[b.dataset.t]?.prompt;
-      if (t) { await navigator.clipboard?.writeText(t); showToast('Prompt copiado'); }
-      return;
-    }
     case 'programar': {
       const fecha = est.el.querySelector(`[data-ofecha="${id}"]`)?.value;
       const hora = est.el.querySelector(`[data-ohora="${id}"]`)?.value || null;

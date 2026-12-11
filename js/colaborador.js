@@ -289,6 +289,15 @@
           renderSeguimientoRespuestas(supabaseClient, miPerfil.company_id, 'seguimientoRespuestas');
           renderAsistenteIA(supabaseClient, miPerfil.company_id, miPerfil, 'asistenteIAContenedor');
         }
+        // Contenido IA (PO 2026-12-10): se carga al abrir la pestaña (import diferido).
+        if (nombre === 'contenido') {
+          import('./shared/contenidoIA/index.js')
+            .then(m => {
+              m.renderContenidoIA(supabaseClient, miPerfil.company_id, miPerfil, 'contenidoIA');
+              import('./shared/contenidoIA/comun.js').then(c => { c.ctx.recargarCalendario = cargarTareas; });
+            })
+            .catch(e => { console.error('[contenidoIA]', e); showToast('No se pudo abrir Contenido IA', 'error'); });
+        }
       };
 
       await Promise.all([

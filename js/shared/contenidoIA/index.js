@@ -7,6 +7,7 @@ import { ctx, est, fijar, esc, cargarCampanias, cargarCarpetas, catalogo, TIPOS 
 const VISTAS = {
   biblioteca: { nombre: 'Biblioteca', icono: 'fa-photo-film', modulo: () => import('./biblioteca.js') },
   oportunidades: { nombre: 'Oportunidades', icono: 'fa-fire', modulo: () => import('./oportunidades.js') },
+  medios:     { nombre: 'Imágenes y videos', icono: 'fa-images', modulo: () => import('./medios.js') },
   acciones:   { nombre: 'Acciones',   icono: 'fa-wand-magic-sparkles', modulo: () => import('./acciones.js') },
   agente:     { nombre: 'Agente',     icono: 'fa-robot', modulo: () => import('./agente.js') },
   campanias:  { nombre: 'Campañas',   icono: 'fa-bullhorn', modulo: () => import('./campanias.js') },

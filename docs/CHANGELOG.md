@@ -10,6 +10,20 @@
 
 ---
 
+## 2026-12-10 — Producto: Contenido IA genera imágenes y videos reales (v69–v70, RFC-005)
+
+- **Imágenes reales** con FLUX.1 Kontext [pro] vía fal.ai.
+  - En Imagen IA, cada tamaño (1080×1080, 1080×1350, 1080×1920) tiene **✨ Generar imagen** en lugar de «Copiar prompt»; el prompt queda en «Ver detalles».
+  - **Inspiración:** Ninguna, Biblioteca MAHP (hasta 4) o Subir archivo (PNG, JPG o WEBP, máx. 10 MB).
+  - Lo de la ⭐ Biblioteca de marca se reproduce fiel; lo demás se usa solo como estilo (R11).
+- **Video realista** con Kling 2.6 Pro sin audio (fal.ai), de 5 o 10 s, a partir de una imagen.
+- **Video animado con Claude**: Claude escribe el guion de escenas; el navegador lo dibuja con el logo y las fotos de la marca y lo graba (MP4 o WebM). Cuesta ~US$0.15 y no usa la cuota de Kling.
+- **Galería** con Descargar (recorta al tamaño exacto), Regenerar, Ajustar, Usar para video, Enviar a Calendario y Agregar a Campaña. Se actualiza sola por Realtime y avisa con una notificación.
+- **Vista nueva «Imágenes y videos»** en Contenido IA: Crear, Biblioteca de marca y Mis generaciones (historial con filtros).
+- **Cuota mensual por empresa:** 60 imágenes y 10 videos; solo el super admin la cambia. Si una generación falla, la cuota se devuelve.
+- **Colaboradores:** ahora tienen la pestaña Contenido IA (PO 2026-12-10).
+- **Seguridad:** `FAL_KEY` y `MEDIA_WEBHOOK_SECRET` viven solo en los secrets de Supabase. El webhook valida un token HMAC propio y la firma Ed25519 de fal.ai. Un barrido cada 5 min recupera los resultados sin webhook.
+
 ## 2026-12-10 — Producto: 🔥 Oportunidades IA se mueve a Contenido IA
 
 - La sección sale de Calendario › Inspiración › Contenido Predictivo y queda como vista **🔥 Oportunidades** dentro de la pestaña Contenido IA, junto a Biblioteca, Acciones y Agente (pedido del PO).
