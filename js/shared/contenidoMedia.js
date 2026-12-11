@@ -377,7 +377,7 @@ function repintar() {
     raiz.querySelectorAll('[data-med-vgal]').forEach(el => {
       const prop = Number(el.dataset.medVgal);
       const xs = gensDe(g => g.proposal_id === prop && g.tipo !== 'imagen').slice(0, 6);
-      el.innerHTML = xs.length ? xs.map(g => tarjeta(g, { enPropuesta: true })).join('') : '<p class="cx-mute">Aún no hay videos para este Reel.</p>';
+      el.innerHTML = xs.length ? xs.map(g => tarjeta(g, { enPropuesta: true })).join('') : (el.dataset.vacio === 'no' ? '' : '<p class="cx-mute">Aún no hay videos para este Reel.</p>');
     });
     raiz.querySelectorAll('[data-med-cuota]').forEach(el => { el.innerHTML = htmlCuota(); });
     raiz.querySelectorAll('[data-med-insp]').forEach(el => { el.innerHTML = htmlInspiracion(el.dataset.medInsp); });
@@ -419,9 +419,11 @@ export function htmlImagenIA(prop) {
       <div class="med-insp" data-med-insp="${prop.id}">${htmlInspiracion(String(prop.id))}</div></div>
     ${puedeCrear() ? `<button type="button" class="cs-btn-pri med-generar" data-med="gen-img" data-prop="${prop.id}">${etiquetaBoton(t)}</button>
     <button type="button" class="cs-btn-sec med-generar-foto" data-med="gen-foto" data-prop="${prop.id}">📸 Foto realista con IA (FLUX) <small>(US$0.04)</small></button>
-    <p class="cx-mute med-ayuda">🎨 Claude: publicación con textos exactos (fecha, promo, equipos, logo). 📸 FLUX: una foto nueva sin textos; después puedes «Poner textos con Claude» encima.</p>` : ''}
+    <button type="button" class="cs-btn-sec med-generar-foto" data-med="animado-img" data-prop="${prop.id}">🎞️ Video animado con Claude <small>(~US$0.15 · 1080×1920)</small></button>
+    <p class="cx-mute med-ayuda">🎨 Claude: publicación con textos exactos (fecha, promo, equipos, logo). 📸 FLUX: una foto nueva sin textos; después puedes «Poner textos con Claude» encima. 🎞️ Video: Claude escribe las escenas con tus fotos y logo, y tu navegador lo graba.</p>` : ''}
     <details class="med-det"><summary>¿Por qué esta dirección?</summary><div data-med-det>${detallesPrompt(prop, t)}</div></details>
     <div class="med-gal" data-med-gal="todas" data-prop="${prop.id}"></div>
+    <div class="med-gal" data-med-vgal="${prop.id}" data-vacio="no"></div>
   </div>`;
 }
 export function htmlVideoReel(prop, oppId) {
@@ -564,6 +566,11 @@ async function clic(e, raiz) {
     case 'usar-video': return dialogoKling({ fuente: gen, prop: gen?.proposal_id, opp: gen?.opportunity_id, raiz });
     case 'kling': return dialogoKling({ prop, opp: Number(b.dataset.opp) || null, raiz });
     case 'animado': return dialogoAnimado({ prop, opp: Number(b.dataset.opp) || null });
+    case 'animado-img': {
+      // Desde Imagen IA: la dirección creativa escrita sirve de instrucciones y las fotos elegidas pasan al video.
+      const direccion = (raiz.querySelector(`[data-med-prompt="${prop}"]`)?.value ?? '').trim();
+      return dialogoAnimado({ prop, instruccionesIniciales: direccion.slice(0, 1000), clave: String(prop) });
+    }
     case 'grabar': return grabarGuion(gen);
     case 'descargar': return conOcupado(`d-${gen?.id}`, b, () => descargar(gen));
     case 'campana': return agregarACampana(gen);
@@ -637,11 +644,15 @@ async function dialogoKling({ fuente = null, prop = null, opp = null, raiz = nul
 
 
 // ── Video animado ─────────────────────────────────────────────────────
-async function dialogoAnimado({ prop = null, opp = null, instruccionesIniciales = '' }) {
+async function dialogoAnimado({ prop = null, opp = null, instruccionesIniciales = '', clave = null }) {
   if (!formatoGrabacion()) { showToast('Tu navegador no puede grabar video. Usa Chrome, Edge o Safari actualizados.', 'error'); return; }
   const marca = await bibliotecaMarca();
-  let logo = marca.find(x => /logo/i.test(`${x.title} ${(x.tags ?? []).join(' ')}`)) ?? null;
-  let fotos = marca.filter(x => x.id !== logo?.id).slice(0, 2);
+  const esLogo = x => /logo/i.test(`${x.title} ${(x.tags ?? []).join(' ')}`);
+  // Si se abre desde el panel Imagen IA, se usan las fotos ya elegidas ahí (la llamada «logo» va como logo).
+  const elegidas = clave ? (m.insp.get(clave) ?? []) : [];
+  let logo = elegidas.find(esLogo) ?? marca.find(esLogo) ?? null;
+  let fotos = elegidas.filter(x => x.id !== logo?.id).slice(0, 4);
+  if (!fotos.length) fotos = marca.filter(x => x.id !== logo?.id).slice(0, 2);
   const miniatura = x => x ? `<span class="med-ref"><img src="${a(urlDe(x.storage_path))}" alt="">${s(x.title)}</span>` : '<span class="cx-mute">Ninguno</span>';
   const ov = modal(`<h3>🎞️ Video animado con Claude</h3>
     <p class="cx-mute">Claude escribe el guion (escenas, textos y colores) y tu navegador dibuja el video con tu logo y tus fotos. Costo aprox. US$0.15 de tu presupuesto de IA; no usa la cuota de videos Kling.</p>

@@ -3942,10 +3942,10 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 .med-cuota { font-size: 12px; font-weight: 600; color: var(--text-muted); }
 .med-insp { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; }
 .med-insp-t { font-weight: 600; }
-.med-insp-n { flex-basis: 100%; font-size: 12px; }
-.med-chip { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; min-height: 32px; }
+.med-insp-n { flex-basis: 100%; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+.med-chip { border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; min-height: 32px; white-space: nowrap; }
 .med-chip.on { border-color: currentColor; font-weight: 600; }
-.med-ref { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 2px 8px 2px 2px; font-size: 12px; max-width: 220px; }
+.med-ref { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text-primary); border-radius: 999px; padding: 2px 8px 2px 2px; font-size: 12px; max-width: 220px; }
 .med-ref img { width: 28px; height: 28px; object-fit: cover; border-radius: 50%; }
 .med-ref button { border: 0; background: none; cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; }
 .med-tam .cx-sec-h { align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -3979,7 +3979,7 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 .med-lienzo canvas { width: min(100%, 270px); height: auto; aspect-ratio: 9 / 16; border-radius: 6px; }
 .med-lienzo-img canvas { width: auto; max-width: 100%; max-height: min(62vh, 520px); aspect-ratio: auto; }
 .med-pend { width: 100%; border: 0; cursor: pointer; font: inherit; }
-.med-pend:hover, .med-pend:focus-visible { color: var(--text); }
+.med-pend:hover, .med-pend:focus-visible { color: var(--text-primary); }
 .med-progreso { height: 8px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
 .med-progreso span { display: block; height: 100%; width: 0; background: currentColor; transition: width .2s; }
 .med-vista-raiz { display: grid; gap: 16px; }
@@ -4003,5 +4003,5 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 .med-tams .med-chip { min-height: 40px; }
 .med-generar { justify-self: start; font-size: 16px; padding: 12px 20px; min-height: 48px; }
 .med-generar-foto { justify-self: start; min-height: 44px; }
-.med-ayuda { margin: 0; font-size: 12px; }
+.med-ayuda { margin: 0; font-size: 12px; white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 @media (max-width: 640px) { .med-generar, .med-generar-foto { justify-self: stretch; } .med-tams .med-chip { flex: 1 1 30%; } }
