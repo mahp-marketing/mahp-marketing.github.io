@@ -4012,3 +4012,11 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 .cx-pick video { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: #0f172a; }
 [data-med-vgal] > p { grid-column: 1 / -1; }
 .med-aviso { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: #fffbeb; color: #92400e; font-size: 12px; }
+.med-editar { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px; }
+.med-editar > summary { cursor: pointer; font-weight: 600; }
+.med-editar[open] > summary { margin-bottom: 8px; }
+.med-escena { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; border: 0; padding: 0; margin: 0 0 8px; }
+.med-escena legend { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--text-muted); padding: 0; }
+.med-escena input { min-height: 38px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); font: inherit; font-size: 14px; color: var(--text-primary); background: var(--surface); }
+@media (max-width: 640px) { .med-escena { grid-template-columns: 1fr; } }
+

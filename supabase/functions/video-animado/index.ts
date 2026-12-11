@@ -8,6 +8,7 @@
 //   { action: 'diseno', proposal_id?, opportunity_id?, tamano: feed|vertical|story, direccion?, instrucciones?, logo_id?, foto_ids? }
 //       → { generacion, diseno }  Claude diseña la imagen (composición, textos, colores); el navegador la dibuja.
 //         Comparte el límite diario con los videos animados.
+//   { action: 'editar', generation_id, guion }  → guarda los textos editados por el usuario (sin IA, sin costo).
 //   { action: 'guardar', generation_id, storage_path, size_bytes, mime_type }
 //       → registra el video (mp4/webm) o la imagen (png/jpeg) ya subidos al bucket como content_asset y los liga
 //         a la generación y a la propuesta.
@@ -223,6 +224,36 @@ async function diseno(svc: SupabaseClient, s: Sesion, body: any) {
   return { generacion: gen, diseno: gen.guion };
 }
 
+// ✏️ Textos editados a mano: solo cambian textos (no fotos, logo ni colores) y se revalidan.
+async function editar(svc: SupabaseClient, s: Sesion, body: any) {
+  const id = Number(body.generation_id);
+  const { data: gen } = await svc.from('media_generations').select('id, tipo, guion').eq('id', id).eq('company_id', s.companyId).not('guion', 'is', null).maybeSingle();
+  if (!gen) throw new ErrorNegocio('No existe.', 404);
+  const antes = gen.guion, nuevo = body.guion ?? {};
+  const material = { fotos: (antes.foto_ids ?? []).length, hayLogo: Boolean(antes.logo_id) };
+  const txt = (v: unknown, def: string) => (typeof v === 'string' ? v : def);
+  let g: any;
+  try {
+    if (gen.tipo === 'animacion') {
+      const escenas = (antes.escenas ?? []).map((e: any, i: number) => ({
+        ...e, texto: txt(nuevo.escenas?.[i]?.texto, e.texto), subtexto: txt(nuevo.escenas?.[i]?.subtexto, e.subtexto),
+      }));
+      g = validarGuion({ ...antes, escenas, texto_publicacion: txt(nuevo.texto_publicacion, antes.texto_publicacion) }, material);
+      g = { ...g, logo_id: antes.logo_id, foto_ids: antes.foto_ids, segundos: duracionTotal(g), con_referencia: antes.con_referencia ?? false };
+    } else {
+      const campos = ['titulo', 'subtitulo', 'etiqueta', 'destacado', 'cta', 'texto_publicacion'];
+      const mezcla: any = { ...antes, banner: { texto: txt(nuevo.banner?.texto, antes.banner?.texto ?? ''), subtexto: txt(nuevo.banner?.subtexto, antes.banner?.subtexto ?? '') } };
+      for (const k of campos) mezcla[k] = txt(nuevo[k], antes[k] ?? '');
+      g = { ...validarDiseno(mezcla, material), diseno: true, logo_id: antes.logo_id, foto_ids: antes.foto_ids };
+    }
+  } catch (e) {
+    throw new ErrorNegocio(`No se puede guardar: ${(e as Error).message === 'El diseño no tiene textos' ? 'deja al menos un texto.' : 'quedarían muy pocas escenas con texto.'}`);
+  }
+  const { error } = await svc.from('media_generations').update({ guion: g, updated_at: new Date().toISOString() }).eq('id', id);
+  if (error) throw error;
+  return { guion: g };
+}
+
 async function guardar(svc: SupabaseClient, s: Sesion, body: any) {
   const id = Number(body.generation_id);
   const ruta = String(body.storage_path ?? '');
@@ -260,6 +291,7 @@ Deno.serve(async (req) => {
     const svc = servicio();
     if (body.action === 'guion') return json({ ok: true, ...(await guion(svc, s, body)) });
     if (body.action === 'diseno') return json({ ok: true, ...(await diseno(svc, s, body)) });
+    if (body.action === 'editar') return json({ ok: true, ...(await editar(svc, s, body)) });
     if (body.action === 'guardar') return json({ ok: true, ...(await guardar(svc, s, body)) });
     return json({ error: 'Acción no válida' }, 400);
   } catch (e) {

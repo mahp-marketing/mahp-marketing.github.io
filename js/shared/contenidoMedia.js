@@ -403,7 +403,9 @@ function tarjeta(g, { enPropuesta = false } = {}) {
     `<button type="button" data-med="textos" data-gen="${g.id}">🎨 Poner textos con Claude</button>`,
     `<button type="button" data-med="ajustar" data-gen="${g.id}">✏️ Ajustar</button>`,
     `<button type="button" data-med="usar-video" data-gen="${g.id}">🎬 Animar con Kling</button>`);
-  if (puedeCrear() && g.tipo === 'animacion' && !x) acc.push(`<button type="button" data-med="grabar" data-gen="${g.id}">⏺️ Grabar video</button>`);
+  if (puedeCrear() && g.tipo === 'animacion') acc.push(x
+    ? `<button type="button" data-med="editar-video" data-gen="${g.id}">✏️ Editar y volver a grabar</button>`
+    : `<button type="button" data-med="grabar" data-gen="${g.id}">⏺️ Grabar video</button>`);
   if (listo && g.proposal_id) acc.push(`<button type="button" data-med="calendario" data-gen="${g.id}">📅 Enviar a Calendario</button>`);
   if (listo) acc.push(`<button type="button" data-med="campana" data-gen="${g.id}">📣 Agregar a Campaña</button>`);
   return `<figure class="med-card" data-gen-card="${g.id}">
@@ -635,6 +637,7 @@ async function clic(e, raiz) {
       return dialogoAnimado({ prop, instruccionesIniciales: direccion.slice(0, 1000), clave: String(prop) });
     }
     case 'grabar': return grabarGuion(gen);
+    case 'editar-video': return grabarGuion(gen, { abrirEdicion: true });
     case 'descargar': return conOcupado(`d-${gen?.id}`, b, () => descargar(gen));
     case 'campana': return agregarACampana(gen);
     case 'calendario': {
@@ -808,33 +811,86 @@ async function dialogoAnimado({ prop = null, opp = null, instruccionesIniciales 
       m.gens.set(r.generacion.id, r.generacion);
       ov.remove();
       repintar();
-      await grabarGuion(r.generacion);
+      await grabarGuion(r.generacion, { referencia: ref ? { escenas: ref.escenas, segundos: ref.segundos } : null });
     });
   });
 }
 
-async function grabarGuion(g) {
+const NOMBRE_ESCENA = { foto: '📷 Foto', logo: '⭐ Logo', versus: '🆚 Versus', titulo: '🔠 Título', fecha: '📅 Fecha', banner: '🏷️ Banner', cierre: '🏁 Cierre' };
+
+/**
+ * Vista previa del video: editar textos (al momento, sin costo), pedir otra versión a Claude y grabar.
+ * ctx.referencia conserva las escenas del video de referencia para «Otra versión» (solo en esta sesión).
+ */
+async function grabarGuion(g, ctx = {}) {
   if (!g?.guion) return;
-  const guion = g.guion;
+  const guion = structuredClone(g.guion);   // copia editable; la vista previa la lee en cada cuadro
   await cargarAssets([guion.logo_id, ...(guion.foto_ids ?? [])]);
   const url = id => { const x = m.assets.get(id); return x ? urlDe(x.storage_path) : null; };
   const rec = await prepararRecursos({ logoUrl: url(guion.logo_id), fotoUrls: (guion.foto_ids ?? []).map(url) });
+  let sucio = false;
+  const campos = guion.escenas.map((e, i) => `<fieldset class="med-escena"><legend>${i + 1}. ${NOMBRE_ESCENA[e.tipo] ?? e.tipo} · ${e.duracion} s</legend>
+      <input data-esc="${i}" data-campo="texto" maxlength="28" value="${a(e.texto)}" placeholder="Texto grande" aria-label="Texto de la escena ${i + 1}">
+      <input data-esc="${i}" data-campo="subtexto" maxlength="48" value="${a(e.subtexto)}" placeholder="Texto pequeño" aria-label="Subtexto de la escena ${i + 1}"></fieldset>`).join('');
   const ov = modal(`<h3>🎞️ ${s(guion.titulo)}</h3>
     <div class="med-lienzo"><canvas width="1080" height="1920" aria-label="Vista previa del video"></canvas></div>
     <p class="cx-mute">${guion.escenas.length} escenas · ${Math.round(duracionDe(guion))} s · 1080×1920. Mantén esta pestaña visible mientras se graba.</p>
-    ${guion.texto_publicacion ? `<details open><summary>Texto sugerido para publicar</summary><p class="med-prompt">${s(guion.texto_publicacion)}</p>
-      <button type="button" class="cx-link-btn" data-a="copiar-texto">Copiar texto</button></details>` : ''}
+    <details class="med-editar" ${ctx.abrirEdicion ? 'open' : ''}><summary>✏️ Editar textos del video <span class="cx-mute">(gratis, se ve al momento)</span></summary>${campos}</details>
+    <label class="med-paso"><strong>Texto sugerido para publicar</strong>
+      <textarea class="med-txt" data-a="texto-pub" rows="3" maxlength="300">${s(guion.texto_publicacion)}</textarea></label>
+    <button type="button" class="cx-link-btn" data-a="copiar-texto">Copiar texto</button>
+    ${puedeCrear() ? `<details class="med-editar"><summary>🔄 Otra versión con Claude <span class="cx-mute">(~US$0.15)</span></summary>
+      <textarea class="med-txt" data-a="cambios" rows="2" maxlength="500" placeholder="Opcional: qué cambiar (ej.: más corto, agrega la promo 2x1 en micheladas, cierra con el logo)"></textarea>
+      <button type="button" class="cs-btn-sec" data-a="otra">🔄 Generar otra versión</button></details>` : ''}
     <div class="med-progreso" hidden><span></span></div>
-    <div class="modal-botones"><button type="button" class="modal-btn-cancelar">Cerrar</button><button type="button" class="modal-btn-aceptar">⏺️ Grabar y guardar</button></div>`, 'med-modal-ancho');
+    <div class="modal-botones"><button type="button" class="modal-btn-cancelar">Cerrar</button><button type="button" class="modal-btn-aceptar">⏺️ ${g.asset_id ? 'Volver a grabar' : 'Grabar y guardar'}</button></div>`, 'med-modal-ancho');
   const canvas = ov.querySelector('canvas');
   let detener = previsualizar(canvas, guion, rec);
+  ov.addEventListener('input', e => {
+    const c = e.target.closest('[data-esc]');
+    if (c) { guion.escenas[Number(c.dataset.esc)][c.dataset.campo] = c.value; sucio = true; }
+    if (e.target.matches('[data-a="texto-pub"]')) { guion.texto_publicacion = e.target.value; sucio = true; }
+  });
+  // Guarda los textos editados en el servidor (se revalidan allá).
+  const guardarTextos = async () => {
+    if (!sucio) return;
+    const r = await invocar('video-animado', { action: 'editar', generation_id: g.id, guion: { escenas: guion.escenas.map(e => ({ texto: e.texto, subtexto: e.subtexto })), texto_publicacion: guion.texto_publicacion } });
+    sucio = false;
+    Object.assign(guion, structuredClone(r.guion));   // lo que se graba es exactamente lo guardado
+    g = { ...g, guion: r.guion };
+    m.gens.set(g.id, { ...(m.gens.get(g.id) ?? g), guion: r.guion });
+  };
   ov.addEventListener('click', async e => {
     if (e.target.closest('[data-a="copiar-texto"]')) { await navigator.clipboard?.writeText(guion.texto_publicacion); showToast('Texto copiado'); return; }
-    if (e.target.closest('.modal-btn-cancelar') || e.target === ov) { detener(); ov.remove(); return; }
+    if (e.target.closest('.modal-btn-cancelar') || e.target === ov) {
+      detener(); ov.remove();
+      if (sucio) guardarTextos().then(() => { showToast('Cambios de texto guardados'); repintar(); }).catch(err => showToast(err.message, 'error'));
+      return;
+    }
+    const otra = e.target.closest('[data-a="otra"]');
+    if (otra) {
+      return conOcupado(`otra-${g.id}`, otra, async () => {
+        otra.innerHTML = '⏳ Claude escribe otra versión…';
+        const cambios = ov.querySelector('[data-a="cambios"]').value.trim();
+        const base = String(g.prompt ?? '').trim();
+        const r = await invocar('video-animado', {
+          action: 'guion', proposal_id: g.proposal_id, opportunity_id: g.opportunity_id,
+          instrucciones: [base, cambios && `Cambios pedidos para esta versión: ${cambios}`].filter(Boolean).join('\n').slice(0, 1000),
+          logo_id: guion.logo_id ?? null, foto_ids: guion.foto_ids ?? [],
+          referencia: ctx.referencia ?? null,
+        });
+        m.gens.set(r.generacion.id, r.generacion);
+        detener(); ov.remove(); repintar();
+        await grabarGuion(r.generacion, ctx);
+      });
+    }
     const ok = e.target.closest('.modal-btn-aceptar');
     if (!ok) return;
     await conOcupado(`grabar-${g.id}`, ok, async () => {
+      ok.innerHTML = '⏳ Guardando textos…';
+      await guardarTextos();
       detener(); detener = () => {};
+      ov.querySelectorAll('input, textarea, [data-a="otra"]').forEach(x => { x.disabled = true; });
       const barra = ov.querySelector('.med-progreso'); barra.hidden = false;
       ok.innerHTML = '⏺️ Grabando…';
       const { blob, mime } = await grabar(canvas, guion, rec, { alProgreso: p => { barra.firstElementChild.style.width = `${Math.round(p * 100)}%`; } });

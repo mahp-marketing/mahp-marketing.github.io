@@ -10,6 +10,13 @@
 
 ---
 
+## 2026-12-11 — Producto: editar textos y otra versión del video animado
+
+- La vista previa del video trae «✏️ Editar textos del video»: el texto y el subtexto de cada escena, que se ven al momento y no cuestan. El texto sugerido para publicar ahora se puede editar.
+- Nueva acción `editar` en `video-animado`: guarda solo los textos (no fotos, logo ni colores) y los revalida con `validarGuion` o `validarDiseno`.
+- «🔄 Otra versión con Claude»: vuelve a escribir el guion con los mismos datos, logo y fotos (y la referencia, si se abrió desde el diálogo), con cambios opcionales.
+- Los videos ya grabados tienen «✏️ Editar y volver a grabar».
+
 ## 2026-12-11 — Producto: escudos y elementos del evento + logos sin fondo blanco (RFC-005 §15)
 
 - **Decisión del PO:** se quita el bloqueo de «solo nombre y colores». Si el usuario sube escudos, logos o elementos de los equipos, la liga o el evento, Claude (que ya ve las fotos) los pone en el versus (`equipo.escudo` = número de foto, validado) y no los usa como foto de fondo. Riesgo de marca comunicado al PO; la decisión es suya.
