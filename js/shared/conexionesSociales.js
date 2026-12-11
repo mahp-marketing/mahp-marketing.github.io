@@ -71,8 +71,11 @@ function filaCanal(canal, conexion, puedeAdministrar) {
     detalle = 'Conecta tu página para recibir y responder mensajes aquí.';
   }
 
-  const acciones = activa && puedeAdministrar
-    ? `<button type="button" class="cs-btn-sec" data-cs-desconectar="${conexion.id}" data-cs-nombre="${s(conexion.page_name || canal.nombre)}">Desconectar</button>`
+  // v71: el director ve los botones, pero solo el administrador los usa.
+  const acciones = activa
+    ? (puedeAdministrar
+      ? `<button type="button" class="cs-btn-sec" data-cs-desconectar="${conexion.id}" data-cs-nombre="${s(conexion.page_name || canal.nombre)}">Desconectar</button>`
+      : `<button type="button" class="cs-btn-sec" disabled title="${SOLO_ADMIN}">Desconectar</button>`)
     : '';
 
   return `
@@ -104,11 +107,14 @@ function mostrarSelectorPaginas(contenedor, paginas, alElegir) {
   });
 }
 
+const SOLO_ADMIN = 'Solo el administrador puede conectar o desconectar las cuentas';
+
 export async function renderConexionesSociales(supabase, companyId, perfil, idContenedor) {
   const contenedor = document.getElementById(idContenedor);
   if (!contenedor) return;
 
   const puedeAdministrar = ['company_admin', 'super_admin'].includes(perfil?.role);
+  const soloVe = perfil?.role === 'director';   // v71: lo ve deshabilitado
 
   const aviso = (texto, clase = '') => {
     const zona = contenedor.querySelector('.cs-zona');
@@ -137,7 +143,14 @@ export async function renderConexionesSociales(supabase, companyId, perfil, idCo
               ${requiereReconectar || hayActiva ? 'Reconectar con Facebook' : 'Conectar con Facebook'}
             </button>
             ${hayActiva ? '<button type="button" class="cs-btn-sec" id="csVerificar">Verificar conexión</button>' : ''}
-          </div>` : ''}
+          </div>` : soloVe ? `
+          <div class="cs-botones">
+            <button type="button" class="cs-btn-pri" disabled title="${SOLO_ADMIN}">
+              ${requiereReconectar || hayActiva ? 'Reconectar con Facebook' : 'Conectar con Facebook'}
+            </button>
+            ${hayActiva ? `<button type="button" class="cs-btn-sec" disabled title="${SOLO_ADMIN}">Verificar conexión</button>` : ''}
+          </div>
+          <p class="mi-tile-nota">🔒 ${SOLO_ADMIN}.</p>` : ''}
         <div class="cs-zona"></div>
       </div>`;
 

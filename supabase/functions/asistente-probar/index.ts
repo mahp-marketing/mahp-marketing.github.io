@@ -58,7 +58,7 @@ Deno.serve(async (req) => {
       if (Number.isInteger(pedida) && pedida > 0) companyId = pedida;
     }
     if (!companyId) return json({ error: 'Tu cuenta no tiene una empresa activa' }, 403);
-    if (rol !== 'super_admin' && rol !== 'company_admin') return json({ error: 'Solo el administrador puede probar el asistente' }, 403);
+    if (!['super_admin', 'company_admin', 'director'].includes(rol)) return json({ error: 'Solo el administrador o el director pueden probar el asistente' }, 403);
     if (!ANTHROPIC_KEY) return json({ error: 'La IA no está configurada' }, 503);
 
     // Saludo solo: no se llama al modelo (PO, 2026-12-01).

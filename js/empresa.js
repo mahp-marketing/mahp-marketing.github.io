@@ -39,6 +39,16 @@ window._supabase = supabaseClient;
 let calendar;
 let miPerfil;
 let companyId;
+let esAdminEmpresa = false;
+
+// Jerarquía para invitar y dar de baja (misma regla que puede_gestionar_rol en la base, v71):
+// super_admin → todos; administrador → directores y colaboradores; director → colaboradores.
+function puedeGestionar(rolDestino) {
+  if (miPerfil?.role === 'super_admin') return true;
+  if (miPerfil?.role === 'company_admin') return ['director', 'collaborator'].includes(rolDestino);
+  if (miPerfil?.role === 'director') return rolDestino === 'collaborator';
+  return false;
+}
 let actividadIdPorEvento = new Map();
 
 async function cargarInvites() {
@@ -155,7 +165,7 @@ async function cargarEquipo() {
       <td>${u.full_name || u.id}</td>
       <td>${u.role}</td>
       <td>${u.active ? '✅ Activo' : '🚫 Revocado'}</td>
-      <td>${u.id === miPerfil.id ? '' : `<button onclick="toggleAcceso('${u.id}', ${!u.active})" style="width:auto; background:${u.active ? '#e74c3c' : '#28A745'};">
+      <td>${u.id === miPerfil.id || !puedeGestionar(u.role) ? '' : `<button onclick="toggleAcceso('${u.id}', ${!u.active})" style="width:auto; background:${u.active ? '#e74c3c' : '#28A745'};">
         ${u.active ? 'Revocar' : 'Restaurar'}
       </button>`}</td>
     </tr>
@@ -437,9 +447,14 @@ window.toggleSeccionIA = function() {
 };
 
 (async function() {
-  let resultado = await requireSession(['company_admin', 'super_admin']);
+  // v71: el director usa esta misma página con las funciones del administrador,
+  // salvo metas de seguidores, conexiones de Meta, términos y envío automático.
+  let resultado = await requireSession(['company_admin', 'director', 'super_admin']);
   if (!resultado) return;
   miPerfil = resultado.profile;
+  esAdminEmpresa = ['company_admin', 'super_admin'].includes(miPerfil.role);
+  // El director solo invita colaboradores (jerarquía del organigrama).
+  if (!esAdminEmpresa) document.querySelector('#rolInvite option[value="director"]')?.remove();
   companyId = resolveCompanyId(miPerfil);
   window._empresaId = companyId; // usado por el formulario multi-día del Sprint 4
 
@@ -511,7 +526,7 @@ window.toggleSeccionIA = function() {
     cargarEstrategiasCompartido(supabaseClient, companyId, 'listaEstrategias'),
     configurarNotificaciones(supabaseClient, miPerfil.id),
     renderGestionCanales(supabaseClient, companyId, showToast),
-    renderFormMetas(supabaseClient, companyId, miPerfil.id, showToast),
+    renderFormMetas(supabaseClient, companyId, miPerfil.id, showToast, esAdminEmpresa),
     cargarTotalesSeguidores(supabaseClient, companyId),
     renderFormSeguidores(supabaseClient, companyId, null, async () => {
       await cargarTotalesSeguidores(supabaseClient, companyId);

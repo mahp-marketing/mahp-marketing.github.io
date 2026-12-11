@@ -57,7 +57,7 @@ const est = {
   temas: [], temaBorrador: '', porQueTema: new Set(), porQueEvento: new Set(), verNoAplican: false, horasPedidas: false,
 };
 const decide = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
-const esAdmin = () => ['company_admin', 'super_admin'].includes(est.rol);
+const esAdmin = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);   // v71: ciudad y giro también los cambia el director
 
 export async function renderPredictivo(supabase, companyId, rol, el) {
   if (!el) return;

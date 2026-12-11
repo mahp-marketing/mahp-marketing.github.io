@@ -754,7 +754,7 @@ Deno.serve(async (req) => {
         if (!decide) throw new ErrorNegocio('Solo el administrador o el director pueden confirmar publicaciones.', 403);
         return json({ ok: true, ...(await publicar(svc, companyId, user.id, body)) });
       case 'decidir_formula':
-        if (!['company_admin', 'super_admin'].includes(rol)) throw new ErrorNegocio('Solo el administrador decide los pesos.', 403);
+        if (!decide) throw new ErrorNegocio('Solo el administrador o el director deciden los pesos.', 403);
         return json({ ok: true, ...(await decidirFormula(svc, companyId, user.id, rol, body)) });
     }
   } catch (e) {

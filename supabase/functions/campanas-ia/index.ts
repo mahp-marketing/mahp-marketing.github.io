@@ -9,7 +9,7 @@
 //   - 'investigar' → crea la investigación y arranca el paso 1.
 //   - 'continuar' { id } → siguiente paso (interno; o el admin, si se atoró).
 //
-// Con la sesión del usuario (company_admin o super_admin, los que crean
+// Con la sesión del usuario (company_admin, director o super_admin, los que crean
 // campañas): { company_id?, action }
 //   - 'sugerir' → 3 a 5 ideas de campaña según el giro (o la categoría
 //       escrita con "Otro"), la ciudad, la fecha actual, los eventos de los
@@ -357,7 +357,7 @@ Deno.serve(async (req) => {
   const body = await req.json().catch(() => ({}));
   const [{ data: rol }, { data: miEmpresa }] = await Promise.all([supaUser.rpc('my_role'), supaUser.rpc('my_company_id')]);
   // Solo quien puede crear campañas (misma regla que la política campaigns_write).
-  if (!['company_admin', 'super_admin'].includes(rol)) return json({ error: 'Solo el administrador de la empresa puede usar esta herramienta.' }, 403);
+  if (!['company_admin', 'director', 'super_admin'].includes(rol)) return json({ error: 'Solo el administrador o el director de la empresa pueden usar esta herramienta.' }, 403);
   let companyId = miEmpresa;
   if (rol === 'super_admin' && Number(body.company_id) > 0) companyId = Number(body.company_id);
   if (!companyId) return json({ error: 'Tu cuenta no tiene una empresa activa' }, 403);

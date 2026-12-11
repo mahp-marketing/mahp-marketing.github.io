@@ -110,6 +110,8 @@ window.editarCampania = (campaignId) => editarCampania(supabaseClient, campaignI
   if (!resultado) return;
   companyId = resolveCompanyId(resultado.profile);
 
+  // v71: el director y el administrador regresan a su panel (empresa.html).
+  if (['director', 'company_admin'].includes(resultado.profile.role)) document.getElementById('enlaceVolverEmpresa').style.display = 'inline';
   if (resultado.profile.role === 'super_admin') {
     document.getElementById('enlaceVolverAdmin').style.display = 'inline';
   }
@@ -160,7 +162,7 @@ window.editarCampania = (campaignId) => editarCampania(supabaseClient, campaignI
     renderizarAvanceColaboradores(supabaseClient, companyId, 'avanceColaboradores', resultado.profile),
     cargarTablaAvances(supabaseClient, companyId, 'tablaAvances'),
     renderGestionCanales(supabaseClient, companyId, showToast),
-    renderFormMetas(supabaseClient, companyId, resultado.profile.id, showToast),
+    renderFormMetas(supabaseClient, companyId, resultado.profile.id, showToast, ['company_admin', 'super_admin'].includes(resultado.profile.role)),
     cargarTotalesSeguidores(supabaseClient, companyId),
     renderFormSeguidores(supabaseClient, companyId, null, async () => {
       await cargarTotalesSeguidores(supabaseClient, companyId);

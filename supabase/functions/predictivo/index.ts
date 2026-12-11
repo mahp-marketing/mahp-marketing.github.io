@@ -1217,7 +1217,7 @@ Deno.serve(async (req) => {
       return json(r);
     }
     if (body.action === 'contexto') {
-      if (!['company_admin', 'super_admin'].includes(rol)) return json({ error: 'Solo el administrador puede buscar eventos.' }, 403);
+      if (!decide) return json({ error: 'Solo el administrador o el director pueden buscar eventos.' }, 403);
       const { data: emp } = await svc.from('companies').select('city, state').eq('id', companyId).maybeSingle();
       if (!emp?.city || !emp?.state) return json({ error: 'Primero guarda la ciudad y el estado de la empresa.' }, 400);
       const { data: ultimo } = await svc.from('calendar_events').select('created_at').eq('scope', 'ciudad').eq('state', emp.state)

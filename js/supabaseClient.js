@@ -7,7 +7,7 @@ export function roleHome(role) {
   switch (role) {
     case "super_admin": return "admin.html";
     case "company_admin": return "empresa.html";
-    case "director": return "directivo.html";
+    case "director": return "empresa.html";   // v71: mismas funciones que el administrador
     case "collaborator": return "colaborador.html";
     default: return "login.html";
   }

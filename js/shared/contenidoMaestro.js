@@ -41,7 +41,7 @@ const est = {
 };
 
 const puedeEditar = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
-const esAdmin = () => ['company_admin', 'super_admin'].includes(est.rol);
+const esAdmin = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);   // v71: el director también ajusta
 const fmt = n => (n == null ? '—' : Number(n).toLocaleString('es-MX', { maximumFractionDigits: 1 }));
 const fecha = f => (f ? new Date(f).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 const nombreMetrica = m => (m === 'tiempo' ? 'Tiempo promedio' : m === 'indice' ? 'Mejor rendimiento relativo' : NOMBRES_METRICA[m] ?? m);

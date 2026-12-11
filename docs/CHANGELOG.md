@@ -10,6 +10,16 @@
 
 ---
 
+## 2026-12-11 — Producto: el director con las funciones del administrador (v71)
+
+- PO: el director entra a `empresa.html` (mismo panel del administrador) y puede hacer lo mismo, salvo lo que queda **solo del administrador** y el director ve deshabilitado (🔒): metas de seguidores (antes el director sí las editaba), conectar/reconectar/desconectar/verificar las cuentas de Meta y la cuenta publicitaria, aceptar o retirar los términos de la comunidad y el envío automático de la IA (modo y reanudar la pausa).
+- Jerarquía del equipo (en la base, `puede_gestionar_rol`): super_admin → todos; administrador → directores y colaboradores; director → solo colaboradores; colaborador → nadie. Aplica a invitar, cancelar invitaciones y dar de baja/restaurar.
+- Se cierra un hueco previo: `apply_invite` reasignaba el rol de una membresía existente; ahora se rechaza invitar el correo de alguien con un rango que no gestionas (`invite_email_gestionable`).
+- Abiertas al director: actividades, campañas, Campañas con IA (incluida la investigación), estrategias, KPIs, canales para contar seguidores, evidencias y avances, ajustes de Contenido Maestro, giro y ciudad, probar el asistente, buscar eventos y aprobar ajustes de Oportunidades.
+- `directivo.html` sigue siendo el tablero de Desempeño de administrador y director, ahora con enlace "← Panel".
+
+---
+
 ## 2026-12-11 — Producto: editar textos y otra versión del video animado
 
 - La vista previa del video trae «✏️ Editar textos del video»: el texto y el subtexto de cada escena, que se ven al momento y no cuestan. El texto sugerido para publicar ahora se puede editar.

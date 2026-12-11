@@ -46,7 +46,7 @@ const est = {
 };
 const crea = () => ['company_admin', 'director', 'collaborator', 'super_admin'].includes(est.rol);
 const decide = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
-const esAdmin = () => ['company_admin', 'super_admin'].includes(est.rol);
+const esAdmin = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);   // v71: el director también aprueba ajustes
 const a = v => s(v ?? '').replace(/"/g, '&quot;');
 const hoyMx = () => new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10);
 const dias = f => Math.round((Date.parse(`${f}T12:00:00Z`) - Date.parse(`${hoyMx()}T12:00:00Z`)) / 86_400_000);
@@ -420,7 +420,7 @@ function formulaSugerida(f) {
   const ev = f.evidence ?? {};
   const cambios = Object.entries(ev.cambios ?? {}).map(([k, d]) => `${s(NOMBRE_FACTOR[k] ?? k)} ${d > 0 ? '+' : ''}${Math.round(d * 100)} pts`).join(' · ');
   return `<div class="pred-aviso" role="note">🧠 <strong>Ajuste de pesos sugerido (v${f.version}).</strong> ${s(ev.nota ?? '')}<br>${cambios ? `Cambios: ${cambios}.` : ''}
-    ${esAdmin() ? `<div class="opi-acc"><button type="button" class="cs-btn-pri" data-oa="formula" data-d="aprobar" data-id="${f.id}">Aprobar ajuste</button><button type="button" class="cs-btn-sec" data-oa="formula" data-d="rechazar" data-id="${f.id}">Rechazar</button></div>` : '<p class="mi-rango">El administrador decide si se aplica.</p>'}</div>`;
+    ${esAdmin() ? `<div class="opi-acc"><button type="button" class="cs-btn-pri" data-oa="formula" data-d="aprobar" data-id="${f.id}">Aprobar ajuste</button><button type="button" class="cs-btn-sec" data-oa="formula" data-d="rechazar" data-id="${f.id}">Rechazar</button></div>` : '<p class="mi-rango">El administrador o el director deciden si se aplica.</p>'}</div>`;
 }
 
 // ── Subida de referencias (video → fotogramas) ──────────────────────

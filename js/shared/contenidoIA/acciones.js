@@ -158,7 +158,7 @@ function pintarResultado(g) {
         <button type="button" class="btn-sm cx-sec" data-copiar-todo><i class="fa-regular fa-copy"></i> Copiar todo</button>
         <label class="cx-inline">Campaña <select data-asignar>${opcionesCampana(g.campaign_id)}</select></label>
         ${puedeAdministrar() ? '<button type="button" class="btn-sm cx-sec" data-calendario><i class="fa-solid fa-calendar-plus"></i> Llevar al calendario</button>' : ''}
-        ${g.action === 'crear_campana' && ['company_admin', 'super_admin'].includes(ctx.rol) ? '<button type="button" class="btn-sm cx-sec" data-crear-campana><i class="fa-solid fa-bullhorn"></i> Crear la campaña</button>' : ''}
+        ${g.action === 'crear_campana' && ['company_admin', 'director', 'super_admin'].includes(ctx.rol) ? '<button type="button" class="btn-sm cx-sec" data-crear-campana><i class="fa-solid fa-bullhorn"></i> Crear la campaña</button>' : ''}
         <button type="button" class="btn-sm cx-sec" data-agente><i class="fa-solid fa-robot"></i> Seguir con el agente</button>
       </div>
     </div>`;

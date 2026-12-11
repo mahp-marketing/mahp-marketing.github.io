@@ -70,7 +70,8 @@ function fuenteNota(m) {
 }
 
 // ── Formulario de metas (admin/director) ───────────────────────
-export async function renderFormMetas(supabase, companyId, userId, showToast) {
+// v71: solo el administrador edita las metas; el director las ve (puedeEditar = false).
+export async function renderFormMetas(supabase, companyId, userId, showToast, puedeEditar = true) {
   const contenedor = document.getElementById('formMetas');
   if (!contenedor) return;
 
@@ -139,6 +140,13 @@ export async function renderFormMetas(supabase, companyId, userId, showToast) {
       </button>
       <p id="metaMensaje" style="font-size:13px; margin-top:6px;"></p>
     </div>`;
+
+  if (!puedeEditar) {
+    contenedor.querySelectorAll('input, select, button, textarea').forEach(x => { x.disabled = true; x.title = SOLO_ADMIN_METAS; });
+    contenedor.insertAdjacentHTML('afterbegin', `<p class="mi-tile-nota">🔒 ${SOLO_ADMIN_METAS}.</p>`);
+    await cargarListaMetas(supabase, companyId, false);
+    return;
+  }
 
   const selCanal = document.getElementById('metaCanal');
   const inpTotal = document.getElementById('metaGoalTotal');
@@ -243,7 +251,9 @@ function metaItemHtml(m, { conEliminar }) {
 
 const ORDEN_ESTADO = { activa: 0, futura: 1, terminada: 2 };
 
-export async function cargarListaMetas(supabase, companyId) {
+const SOLO_ADMIN_METAS = 'Solo el administrador puede crear, cambiar o eliminar las metas de seguidores';
+
+export async function cargarListaMetas(supabase, companyId, puedeEditar = true) {
   const contenedor = document.getElementById('listaMetas');
   if (!contenedor) return;
 
@@ -265,15 +275,15 @@ export async function cargarListaMetas(supabase, companyId) {
   const pasadas = ordenadas.filter(m => m.estado === 'terminada');
 
   contenedor.innerHTML = `
-    ${vigentes.map(m => metaItemHtml(m, { conEliminar: true })).join('') || '<p style="color:var(--slate-400); font-size:13px;">No hay metas en curso.</p>'}
+    ${vigentes.map(m => metaItemHtml(m, { conEliminar: puedeEditar })).join('') || '<p style="color:var(--slate-400); font-size:13px;">No hay metas en curso.</p>'}
     ${pasadas.length ? `<details class="meta-pasadas"><summary>Metas terminadas (${pasadas.length})</summary>
-      ${pasadas.map(m => metaItemHtml(m, { conEliminar: true })).join('')}</details>` : ''}`;
+      ${pasadas.map(m => metaItemHtml(m, { conEliminar: puedeEditar })).join('')}</details>` : ''}`;
 
   window.eliminarMeta = async function(goalId) {
     if (!confirm('¿Eliminar esta meta? Esta acción no se puede deshacer.')) return;
     const { error } = await supabase.from('follower_goals').delete().eq('id', goalId);
     if (error) { console.error('Error al eliminar meta:', error.message); return; }
-    await cargarListaMetas(supabase, companyId);
+    await cargarListaMetas(supabase, companyId, puedeEditar);
   };
 }
 

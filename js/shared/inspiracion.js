@@ -26,7 +26,9 @@ const est = {
   hashtags: [], hashtagRun: null, grupo: '', hashAbiertos: new Set(), recalculando: false, etiqueta: '',
   vistaHash: (() => { try { return localStorage.getItem('mahp-hash-vista') === 'oportunidades' ? 'oportunidades' : 'recomendados'; } catch { return 'recomendados'; } })(),
 };
+// Términos de la comunidad: solo el administrador. El giro también lo cambia el director (v71).
 const esAdmin = () => ['company_admin', 'super_admin'].includes(est.rol);
+const editaGiro = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
 const editaFuentes = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
 // Con giro "Otro" se muestra la categoría que escribió el negocio (v58).
 const etiquetaGiro = () => (est.industria === 'otro' && est.giroOtro) ? est.giroOtro : (GIROS[est.industria] ?? est.industria);
@@ -175,10 +177,10 @@ async function cargarItems() {
 function avisos() {
   const partes = [];
   if (!est.industria) {
-    partes.push(esAdmin()
+    partes.push(editaGiro()
       ? `<div class="mi-aviso" style="margin:0 0 8px;">Elige el <strong>giro de tu empresa</strong> para que la inspiración y las versiones adaptadas te correspondan:
           ${editorGiro()}</div>`
-      : '<p class="mi-aviso" style="margin:0 0 8px;">El administrador aún no eligió el giro de la empresa.</p>');
+      : '<p class="mi-aviso" style="margin:0 0 8px;">El administrador o el director aún no eligen el giro de la empresa.</p>');
   }
   if (!est.terminos) {
     partes.push('<p class="mi-tile-nota" style="margin:0 0 8px;">La comunidad de inspiración se activa cuando MAHP publique sus términos. Mientras tanto, ningún contenido se comparte.</p>');
@@ -459,8 +461,8 @@ function panelHashtags() {
   const lista = est.hashtags.filter(h => !est.grupo || grupoDe(h) === est.grupo);
   const medidos = lista.filter(h => h.medido), sinMedir = lista.filter(h => !h.medido);
   let cuerpo;
-  if (!est.industria || (est.editandoGiro && esAdmin())) {
-    cuerpo = esAdmin()
+  if (!est.industria || (est.editandoGiro && editaGiro())) {
+    cuerpo = editaGiro()
       ? `<p class="mi-tile-nota">${est.industria ? 'Cambia el giro de tu negocio' : 'Elige el giro de tu negocio para recomendarte hashtags'}. Si no está en la lista, elige "Otro" y escríbelo.</p>
          ${editorGiro()}`
       : '<p class="mi-tile-nota">El administrador aún no eligió el giro de la empresa.</p>';
@@ -489,10 +491,10 @@ function panelHashtags() {
       <h3>#️⃣ Hashtags recomendados</h3>
       ${editaFuentes() && est.industria && est.hashtags.length && !est.recalculando ? '<button class="mi-actualizar" data-accion="recalcular-hashtags" title="Recalcular ahora" aria-label="Recalcular hashtags">↻</button>' : ''}
     </div>
-    ${est.industria ? `<p class="mi-tile-nota">Para ${s(etiquetaGiro())}${est.ciudad ? ` · ${s(est.ciudad)}` : ''}${run && !run.error ? ` · ${s(new Date(run.created_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}` : ''}${esAdmin() && !est.editandoGiro ? ' · <button class="hash-cambiar-giro" data-accion="cambiar-giro">✏️ Cambiar giro</button>' : ''}</p>` : ''}
+    ${est.industria ? `<p class="mi-tile-nota">Para ${s(etiquetaGiro())}${est.ciudad ? ` · ${s(est.ciudad)}` : ''}${run && !run.error ? ` · ${s(new Date(run.created_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}` : ''}${editaGiro() && !est.editandoGiro ? ' · <button class="hash-cambiar-giro" data-accion="cambiar-giro">✏️ Cambiar giro</button>' : ''}</p>` : ''}
     ${run?.aviso ? `<p class="mi-tile-nota hash-aviso">⚠️ ${s(run.aviso)}</p>` : ''}
     ${editaFuentes() && est.hashtags.length && est.fuentes.length >= MAX_FUENTES ? `<p class="mi-tile-nota hash-aviso">Ya sigues ${MAX_FUENTES} fuentes, el máximo. Para agregar un hashtag, primero quita una fuente con la ✕ en Tendencias externas.</p>` : ''}
-    ${est.industria && est.hashtags.length && !est.recalculando && !(est.editandoGiro && esAdmin()) ? `<div class="hash-vista" role="group" aria-label="Vista">
+    ${est.industria && est.hashtags.length && !est.recalculando && !(est.editandoGiro && editaGiro()) ? `<div class="hash-vista" role="group" aria-label="Vista">
       <button data-accion="hash-vista" data-vista="recomendados" aria-pressed="${est.vistaHash !== 'oportunidades'}">Recomendados</button>
       <button data-accion="hash-vista" data-vista="oportunidades" aria-pressed="${est.vistaHash === 'oportunidades'}">🚀 Oportunidades</button>
     </div>` : ''}
