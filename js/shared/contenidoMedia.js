@@ -420,7 +420,8 @@ export function htmlImagenIA(prop) {
     ${puedeCrear() ? `<button type="button" class="cs-btn-pri med-generar" data-med="gen-img" data-prop="${prop.id}">${etiquetaBoton(t)}</button>
     <button type="button" class="cs-btn-sec med-generar-foto" data-med="gen-foto" data-prop="${prop.id}">📸 Foto realista con IA (FLUX) <small>(US$0.04)</small></button>
     <button type="button" class="cs-btn-sec med-generar-foto" data-med="animado-img" data-prop="${prop.id}">🎞️ Video animado con Claude <small>(~US$0.15 · 1080×1920)</small></button>
-    <p class="cx-mute med-ayuda">🎨 Claude: publicación con textos exactos (fecha, promo, equipos, logo). 📸 FLUX: una foto nueva sin textos; después puedes «Poner textos con Claude» encima. 🎞️ Video: Claude escribe las escenas con tus fotos y logo, y tu navegador lo graba.</p>` : ''}
+    <button type="button" class="cs-btn-sec med-generar-foto" data-med="kling-insp" data-prop="${prop.id}">🎬 Video con IA desde tu inspiración (Kling) <small>(US$0.35 / 5 s)</small></button>
+    <p class="cx-mute med-ayuda">🎨 Claude: publicación con textos exactos (fecha, promo, equipos, logo). 📸 FLUX: una foto nueva sin textos; después puedes «Poner textos con Claude» encima. 🎞️ Video animado: Claude escribe las escenas con tus fotos y logo, y tu navegador lo graba. 🎬 Video con IA: Kling le da movimiento real a tu foto de inspiración (sin textos exactos).</p>` : ''}
     <details class="med-det"><summary>¿Por qué esta dirección?</summary><div data-med-det>${detallesPrompt(prop, t)}</div></details>
     <div class="med-gal" data-med-gal="todas" data-prop="${prop.id}"></div>
     <div class="med-gal" data-med-vgal="${prop.id}" data-vacio="no"></div>
@@ -565,6 +566,12 @@ async function clic(e, raiz) {
     case 'ajustar': return ajustar(gen);
     case 'usar-video': return dialogoKling({ fuente: gen, prop: gen?.proposal_id, opp: gen?.opportunity_id, raiz });
     case 'kling': return dialogoKling({ prop, opp: Number(b.dataset.opp) || null, raiz });
+    case 'kling-insp': {
+      // Parte de la primera foto de inspiración del panel (o del fotograma tomado de tu video).
+      const insp = m.insp.get(String(prop)) ?? [];
+      if (!insp.length) { showToast('Primero elige o sube una foto o un video de inspiración en «Fotos y logo».', 'error'); return; }
+      return dialogoKling({ prop, raiz, assetInicial: insp[0].id });
+    }
     case 'animado': return dialogoAnimado({ prop, opp: Number(b.dataset.opp) || null });
     case 'animado-img': {
       // Desde Imagen IA: la dirección creativa escrita sirve de instrucciones y las fotos elegidas pasan al video.
@@ -604,11 +611,11 @@ async function ajustar(g) {
   });
 }
 
-async function dialogoKling({ fuente = null, prop = null, opp = null, raiz = null }) {
-  // Imagen de partida: la elegida, o la última story generada de la oportunidad.
+async function dialogoKling({ fuente = null, prop = null, opp = null, raiz = null, assetInicial = null }) {
+  // Imagen de partida: la indicada (p. ej. la inspiración), la elegida, o la última story generada de la oportunidad.
   let inicio = fuente;
-  if (!inicio && opp) inicio = gensDe(g => g.opportunity_id === opp && g.tipo === 'imagen' && g.estado === 'lista' && g.tamano === 'story')[0] ?? null;
-  let assetId = inicio?.asset_id ?? null;
+  if (!inicio && !assetInicial && opp) inicio = gensDe(g => g.opportunity_id === opp && g.tipo === 'imagen' && g.estado === 'lista' && g.tamano === 'story')[0] ?? null;
+  let assetId = assetInicial ?? inicio?.asset_id ?? null;
   const reel = raiz ? propuestaDe(raiz, prop) : null;
   const sugerido = reel?.content?.hook ? `${reel.content.hook}. Slow cinematic camera push-in, natural motion.` : 'Slow cinematic camera push-in, steam and natural motion, warm lighting.';
   const c = await cuotaMedia();
