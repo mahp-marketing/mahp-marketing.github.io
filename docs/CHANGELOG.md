@@ -10,6 +10,13 @@
 
 ---
 
+## 2026-12-10 — Producto: video igual a una referencia (RFC-005 §13)
+
+- Reel: botón «📼 Igual a un video de referencia». En el diálogo del video animado, el usuario sube un video o lo elige de la Biblioteca MAHP; el navegador toma 6 escenas a intervalos iguales (JPEG ≤768 px) y `video-animado` (`guion`) se las pasa a Claude como imágenes dentro de `<video_referencia>`.
+- Claude copia la estructura, el ritmo, el estilo de los textos, los colores y el cierre, pero con los datos de la oportunidad. Nunca copia logos, marcas ni precios de terceros (regla nueva en `SISTEMA_GUION`; `validarReferencia` acepta hasta 6 JPEG base64 de ≤400 KB).
+- «Es mi video: usar sus escenas como fotos» sube hasta 4 escenas a la biblioteca y las usa como fotos del video. El video subido se guarda en la biblioteca si pesa ≤50 MB.
+- El selector de la biblioteca ahora también elige videos (`kind: 'video'`). Sin cambios de base de datos.
+
 ## 2026-12-10 — Producto: modelo híbrido Claude + fal.ai (RFC-005 §12)
 
 - **Decisión del PO:** Claude hace lo principal (diseño con textos exactos y video animado); fal.ai hace lo complejo. El PO creó la llave y la guardó como secreto `FAL_KEY` en Supabase.

@@ -168,12 +168,63 @@ async function fotogramaDeVideo(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-/** Modal para elegir imágenes: primero la Biblioteca de marca, luego todas. */
-export async function elegirImagenes({ max = 4, titulo = 'Elegir de la Biblioteca MAHP', preseleccion = [] } = {}) {
+const MIMES_VIDEO = ['video/mp4', 'video/quicktime', 'video/webm'];
+const MAX_VIDEO_BIBLIOTECA = 50 * 1024 * 1024;   // límite del bucket contenido-ia
+
+/**
+ * Toma n escenas a intervalos iguales de un video (archivo o Blob).
+ * Devuelve { escenas: JPEG base64 de ≤768 px (para Claude), archivos: File JPEG de ≤1600 px (para usarlas como fotos), segundos }.
+ */
+async function escenasDeVideo(blob, n = 6, nombre = 'video') {
+  if (blob.size > 500 * 1024 * 1024) throw new Error('El video pesa más de 500 MB.');
+  const url = URL.createObjectURL(blob);
+  try {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+    await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('No se pudo leer el video. Prueba con MP4.')); });
+    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+    const captura = (max, q) => {
+      const k = Math.min(1, max / Math.max(v.videoWidth, v.videoHeight));
+      const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      return { c, q };
+    };
+    const escenas = [], archivos = [];
+    const tiempos = dur ? Array.from({ length: n }, (_, i) => dur * (i + 0.5) / n) : [0];
+    for (const [i, t] of tiempos.entries()) {
+      await new Promise(res => { v.onseeked = res; v.currentTime = Math.min(t, Math.max(0, dur - 0.05)); });
+      const chica = captura(768, 0.72).c;
+      escenas.push(chica.toDataURL('image/jpeg', 0.72).split(',')[1]);
+      const grande = captura(1600, 0.9).c;
+      const b = await new Promise(res => grande.toBlob(res, 'image/jpeg', 0.9));
+      if (b) archivos.push(new File([b], `${nombre.replace(/\.[^.]+$/, '')} (escena ${i + 1}).jpg`, { type: 'image/jpeg' }));
+    }
+    return { escenas, archivos, segundos: Math.round(dur * 10) / 10 };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+/** Guarda un video (MP4/MOV/WEBM ≤50 MB) en la biblioteca para reutilizarlo como referencia. */
+async function subirVideo(file) {
+  if (!MIMES_VIDEO.includes(file.type) || file.size > MAX_VIDEO_BIBLIOTECA) return null;
+  const ext = file.type === 'video/webm' ? 'webm' : file.type === 'video/quicktime' ? 'mov' : 'mp4';
+  const ruta = `${m.companyId}/${crypto.randomUUID()}.${ext}`;
+  const { error: eUp } = await m.sb.storage.from(BUCKET).upload(ruta, file, { contentType: file.type });
+  if (eUp) return null;
+  const { data, error } = await m.sb.from('content_assets').insert({
+    company_id: m.companyId, kind: 'video', origin: 'subido', title: (file.name || 'Video').replace(/\.[^.]+$/, '').slice(0, 200),
+    tags: ['inspiracion', 'referencia'], storage_path: ruta, mime_type: file.type, size_bytes: file.size, created_by: m.userId, purpose: 'inspiracion',
+  }).select('id, kind, title, storage_path, mime_type, purpose').single();
+  if (error) { await m.sb.storage.from(BUCKET).remove([ruta]); return null; }
+  m.assets.set(data.id, data);
+  return data;
+}
+
+/** Modal para elegir imágenes (o videos con kind 'video'): primero la Biblioteca de marca, luego todas. */
+export async function elegirImagenes({ max = 4, titulo = 'Elegir de la Biblioteca MAHP', preseleccion = [], kind = 'imagen' } = {}) {
   const [{ data: todas }, marca] = await Promise.all([
-    m.sb.from('content_assets').select('id, kind, title, storage_path, mime_type, purpose').eq('company_id', m.companyId).eq('kind', 'imagen')
+    m.sb.from('content_assets').select('id, kind, title, storage_path, mime_type, purpose').eq('company_id', m.companyId).eq('kind', kind)
       .is('deleted_at', null).order('updated_at', { ascending: false }).limit(80),
-    bibliotecaMarca(),
+    kind === 'imagen' ? bibliotecaMarca() : Promise.resolve([]),
   ]);
   const ids = new Set(marca.map(x => x.id));
   const lista = [...marca, ...(todas ?? []).filter(x => !ids.has(x.id))];
@@ -184,10 +235,11 @@ export async function elegirImagenes({ max = 4, titulo = 'Elegir de la Bibliotec
     const ov = modal(`<h3>${s(titulo)} <span class="cx-mute">(hasta ${max})</span></h3>
       ${lista.length ? `<div class="cx-picker">${lista.map(x => `
         <button type="button" class="cx-pick ${sel.has(x.id) ? 'on' : ''}" data-id="${x.id}">
-          ${urlDe(x.storage_path) ? `<img src="${a(urlDe(x.storage_path))}" alt="" loading="lazy">` : '<span class="cx-pick-ic">🖼️</span>'}
+          ${!urlDe(x.storage_path) ? `<span class="cx-pick-ic">${kind === 'video' ? '🎬' : '🖼️'}</span>` : kind === 'video'
+            ? `<video src="${a(urlDe(x.storage_path))}#t=0.5" muted playsinline preload="metadata"></video>` : `<img src="${a(urlDe(x.storage_path))}" alt="" loading="lazy">`}
           <span class="cx-pick-t">${x.purpose === 'marca' ? '⭐ ' : ''}${s(x.title)}</span></button>`).join('')}</div>
-        <p class="cx-mute">⭐ = Biblioteca de marca (se reproduce fiel). Lo demás se usa solo como inspiración de estilo.</p>`
-        : '<p class="cx-mute">Aún no tienes imágenes. Sube una con «Subir archivo».</p>'}
+        ${kind === 'video' ? '' : '<p class="cx-mute">⭐ = Biblioteca de marca (se reproduce fiel). Lo demás se usa solo como inspiración de estilo.</p>'}`
+        : `<p class="cx-mute">Aún no tienes ${kind === 'video' ? 'videos' : 'imágenes'} en la biblioteca.</p>`}
       <div class="modal-botones"><button type="button" class="modal-btn-cancelar">Cancelar</button><button type="button" class="modal-btn-aceptar">Usar</button></div>`);
     ov.addEventListener('click', e => {
       const b = e.target.closest('.cx-pick');
@@ -432,9 +484,10 @@ export function htmlVideoReel(prop, oppId) {
     <div class="cx-sec-h"><h4>🎬 Video del Reel</h4><div data-med-cuota>${htmlCuota()}</div></div>
     ${puedeCrear() ? `<div class="med-reel-acc">
       <button type="button" class="cs-btn-pri" data-med="animado" data-prop="${prop.id}" data-opp="${oppId}">🎞️ Video animado con Claude <small>(~US$0.15)</small></button>
+      <button type="button" class="cs-btn-sec" data-med="animado-ref" data-prop="${prop.id}" data-opp="${oppId}">📼 Igual a un video de referencia <small>(Claude)</small></button>
       <button type="button" class="cs-btn-sec" data-med="kling" data-prop="${prop.id}" data-opp="${oppId}">🎬 Video realista con Kling <small>(US$0.35 / 5 s)</small></button>
     </div>
-    <p class="cx-mute">Animado: textos, fecha, logo y fotos exactos (ideal para promos y partidos). Realista: movimiento natural a partir de una imagen; no escribe textos exactos.</p>` : ''}
+    <p class="cx-mute">Animado: textos, fecha, logo y fotos exactos (ideal para promos y partidos). Referencia: sube un video o elige uno de tu biblioteca y Claude hace uno igual con los datos de esta oportunidad. Realista: movimiento natural a partir de una imagen; no escribe textos exactos.</p>` : ''}
     <div class="med-gal" data-med-vgal="${prop.id}"></div>
   </div>`;
 }
@@ -573,6 +626,7 @@ async function clic(e, raiz) {
       return dialogoKling({ prop, raiz, assetInicial: insp[0].id });
     }
     case 'animado': return dialogoAnimado({ prop, opp: Number(b.dataset.opp) || null });
+    case 'animado-ref': return dialogoAnimado({ prop, opp: Number(b.dataset.opp) || null, conReferencia: true });
     case 'animado-img': {
       // Desde Imagen IA: la dirección creativa escrita sirve de instrucciones y las fotos elegidas pasan al video.
       const direccion = (raiz.querySelector(`[data-med-prompt="${prop}"]`)?.value ?? '').trim();
@@ -651,7 +705,7 @@ async function dialogoKling({ fuente = null, prop = null, opp = null, raiz = nul
 
 
 // ── Video animado ─────────────────────────────────────────────────────
-async function dialogoAnimado({ prop = null, opp = null, instruccionesIniciales = '', clave = null }) {
+async function dialogoAnimado({ prop = null, opp = null, instruccionesIniciales = '', clave = null, conReferencia = false }) {
   if (!formatoGrabacion()) { showToast('Tu navegador no puede grabar video. Usa Chrome, Edge o Safari actualizados.', 'error'); return; }
   const marca = await bibliotecaMarca();
   const esLogo = x => /logo/i.test(`${x.title} ${(x.tags ?? []).join(' ')}`);
@@ -661,8 +715,19 @@ async function dialogoAnimado({ prop = null, opp = null, instruccionesIniciales 
   let fotos = elegidas.filter(x => x.id !== logo?.id).slice(0, 4);
   if (!fotos.length) fotos = marca.filter(x => x.id !== logo?.id).slice(0, 2);
   const miniatura = x => x ? `<span class="med-ref"><img src="${a(urlDe(x.storage_path))}" alt="">${s(x.title)}</span>` : '<span class="cx-mute">Ninguno</span>';
+  // Video de referencia: { nombre, escenas (base64), archivos (File), segundos }
+  let ref = null;
+  const pintarRef = () => ref
+    ? `<span class="med-ref">🎬 ${s(ref.nombre)} · ${ref.escenas.length} escenas${ref.segundos ? ` · ${ref.segundos} s` : ''}
+        <button type="button" data-a="quitar-ref" aria-label="Quitar">×</button></span>
+       <label class="med-check"><input type="checkbox" data-a="ref-fotos"> Es mi video: usar sus escenas como fotos</label>`
+    : '<span class="cx-mute">Ninguno</span>';
   const ov = modal(`<h3>🎞️ Video animado con Claude</h3>
     <p class="cx-mute">Claude escribe el guion (escenas, textos y colores) y tu navegador dibuja el video con tu logo y tus fotos. Costo aprox. US$0.15 de tu presupuesto de IA; no usa la cuota de videos Kling.</p>
+    <div class="med-campo med-campo-ref ${conReferencia ? 'destacado' : ''}"><strong>📼 Video de referencia <span class="cx-mute">(opcional)</span></strong>
+      <span data-a="ref">${pintarRef()}</span>
+      <span><button type="button" class="cx-link-btn" data-a="ref-subir">⬆️ Subir video</button> · <button type="button" class="cx-link-btn" data-a="ref-biblioteca">📚 De la Biblioteca MAHP</button></span>
+      <p class="cx-mute">Claude copia su estructura, ritmo, estilo de textos y colores, pero con los datos de esta oportunidad. Nunca copia logos, marcas ni precios de otros.</p></div>
     <div class="med-campo"><strong>Logo</strong> <span data-a="logo">${miniatura(logo)}</span> <button type="button" class="cx-link-btn" data-a="elegir-logo">Cambiar</button></div>
     <div class="med-campo"><strong>Fotos</strong> <span data-a="fotos">${fotos.map(miniatura).join('') || '<span class="cx-mute">Ninguna</span>'}</span> <button type="button" class="cx-link-btn" data-a="elegir-fotos">Cambiar</button></div>
     <label>Instrucciones (opcional)<textarea class="med-txt" rows="3" maxlength="1000" placeholder="Ej.: promo de botanas de mariscos y precios especiales durante el partido">${s(instruccionesIniciales)}</textarea></label>
@@ -679,13 +744,51 @@ async function dialogoAnimado({ prop = null, opp = null, instruccionesIniciales 
       if (xs) { fotos = xs; ov.querySelector('[data-a="fotos"]').innerHTML = fotos.map(miniatura).join('') || '<span class="cx-mute">Ninguna</span>'; }
       return;
     }
+    if (e.target.closest('[data-a="quitar-ref"]')) { ref = null; ov.querySelector('[data-a="ref"]').innerHTML = pintarRef(); return; }
+    const bSubir = e.target.closest('[data-a="ref-subir"]'), bBib = e.target.closest('[data-a="ref-biblioteca"]');
+    if (bSubir || bBib) {
+      let archivo = null, nombre = '', guardado = null;
+      if (bSubir) {
+        archivo = await elegirArchivo(MIMES_VIDEO.join(','));
+        if (!archivo) return;
+        nombre = archivo.name || 'Video';
+      } else {
+        const xs = await elegirImagenes({ max: 1, titulo: 'Video de referencia', kind: 'video' });
+        const x = xs?.[0];
+        if (!x) return;
+        nombre = x.title;
+        await firmar([x.storage_path]);
+        archivo = await (await fetch(urlDe(x.storage_path))).blob();
+        guardado = x;
+      }
+      return conOcupado('ref', bSubir ?? bBib, async () => {
+        (bSubir ?? bBib).innerHTML = '⏳ Leyendo escenas…';
+        const r = await escenasDeVideo(archivo, 6, nombre);
+        if (!r.escenas.length) throw new Error('No se pudieron tomar escenas del video.');
+        ref = { nombre, ...r };
+        ov.querySelector('[data-a="ref"]').innerHTML = pintarRef();
+        // Lo subido se guarda en la biblioteca (si cabe) para volver a usarlo.
+        if (bSubir && !guardado) subirVideo(archivo).then(x => { if (x) showToast('Video guardado en tu Biblioteca MAHP'); });
+      });
+    }
     const ok = e.target.closest('.modal-btn-aceptar');
     if (!ok) return;
     await conOcupado('guion', ok, async () => {
-      ok.innerHTML = '⏳ Claude escribe el guion…';
+      let fotosFinal = fotos;
+      if (ref && ov.querySelector('[data-a="ref-fotos"]')?.checked) {
+        // Escenas del propio video como fotos: se reparten a lo largo del video (hasta 4).
+        ok.innerHTML = '⏳ Guardando escenas…';
+        const paso = Math.max(1, Math.floor(ref.archivos.length / 4));
+        const elegidas = ref.archivos.filter((_, i) => i % paso === 0).slice(0, 4);
+        const subidas = [];
+        for (const f of elegidas) subidas.push(await subirImagen(f, 'inspiracion'));
+        fotosFinal = [...subidas, ...fotos].slice(0, 4);
+      }
+      ok.innerHTML = ref ? '⏳ Claude analiza tu referencia…' : '⏳ Claude escribe el guion…';
       const r = await invocar('video-animado', {
         action: 'guion', proposal_id: prop, opportunity_id: opp, instrucciones: ov.querySelector('textarea').value,
-        logo_id: logo?.id ?? null, foto_ids: fotos.map(x => x.id),
+        logo_id: logo?.id ?? null, foto_ids: fotosFinal.map(x => x.id),
+        referencia: ref ? { escenas: ref.escenas, segundos: ref.segundos } : null,
       });
       m.gens.set(r.generacion.id, r.generacion);
       ov.remove();

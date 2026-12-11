@@ -218,3 +218,7 @@ El PO decidió que fal.ai sí se use, pero solo para lo complejo:
 
 Combinación: «Poner textos con Claude» sobre una foto FLUX manda esa foto como `foto_ids` del diseño. La llave vive solo en el secreto `FAL_KEY` de Supabase (creada sin caducidad, sin lista de IP y limitada a los 4 modelos).
 
+## 13. Video igual a una referencia (2026-12-10)
+
+Pedido del PO: subir un video (o elegirlo de la biblioteca) para que MAHP haga uno igual con los datos de la oportunidad, como lo hacía a mano en la app de Claude. Claude no recibe video: el navegador toma 6 escenas a intervalos iguales y Claude las ve como imágenes (≈+US$0.02 por guion). El resultado usa las plantillas del render animado, así que reproduce estructura, ritmo, textos y colores, no la filmación original. Si es video propio, sus escenas pueden usarse como fotos.
+

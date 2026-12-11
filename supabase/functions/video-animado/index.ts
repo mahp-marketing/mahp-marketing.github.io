@@ -2,7 +2,8 @@
 // el logo y las fotos de la biblioteca y sube el video. Sin fal.ai; solo el costo de Claude (~US$0.15–0.20).
 //
 // Con la sesión del usuario:
-//   { action: 'guion', opportunity_id?, proposal_id?, instrucciones?, logo_id?, foto_ids?: asset_id[] (≤4) }
+//   { action: 'guion', opportunity_id?, proposal_id?, instrucciones?, logo_id?, foto_ids?: asset_id[] (≤4),
+//     referencia?: { escenas: jpeg_base64[] (≤6), segundos } }   ← video de referencia: Claude lo imita con los datos de la oportunidad
 //       → { generacion, guion }   (límite: 20 guiones por empresa al día + presupuesto de IA)
 //   { action: 'diseno', proposal_id?, opportunity_id?, tamano: feed|vertical|story, direccion?, instrucciones?, logo_id?, foto_ids? }
 //       → { generacion, diseno }  Claude diseña la imagen (composición, textos, colores); el navegador la dibuja.
@@ -20,7 +21,7 @@ import { escaparDatos, estimarTokens } from '../_shared/ai/context.ts';
 import type { ModelConfig } from '../_shared/ai/types.ts';
 import { textoMarca } from '../_shared/ai/contenidoIA.ts';
 import { textoOportunidad } from '../_shared/ai/oportunidadesPropuestas.ts';
-import { duracionTotal, ESQUEMA_GUION, MAX_ANIMACIONES_DIA, MAX_SALIDA_GUION, SISTEMA_GUION, validarGuion } from '../_shared/media/animacion.ts';
+import { duracionTotal, ESQUEMA_GUION, MAX_ANIMACIONES_DIA, MAX_SALIDA_GUION, SISTEMA_GUION, validarGuion, validarReferencia } from '../_shared/media/animacion.ts';
 import { ESQUEMA_DISENO, MAX_SALIDA_DISENO, SISTEMA_DISENO, validarDiseno } from '../_shared/media/diseno.ts';
 import { BUCKET, corsHeaders, ErrorNegocio, json, log, periodoActual, servicio, sesion, type Sesion } from '../_shared/media/servicio.ts';
 
@@ -82,14 +83,16 @@ async function contexto(svc: SupabaseClient, s: Sesion, body: any, formato: 'ree
 }
 
 // Una llamada a Claude con salida JSON, cobrada al presupuesto de IA de la empresa (use_case 'video_animado').
-async function pedirAClaude(svc: SupabaseClient, s: Sesion, sistema: string, esquema: unknown, maxSalida: number, texto: string, negativa: string) {
+const TOKENS_POR_IMAGEN = 1600;   // estimación holgada para la reserva (imágenes de ≤768 px)
+
+async function pedirAClaude(svc: SupabaseClient, s: Sesion, sistema: string, esquema: unknown, maxSalida: number, texto: string, negativa: string, imagenes: string[] = []) {
   const ledger = new SupabaseLedger(svc);
   const limites = await ledger.limits(s.companyId);
   if (!limites || limites.suspended) throw new ErrorNegocio('La IA está suspendida para esta empresa.', 503);
   const modelo: ModelConfig = limites.defaultModel;
   const reserva = await ledger.reserve({
     companyId: s.companyId, useCase: 'video_animado', modelId: modelo.modelId, userId: s.userId,
-    estCostUsd: costoMaximoUsd(modelo, estimarTokens(sistema + texto), maxSalida + modelo.reasoningAllowance),
+    estCostUsd: costoMaximoUsd(modelo, estimarTokens(sistema + texto) + imagenes.length * TOKENS_POR_IMAGEN, maxSalida + modelo.reasoningAllowance),
   });
   if (reserva.usageId === null) throw new ErrorNegocio('Se agotó el presupuesto de IA de hoy.', 402);
   const inicio = Date.now();
@@ -97,7 +100,16 @@ async function pedirAClaude(svc: SupabaseClient, s: Sesion, sistema: string, esq
   try {
     r = await new Anthropic({ apiKey: ANTHROPIC_KEY, timeout: 90_000, maxRetries: 0 }).messages.create({
       model: modelo.modelId, max_tokens: maxSalida + modelo.reasoningAllowance, system: sistema,
-      messages: [{ role: 'user', content: texto }],
+      messages: [{
+        role: 'user',
+        content: imagenes.length
+          ? [
+            { type: 'text', text: `<video_referencia>\nEscenas del video de referencia, en orden (${imagenes.length}):` },
+            ...imagenes.map((data) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/jpeg' as const, data } })),
+            { type: 'text', text: `</video_referencia>\n${texto}` },
+          ]
+          : texto,
+      }],
       ...(modelo.reasoningAllowance > 0 ? {} : { thinking: { type: 'disabled' as const } }),
       output_config: { effort: 'low', format: { type: 'json_schema' as const, schema: esquema as Record<string, unknown> } },
     } as any);
@@ -121,14 +133,16 @@ async function pedirAClaude(svc: SupabaseClient, s: Sesion, sistema: string, esq
 async function guion(svc: SupabaseClient, s: Sesion, body: any) {
   await revisarLimite(svc, s);
   const c = await contexto(svc, s, body, 'reel');
-  if (!c.opp && !c.instrucciones) throw new ErrorNegocio('Describe de qué trata el video o elige una oportunidad.');
+  const ref = validarReferencia(body.referencia);
+  if (!c.opp && !c.instrucciones && !ref) throw new ErrorNegocio('Describe de qué trata el video o elige una oportunidad.');
   const texto = [
     ...c.partes,
     c.prop ? `<propuesta>\n${escaparDatos(JSON.stringify(c.prop.content).slice(0, 2500))}\n</propuesta>` : '',
     c.instrucciones ? `<instrucciones>\n${escaparDatos(c.instrucciones)}\n</instrucciones>` : '',
     `<material>\nLogo disponible: ${c.logo ? 'sí' : 'no'}\nFotos disponibles: ${c.fotos.length}\n</material>`,
+    ref ? `<referencia_info>\nEl video de referencia dura ${ref.segundos || 'unos'} segundos; se muestran ${ref.escenas.length} escenas tomadas a intervalos iguales.\n</referencia_info>` : '',
   ].filter(Boolean).join('\n');
-  const { salida, modelo, costo } = await pedirAClaude(svc, s, SISTEMA_GUION, ESQUEMA_GUION, MAX_SALIDA_GUION, texto, 'La IA no puede ayudar con este video.');
+  const { salida, modelo, costo } = await pedirAClaude(svc, s, SISTEMA_GUION, ESQUEMA_GUION, MAX_SALIDA_GUION, texto, 'La IA no puede ayudar con este video.', ref?.escenas ?? []);
   let g;
   try { g = validarGuion(salida, { fotos: c.fotos.length, hayLogo: Boolean(c.logo) }); } catch (e) {
     log('guion_invalido', { companyId: s.companyId, error: (e as Error).message }, 'error');
@@ -138,7 +152,7 @@ async function guion(svc: SupabaseClient, s: Sesion, body: any) {
     company_id: s.companyId, created_by: s.userId, tipo: 'animacion', modelo: modelo.modelId,
     prompt: (c.instrucciones || c.opp?.title || g.titulo).slice(0, 4000), tamano: 'story', duracion: null,
     referencias: [c.logo, ...c.fotos].filter(Boolean), fuente_id: c.logo, proposal_id: c.proposalId, opportunity_id: c.opp?.id ?? null,
-    estado: 'lista', periodo: await periodoActual(svc), guion: { ...g, logo_id: c.logo, foto_ids: c.fotos, segundos: duracionTotal(g) },
+    estado: 'lista', periodo: await periodoActual(svc), guion: { ...g, logo_id: c.logo, foto_ids: c.fotos, segundos: duracionTotal(g), con_referencia: Boolean(ref) },
     costo_usd: costo, completed_at: new Date().toISOString(),
   }).select('*').single();
   if (error) throw error;

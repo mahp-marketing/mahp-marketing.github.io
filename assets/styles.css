@@ -4005,3 +4005,10 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 .med-generar-foto { justify-self: start; min-height: 44px; }
 .med-ayuda { margin: 0; font-size: 12px; white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 @media (max-width: 640px) { .med-generar, .med-generar-foto { justify-self: stretch; } .med-tams .med-chip { flex: 1 1 30%; } }
+.med-campo-ref { display: grid; gap: 6px; padding: 10px; border: 1px dashed var(--border); border-radius: var(--radius-sm); }
+.med-campo-ref.destacado { border-color: #7c3aed; background: #f5f3ff; }
+.med-campo-ref p { margin: 0; font-size: 12px; }
+.med-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.cx-pick video { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: #0f172a; }
+[data-med-vgal] > p { grid-column: 1 / -1; }
+

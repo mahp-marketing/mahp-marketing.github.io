@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertThrows } from 'jsr:@std/assert@1';
-import { duracionTotal, MAX_TOTAL_SEG, validarGuion } from './animacion.ts';
+import { duracionTotal, MAX_TOTAL_SEG, validarGuion, validarReferencia } from './animacion.ts';
 
 const vacio = { nombre: '', color1: '', color2: '' };
 const base = {
@@ -51,3 +51,16 @@ Deno.test('foto fuera de rango usa la primera', () => {
   const g = validarGuion({ ...base, escenas: [{ ...base.escenas[0], foto: 7 }, ...base.escenas.slice(1)] }, { fotos: 2, hayLogo: true });
   assertEquals(g.escenas[0].foto, 0);
 });
+
+Deno.test('referencia: solo JPEG base64 válidos, máximo 6, segundos acotados', () => {
+  const ok = 'A'.repeat(200);
+  assertEquals(validarReferencia(null), null);
+  assertEquals(validarReferencia({ escenas: ['x', '<script>'] }), null);
+  const r = validarReferencia({ escenas: [`data:image/jpeg;base64,${ok}`, ok, ok, ok, ok, ok, ok, 'no válido!'], segundos: 12.345 })!;
+  assertEquals(r.escenas.length, 6);
+  assertEquals(r.escenas[0], ok);
+  assertEquals(r.segundos, 12.3);
+  assertEquals(validarReferencia({ escenas: [ok], segundos: 99999 })!.segundos, 600);
+  assertEquals(validarReferencia({ escenas: ['B'.repeat(400_001)] }), null);
+});
+
