@@ -3994,3 +3994,9 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
   .med-crear-fila > * { flex: 1 1 100%; }
   .med-reel-acc > * { flex: 1 1 100%; }
 }
+.med-img { display: grid; gap: 12px; }
+.med-paso { display: grid; gap: 6px; font-size: 13px; }
+.med-tams { display: flex; flex-wrap: wrap; gap: 6px; }
+.med-tams .med-chip { min-height: 40px; }
+.med-generar { justify-self: start; font-size: 16px; padding: 12px 20px; min-height: 48px; }
+@media (max-width: 640px) { .med-generar { justify-self: stretch; } .med-tams .med-chip { flex: 1 1 30%; } }

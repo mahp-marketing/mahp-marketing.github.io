@@ -10,7 +10,7 @@
 // Publicar en Meta no es posible hoy (RFC-004 R1): "Publicar" confirma la
 // publicación y la liga a su resultado real; "Programar" crea la actividad.
 import { sHtml as s, showToast, showConfirm, showPrompt } from '../ui.js';
-import { configurarMedia, hidratarPropuestas, htmlBarraImagen, htmlTamano, htmlVideoReel } from './contenidoMedia.js';
+import { configurarMedia, hidratarPropuestas, htmlImagenIA, htmlVideoReel } from './contenidoMedia.js';
 
 const CATEGORIAS = {
   deportes: '⚽ Deportes', festividades: '🎉 Festividades', temporadas_comerciales: '🛍️ Temporadas comerciales',
@@ -304,7 +304,7 @@ function contenidoPropuesta(p) {
       ${c.texto_pantalla?.length ? `<p><strong>Texto en pantalla:</strong> ${s(c.texto_pantalla.join(' / '))}</p>` : ''}<p><strong>🎵 Estilo musical:</strong> ${s(c.estilo_musical)}</p>
       ${htmlVideoReel(p, est.abierta)}`;
   } else {
-    cuerpo = htmlBarraImagen(p) + ['feed', 'vertical', 'story'].map(t => htmlTamano(p, t, c[t] ?? {})).join('');
+    cuerpo = htmlImagenIA(p);
   }
   return `<div class="opi-prop" data-prop="${p.id}">${cuerpo}</div>`;
 }

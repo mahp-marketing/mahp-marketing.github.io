@@ -23,6 +23,8 @@ const m = {
   sb: null, companyId: null, rol: null, userId: null,
   gens: new Map(), assets: new Map(), urls: new Map(), cuota: null,
   insp: new Map(),          // clave (propuesta o 'libre') → [{ id, title, purpose, url }]
+  tam: new Map(),           // propuesta → tamaño elegido en Imagen IA
+  prompts: new Map(),       // 'propuesta:tamaño' → prompt editado por el usuario
   cargadas: new Set(),      // propuestas cuyas generaciones ya se leyeron (Realtime mantiene el resto)
   canal: null, raices: new Set(), campanias: null,
 };
@@ -144,6 +146,24 @@ function elegirArchivo(accept = 'image/png,image/jpeg,image/webp') {
     i.onchange = () => resolve(i.files?.[0] ?? null);
     i.click();
   });
+}
+
+/** Toma un fotograma de un video (al 30 %, máx. 3 s) como JPEG para usarlo de inspiración. */
+async function fotogramaDeVideo(file) {
+  if (file.size > 500 * 1024 * 1024) throw new Error('El video pesa más de 500 MB.');
+  const url = URL.createObjectURL(file);
+  try {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url;
+    await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej(new Error('No se pudo leer el video. Prueba con MP4.')); });
+    await new Promise(res => { v.onseeked = res; v.currentTime = Math.min((v.duration || 0) * 0.3, 3); });
+    const k = Math.min(1, 1600 / Math.max(v.videoWidth, v.videoHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.9));
+    if (!blob) throw new Error('No se pudo tomar el fotograma.');
+    return new File([blob], `${(file.name || 'video').replace(/\.[^.]+$/, '')} (fotograma).jpg`, { type: 'image/jpeg' });
+  } finally { URL.revokeObjectURL(url); }
 }
 
 /** Modal para elegir imágenes: primero la Biblioteca de marca, luego todas. */
@@ -276,7 +296,7 @@ function repintar() {
     if (!raiz.isConnected) { m.raices.delete(raiz); continue; }
     raiz.querySelectorAll('[data-med-gal]').forEach(el => {
       const prop = Number(el.dataset.prop), t = el.dataset.medGal;
-      const xs = gensDe(g => g.proposal_id === prop && g.tipo === 'imagen' && g.tamano === t).slice(0, 6);
+      const xs = gensDe(g => g.proposal_id === prop && g.tipo === 'imagen' && (t === 'todas' || g.tamano === t)).slice(0, t === 'todas' ? 12 : 6);
       el.innerHTML = xs.length ? xs.map(g => tarjeta(g, { enPropuesta: true })).join('') : '';
     });
     raiz.querySelectorAll('[data-med-vgal]').forEach(el => {
@@ -296,28 +316,35 @@ function htmlInspiracion(clave) {
   return `<span class="med-insp-t">Inspiración:</span>
     <button type="button" class="med-chip ${xs.length ? '' : 'on'}" data-med="insp-ninguna" data-clave="${a(clave)}">Ninguna</button>
     <button type="button" class="med-chip" data-med="insp-biblioteca" data-clave="${a(clave)}">📚 Biblioteca MAHP</button>
-    <button type="button" class="med-chip" data-med="insp-subir" data-clave="${a(clave)}">⬆️ Subir archivo</button>
+    <button type="button" class="med-chip" data-med="insp-subir" data-clave="${a(clave)}">⬆️ Subir imagen o video</button>
     ${xs.map(x => `<span class="med-ref">${urlDe(x.storage_path) ? `<img src="${a(urlDe(x.storage_path))}" alt="">` : ''}${x.purpose === 'marca' ? '⭐ ' : ''}${s(x.title)}
       <button type="button" data-med="insp-quitar" data-clave="${a(clave)}" data-id="${x.id}" aria-label="Quitar">×</button></span>`).join('')}
-    <span class="cx-mute med-insp-n">${xs.length ? (xs.some(x => x.purpose === 'marca') ? 'Lo de ⭐ marca se reproduce fiel; lo demás es solo estilo.' : 'Se usa solo como estilo; nunca se copia.') : 'Hasta 4 imágenes (PNG, JPG o WEBP, máx. 10 MB).'}</span>`;
+    <span class="cx-mute med-insp-n">${xs.length ? (xs.some(x => x.purpose === 'marca') ? 'Lo de ⭐ marca se reproduce fiel; lo demás es solo estilo.' : 'Se usa solo como estilo; nunca se copia.') : 'Hasta 4: imágenes PNG, JPG o WEBP (máx. 10 MB) o un video (se toma un fotograma).'}</span>`;
 }
 
 // ── Montaje en una propuesta de Oportunidades IA ──────────────────────
-/** HTML de una tarjeta de tamaño en la pestaña Imagen IA (reemplaza "Copiar prompt"). */
-export function htmlTamano(prop, t, x) {
-  return `<div class="opi-prompt med-tam">
-    <div class="cx-sec-h"><h4>${s(TAMANOS[t]?.etiqueta ?? x.tamano ?? t)} <span class="cx-mute">${s(TAMANOS[t]?.uso ?? '')}</span></h4>
-      ${puedeCrear() ? `<button type="button" class="cs-btn-pri" data-med="gen-img" data-prop="${prop.id}" data-t="${t}">✨ Generar imagen</button>` : ''}</div>
-    <details class="med-det"><summary>Ver detalles</summary>
-      <code>${s(x.prompt)}</code><p class="mi-rango">${s(x.explicacion)}</p>
-      <p class="opi-evid">Estilo: ${s(x.estilo)} · Composición: ${s(x.composicion)} · Iluminación: ${s(x.iluminacion)}${x.colores?.length ? ` · Colores: ${s(x.colores.join(', '))}` : ''}</p>
-      <button type="button" class="cx-link-btn" data-med="copiar-prompt" data-prop="${prop.id}" data-t="${t}">Copiar prompt</button>
-    </details>
-    <div class="med-gal" data-med-gal="${t}" data-prop="${prop.id}"></div>
+/** Pestaña Imagen IA: panel de creación (tamaño, prompt editable, inspiración y botón visible). */
+const detallesPrompt = (prop, t) => {
+  const x = prop.content?.[t] ?? {};
+  return `<p class="mi-rango">${s(x.explicacion)}</p>
+    <p class="opi-evid">Estilo: ${s(x.estilo)} · Composición: ${s(x.composicion)} · Iluminación: ${s(x.iluminacion)}${x.colores?.length ? ` · Colores: ${s(x.colores.join(', '))}` : ''}</p>
+    <button type="button" class="cx-link-btn" data-med="copiar-prompt" data-prop="${prop.id}">Copiar prompt</button>`;
+};
+const promptDe = (prop, t) => m.prompts.get(`${prop.id}:${t}`) ?? prop.content?.[t]?.prompt ?? '';
+export function htmlImagenIA(prop) {
+  const t = m.tam.get(prop.id) ?? 'feed';
+  return `<div class="med-img" data-med-img="${prop.id}">
+    <div class="med-barra"><div data-med-cuota>${htmlCuota(m.cuota)}</div></div>
+    <div class="med-paso"><strong>1. Tamaño</strong>
+      <div class="med-tams" role="group" aria-label="Tamaño">${Object.entries(TAMANOS).map(([k, x]) => `<button type="button" class="med-chip ${k === t ? 'on' : ''}" aria-pressed="${k === t}" data-med="tam" data-prop="${prop.id}" data-t="${k}">${x.etiqueta} <small>${s(x.uso)}</small></button>`).join('')}</div></div>
+    <label class="med-paso"><strong>2. Prompt</strong> <span class="cx-mute">Lo escribió la IA para esta oportunidad; cámbialo como quieras.</span>
+      <textarea class="med-txt" data-med-prompt="${prop.id}" rows="5" maxlength="4000">${s(promptDe(prop, t))}</textarea></label>
+    <div class="med-paso"><strong>3. Inspiración <span class="cx-mute">(opcional)</span></strong>
+      <div class="med-insp" data-med-insp="${prop.id}">${htmlInspiracion(String(prop.id))}</div></div>
+    ${puedeCrear() ? `<button type="button" class="cs-btn-pri med-generar" data-med="gen-img" data-prop="${prop.id}">✨ Generar imagen · ${TAMANOS[t].etiqueta}</button>` : ''}
+    <details class="med-det"><summary>¿Por qué este prompt?</summary><div data-med-det>${detallesPrompt(prop, t)}</div></details>
+    <div class="med-gal" data-med-gal="todas" data-prop="${prop.id}"></div>
   </div>`;
-}
-export function htmlBarraImagen(prop) {
-  return `<div class="med-barra"><div data-med-cuota>${htmlCuota(m.cuota)}</div><div class="med-insp" data-med-insp="${prop.id}">${htmlInspiracion(String(prop.id))}</div></div>`;
 }
 export function htmlVideoReel(prop, oppId) {
   return `<div class="med-reel">
@@ -337,6 +364,10 @@ export async function hidratarPropuestas(raiz, { propuestas = [], oportunidad = 
   if (!m.raices.has(raiz)) {
     m.raices.add(raiz);
     raiz.addEventListener('click', e => clic(e, raiz));
+    raiz.addEventListener('input', e => {
+      const ta = e.target.closest?.('[data-med-prompt]');
+      if (ta) { const prop = Number(ta.dataset.medPrompt); m.prompts.set(`${prop}:${m.tam.get(prop) ?? 'feed'}`, ta.value); }
+    });
   }
   raiz.__medCtx = { propuestas, oportunidad };
   const nuevas = propuestas.map(p => p.id).filter(id => !m.cargadas.has(id));
@@ -372,7 +403,7 @@ async function clic(e, raiz) {
   const clave = b.dataset.clave;
   switch (acc) {
     case 'copiar-prompt': {
-      const t = propuestaDe(raiz, prop)?.content?.[b.dataset.t]?.prompt;
+      const t = raiz.querySelector(`[data-med-prompt="${prop}"]`)?.value ?? propuestaDe(raiz, prop)?.content?.[b.dataset.t]?.prompt;
       if (t) { await navigator.clipboard?.writeText(t); showToast('Prompt copiado'); }
       return;
     }
@@ -386,20 +417,34 @@ async function clic(e, raiz) {
     case 'insp-subir': {
       const actuales = m.insp.get(clave) ?? [];
       if (actuales.length >= 4) { showToast('Máximo 4 imágenes de inspiración', 'error'); return; }
-      const f = await elegirArchivo();
+      const f = await elegirArchivo('image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm');
       if (!f) return;
       return conOcupado(`subir-${clave}`, b, async () => {
-        const x = await subirImagen(f, 'inspiracion');
-        m.insp.set(clave, [...actuales, x]); repintar(); showToast('Imagen subida a tu biblioteca');
+        const esVideo = f.type.startsWith('video/');
+        const x = await subirImagen(esVideo ? await fotogramaDeVideo(f) : f, 'inspiracion');
+        m.insp.set(clave, [...actuales, x]); repintar();
+        showToast(esVideo ? 'Tomamos un fotograma del video como inspiración' : 'Imagen subida a tu biblioteca');
       });
     }
-    case 'gen-img': {
+    case 'tam': {
       const p = propuestaDe(raiz, prop);
-      const prompt = p?.content?.[b.dataset.t]?.prompt;
-      if (!prompt) { showToast('Esta propuesta no tiene prompt para ese tamaño', 'error'); return; }
+      if (!p) return;
+      const t = b.dataset.t;
+      m.tam.set(prop, t);
+      const panel = raiz.querySelector(`[data-med-img="${prop}"]`);
+      panel?.querySelectorAll('[data-med="tam"]').forEach(x => { const on = x.dataset.t === t; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+      const ta = panel?.querySelector('[data-med-prompt]'); if (ta) ta.value = promptDe(p, t);
+      const det = panel?.querySelector('[data-med-det]'); if (det) det.innerHTML = detallesPrompt(p, t);
+      const gen = panel?.querySelector('.med-generar'); if (gen) gen.innerHTML = `✨ Generar imagen · ${TAMANOS[t].etiqueta}`;
+      return;
+    }
+    case 'gen-img': {
+      const t = m.tam.get(prop) ?? 'feed';
+      const prompt = (raiz.querySelector(`[data-med-prompt="${prop}"]`)?.value ?? '').trim();
+      if (!prompt) { showToast('Escribe el prompt de la imagen', 'error'); return; }
       const refs = (m.insp.get(String(prop)) ?? []).map(x => x.id);
-      return conOcupado(`gi-${prop}-${b.dataset.t}`, b, async () => {
-        await generarImagen({ tamano: b.dataset.t, prompt, referencias: refs, proposal_id: prop });
+      return conOcupado(`gi-${prop}-${t}`, b, async () => {
+        await generarImagen({ tamano: t, prompt, referencias: refs, proposal_id: prop });
         showToast(`Generando imagen (US$${COSTO.imagen.toFixed(2)}). Te avisamos al terminar.`);
         repintar();
       });
