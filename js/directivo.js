@@ -110,6 +110,14 @@ window.editarCampania = (campaignId) => editarCampania(supabaseClient, campaignI
   if (!resultado) return;
   companyId = resolveCompanyId(resultado.profile);
 
+  // El director trabaja en el panel del administrador (empresa.html).
+  // Esta página solo la abre como "Desempeño" desde ese panel; si llega
+  // por un enlace viejo, marcador o sesión abierta, se le lleva al panel.
+  if (resultado.profile.role === 'director' && new URLSearchParams(location.search).get('vista') !== 'desempeno') {
+    location.replace('empresa.html');
+    return;
+  }
+
   // v71: el director y el administrador regresan a su panel (empresa.html).
   if (['director', 'company_admin'].includes(resultado.profile.role)) document.getElementById('enlaceVolverEmpresa').style.display = 'inline';
   if (resultado.profile.role === 'super_admin') {

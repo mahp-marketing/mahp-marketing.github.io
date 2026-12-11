@@ -475,7 +475,7 @@ window.toggleSeccionIA = function() {
 
   let { data: empresa } = await supabaseClient.from('companies').select('name').eq('id', companyId).single();
   if (empresa) document.getElementById('nombreEmpresaTitulo').textContent = empresa.name;
-  document.getElementById('enlaceDashboardDesempeno').href = `directivo.html?company_id=${companyId}`;
+  document.getElementById('enlaceDashboardDesempeno').href = `directivo.html?company_id=${companyId}&vista=desempeno`;
 
   calendar = new FullCalendar.Calendar(document.getElementById('calendar'), {
     initialView: 'dayGridMonth',
