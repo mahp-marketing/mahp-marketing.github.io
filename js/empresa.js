@@ -515,6 +515,12 @@ window.toggleSeccionIA = function() {
         })
         .catch(e => { console.error('[contenidoIA]', e); showToast('No se pudo abrir Contenido IA', 'error'); });
     }
+    // 🧠 Inteligencia (RFC-006, v77): se carga al abrir la pestaña.
+    if (nombre === 'inteligencia') {
+      import('./shared/inteligencia/index.js')
+        .then(m => m.renderInteligencia(supabaseClient, companyId, miPerfil, 'inteligenciaPanel'))
+        .catch(e => { console.error('[inteligencia]', e); showToast('No se pudo abrir Inteligencia', 'error'); });
+    }
     // El consumo se relee cada vez que se abre la pestaña (cambia con cada sugerencia).
     if (nombre === 'social-hub') renderConsumoEmpresa(supabaseClient, companyId, 'consumoIAEmpresa');
   };

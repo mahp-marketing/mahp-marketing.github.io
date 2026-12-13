@@ -1,7 +1,7 @@
 # RFC-006 — MAHP Intelligence OS (cerebro estratégico por empresa)
 
 > **Fase 0: análisis de lo que existe y propuesta de fases.** No incluye código.
-> Fecha: 2026-12-13. Estado: **Fase 0 cerrada (decisiones del PO en §8) · Fase 1 en diseño**.
+> Fecha: 2026-12-13. Estado: **Fases 1 (v73) y 2–5, 7, 8 (v77) construidas; la fase 6 es de la otra sesión (v72–v76)**.
 > Pedido del PO: que MAHP deje de ser un generador de contenido y se vuelva un consultor estratégico de marketing. Cinco módulos (Brand Analyzer, Brand Audit, Market Positioning, Opportunity Discovery y AI Growth Advisor) más Knowledge Graph, memoria de IA y motor predictivo.
 
 ---
@@ -185,3 +185,71 @@ Cada fase empieza con su migración (siguiente número libre), dominio puro con 
 **Límites:** 3 análisis por empresa cada 24 h, y costo en el presupuesto de IA (`use_case 'inteligencia'`).
 
 **Límites conocidos:** Google Business solo por búsqueda web (R2). Si Meta no responde para una red, el análisis sigue con lo demás.
+
+---
+
+## 10. Fases 2 a 8 (v77) — construidas juntas por pedido del PO
+
+> PO 2026-12-13: "continúa con todas las fases; te doy todas las autorizaciones". La fase 6 (Feed y tendencias emergentes) es de la otra sesión (v72–v76) y aquí solo se **lee**.
+
+**Pestaña "🧠 Inteligencia"** (`empresa.html`, administrador y director; `js/shared/inteligencia/`), con 5 vistas:
+
+| Vista | Qué muestra |
+|---|---|
+| 🎯 **Asesor** | Growth Score con historial, plan semanal, mensual y trimestral con tareas, y preguntas al Asesor |
+| 📊 **Qué funciona** | Memoria con datos reales: mejores formatos, días, horarios y hashtags propios; constancia semanal; publicaciones destacadas; tu giro en MAHP (fase 8) |
+| ✨ **Marca** | La misma vista de Contenido IA → Marca, con "✨ Analizar marca" (fase 1) |
+| 🧠 **Auditoría** | Brand Score + auditoría: resumen, propuesta de valor, diferenciadores, FODA, arquetipo, 3 buyer personas, pilares, plan de mejora y fuentes |
+| 🚀 **Competencia** | Hasta 10 competidores de Instagram, comparativa real (seguidores, frecuencia, engagement, share de engagement y de atención, % Reels), mapa cualitativo, oportunidades, nichos, segmentos y análisis por competidor |
+
+**Fase 2: Cerebro** (`_shared/ai/cerebro.ts` + `inteligencia/cerebro.ts`, tabla `company_brain`). Junta:
+- marca;
+- publicaciones de 120 días;
+- seguidores;
+- hashtags, emergentes y feed (otra sesión);
+- oportunidades IA y predictivo;
+- fechas nacionales, de la ciudad y por tema;
+- campañas activas y calendario de 14 días;
+- investigación de mercado;
+- la última auditoría y el último posicionamiento;
+- el agregado del giro.
+
+Calcula con código, sin IA, la **memoria** (formatos, días, franjas y hashtags por mediana de interacciones, con nivel de evidencia por muestra) y las puntuaciones. Lo recalcula a pedido (caché de 3 h) y cada día con el cron `inteligencia-diario` (12:40 UTC) para las empresas con redes conectadas.
+
+**Fase 3 y 7: Asesor.**
+- Plan semanal, mensual o trimestral, en segundo plano. Claude recibe el cerebro con la evidencia de cada sección y devuelve tareas: título, detalle, tipo, canal, fecha, prioridad, impacto, por qué y "basado en".
+- **El código limita la evidencia de cada tarea** a la mejor evidencia real de lo que cita (decisión 1 del PO: nunca "Confianza 94%").
+- "📅 Llevar al calendario" crea la actividad. También existen "Ya lo hice", "Descartar" y "Recuperar".
+- Preguntas con respuesta en Markdown y sus secciones de apoyo.
+- Plan semanal automático los lunes (`inteligencia-semanal`, 13:30 UTC) para las empresas que usaron el Asesor en los últimos 45 días.
+- Límites: 6 planes y 20 preguntas por empresa cada 24 h.
+
+**Growth Score** (0–100, el promedio de los componentes con datos; con menos de 3 componentes se muestra "faltan datos"):
+
+| Componente | Cómo se calcula |
+|---|---|
+| Crecimiento | % de seguidores en 30 días |
+| Engagement | Últimas 4 semanas contra las 4 anteriores |
+| Consistencia | Semanas con 2 o más publicaciones, de 8 |
+| Posicionamiento | Share de engagement contra una parte igual |
+| Autoridad | Seguidores contra la mediana de los competidores |
+| Innovación | Variedad de formatos y % de Reels |
+
+El historial diario se guarda en `growth_scores`.
+
+**Fase 4: Auditoría + Brand Score.**
+- Claude con búsqueda web (4 búsquedas; las URLs se verifican). Una vez por semana.
+- El **Brand Score** lo calcula código con 5 componentes: manual completo, consistencia, atención a mensajes, engagement contra el giro e identidad visual (logo, paleta y tipografías).
+
+**Fase 5: Posicionamiento.**
+- `business_discovery` de Instagram para la cuenta propia y los competidores: seguidores y 30 publicaciones.
+- `metricasCompetencia()` calcula seguidores, frecuencia, interacciones, tasa, share de engagement, share de atención y % de Reels.
+- Claude explica con 3 búsquedas web. El mapa de dos ejes es **cualitativo** y así se indica.
+- Una vez por semana. Depende de que Meta apruebe Instagram Public Content Access (R3).
+
+**Fase 8: Conocimiento por giro.**
+- `industry_benchmark(giro)` es una función SQL solo para la service role. Devuelve la mediana de interacciones por publicación y por formato de las empresas del giro que aceptaron los términos de comunidad vigentes (`sharing_companies()`, v47).
+- **Solo con 5 empresas o más.** Nunca devuelve empresas, publicaciones ni textos.
+- Alimenta "Tu giro en MAHP", el componente del Brand Score y el contexto del Asesor.
+
+**Costos:** todo con IA se cobra al presupuesto de la empresa (`use_case 'inteligencia'`). El cerebro y las puntuaciones no usan IA.

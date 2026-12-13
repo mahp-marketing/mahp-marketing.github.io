@@ -10,6 +10,18 @@
 
 ---
 
+## 2026-12-13 — Producto: 🧠 Inteligencia, RFC-006 fases 2 a 8 (v77)
+
+- PO: «continúa con todas las fases». Pestaña nueva **🧠 Inteligencia** (solo administrador y director) con 🎯 Asesor, 📊 Qué funciona, ✨ Marca, 🧠 Auditoría y 🚀 Competencia.
+- **Cerebro** (`company_brain`): junta marca, publicaciones, seguidores, hashtags, tendencias emergentes y feed (otra sesión), oportunidades, predictivo, fechas, campañas, calendario, investigación, auditoría, competencia y giro. Calcula sin IA la memoria «qué funciona» (formatos, días, horarios, hashtags) con nivel de evidencia. Se recalcula cada día (cron `inteligencia-diario`).
+- **Asesor de Crecimiento**: planes semanal, mensual y trimestral con tareas (prioridad, impacto esperado, **nivel de evidencia** limitado por código a lo que realmente respalda los datos, por qué y en qué se basa). «📅 Llevar al calendario» crea la actividad. Preguntas al Asesor. Plan semanal automático los lunes para quien usa el Asesor. Límites: 6 planes y 20 preguntas al día.
+- **Growth Score** (crecimiento, engagement, consistencia, posicionamiento, autoridad e innovación) y **Brand Score** (manual, consistencia, atención a mensajes, engagement contra el giro, identidad visual): calculados con código; un componente sin datos dice «sin datos». Historial diario en `growth_scores`.
+- **Auditoría completa** (1 por semana): propuesta de valor, diferenciadores, FODA, arquetipo, 3 buyer personas, pilares, plan de mejora a 90 días y fuentes verificadas.
+- **Posicionamiento** (1 por semana): hasta 10 competidores de Instagram; comparativa real con `business_discovery` (seguidores, frecuencia, engagement, share de engagement y de atención, % Reels), mapa cualitativo, oportunidades, nichos, segmentos y análisis por competidor. Depende de Instagram Public Content Access (en revisión de Meta).
+- **Tu giro en MAHP** (`industry_benchmark`): agregado anónimo de empresas del mismo giro que aceptaron los términos de comunidad, solo con 5 o más; nunca muestra empresas ni publicaciones.
+
+---
+
 ## 2026-12-13 — Producto: modo prueba para promociones
 
 - Cada fila del directorio trae «🧪 Prueba» para marcar contactos de confianza (por dentro, etiqueta `prueba`).

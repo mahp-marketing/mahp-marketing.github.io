@@ -107,6 +107,13 @@ Card "🛠️ Eliminar actividades pendientes" en la pestaña Calendario de `emp
 - **Agente** (`agente.js`): chat con hilos. Claude usa herramientas: buscar y leer activos (ve imágenes), campañas y mejor contenido de Meta. Propone borradores que el usuario guarda; nunca publica ni borra.
 - **Campañas** (`campanias.js`): vista por campaña sobre `campaigns` con materiales, piezas generadas, actividades y métricas de Meta dentro de sus fechas.
 - **Marca** (`marca.js`): `brand_profiles`, que toda generación usa automáticamente. Desde v73 (RFC-006 fase 1), "✨ Analizar marca" (Edge Function `inteligencia`) propone el manual campo por campo con fuente, y la empresa elige qué guardar.
+- **🧠 Inteligencia** (v77, RFC-006; `js/shared/inteligencia/`, pestaña de `empresa.html` para el admin y el director):
+  - 🎯 Asesor: Growth Score, planes semanal, mensual y trimestral con tareas que van al calendario, y preguntas.
+  - 📊 Qué funciona: memoria con datos reales y tu giro en MAHP.
+  - ✨ Marca: la misma vista de Contenido IA.
+  - 🧠 Auditoría: Brand Score e informe estratégico.
+  - 🚀 Competencia: competidores de Instagram y posicionamiento.
+  - Edge Function `inteligencia`; las cifras las calcula código (`_shared/ai/cerebro.ts`) y la IA recomienda con nivel de evidencia (`_shared/ai/asesor.ts`).
 - `index.js`: navegación interna y menú de comandos `Ctrl+K`. `comun.js`: estado, caché, URLs firmadas y utilidades.
 
 ### 26. 🔥 Oportunidades IA (v67–v68)

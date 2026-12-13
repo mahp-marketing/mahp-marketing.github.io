@@ -1,4 +1,13 @@
 // 🧠 MAHP Intelligence OS (RFC-006). Fase 1 (v73): ✨ Analizar marca.
+// Fases 2 a 8 (v77), con la sesión del administrador o el director:
+//   'cerebro' { forzar? }       → memoria, Growth Score y Brand Score (sin IA; caché 3 h)
+//   'plan' { tipo }             → plan semanal | mensual | trimestral (segundo plano)
+//   'tarea' { id, decision }    → aceptar (va al calendario) | descartar | hecha | pendiente
+//   'preguntar' { pregunta }    → respuesta del Asesor con el contexto del cerebro
+//   'auditar'                   → auditoría + Brand Score (segundo plano, 1 por semana)
+//   'competidor' { op, … }      → agregar | quitar competidor de Instagram (máx. 10)
+//   'posicionar'                → métricas reales + análisis (segundo plano, 1 por semana)
+// Crons con x-cron-secret: { modo: 'diario' } (cerebro) y { modo: 'semanal' } (plan de los lunes).
 //
 // Con la sesión del usuario (company_admin, director o super_admin):
 //   { action: 'analizar_marca', company_id? }
@@ -26,6 +35,10 @@ import { GIROS } from '../_shared/ai/inspiracion.ts';
 import {
   ANALISIS_POR_DIA, BUSQUEDAS_WEB, fuentesCitadas, type Insumos, resumenInsumos, sistemaAnalisis, textoInsumos, validarPropuesta,
 } from '../_shared/ai/marcaAnalisis.ts';
+import { cerebroVigente } from './cerebro.ts';
+import {
+  competidor, cronDiario, cronSemanal, decidirTarea, pedirAuditoria, pedirPlan, pedirPosicionamiento, preguntar,
+} from './acciones.ts';
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
@@ -180,6 +193,20 @@ async function analizarMarca(svc: SupabaseClient, companyId: number, userId: str
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Method Not Allowed' }, 405);
+  // Crons (v77): cerebro diario y plan semanal, con el secreto de siempre.
+  const secreto = req.headers.get('x-cron-secret');
+  if (secreto) {
+    const svc = createClient(SUPABASE_URL, SERVICE_ROLE);
+    const { data: ok } = await svc.rpc('cron_secret_ok', { p_secret: secreto });
+    if (ok !== true) return json({ error: 'No autorizado' }, 401);
+    const cuerpo = await req.json().catch(() => ({}));
+    if (cuerpo.modo === 'diario') return json({ ok: true, ...(await cronDiario(svc, Date.now())) });
+    if (cuerpo.modo === 'semanal') {
+      if (!ANTHROPIC_KEY) return json({ error: 'La IA no está configurada' }, 503);
+      return json({ ok: true, ...(await cronSemanal(svc)) });
+    }
+    return json({ error: 'Modo no válido' }, 400);
+  }
   const authHeader = req.headers.get('Authorization');
   if (!authHeader) return json({ error: 'No autorizado' }, 401);
   const supaUser = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } });
@@ -198,6 +225,17 @@ Deno.serve(async (req) => {
   const svc = createClient(SUPABASE_URL, SERVICE_ROLE);
   try {
     if (body.action === 'analizar_marca') return await analizarMarca(svc, companyId, user.id);
+    // v77 (RFC-006 fases 2 a 8)
+    if (body.action === 'cerebro') {
+      const r = await cerebroVigente(svc, companyId, body.forzar === true);
+      return json({ cerebro: r.fila });
+    }
+    if (body.action === 'plan') return await pedirPlan(svc, companyId, user.id, body.tipo);
+    if (body.action === 'tarea') return await decidirTarea(svc, companyId, user.id, Number(body.id), body.decision);
+    if (body.action === 'preguntar') return await preguntar(svc, companyId, user.id, body.pregunta);
+    if (body.action === 'auditar') return await pedirAuditoria(svc, companyId, user.id);
+    if (body.action === 'competidor') return await competidor(svc, companyId, user.id, body);
+    if (body.action === 'posicionar') return await pedirPosicionamiento(svc, companyId, user.id);
   } catch (e) {
     console.error('[inteligencia]', (e as Error).message);
     return json({ error: 'No se pudo completar. Intenta de nuevo.' }, 500);

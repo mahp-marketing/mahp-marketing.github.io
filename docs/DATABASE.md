@@ -256,6 +256,16 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 - **`content_asset_versions`:** historial por activo (`version`, `storage_path` o `body`, `note`). Restaurar crea una versión nueva.
 - **`brand_profiles`:** contexto de marca, una fila por empresa (descripción, público, tono, `tone_words`, `avoid`, `palette` jsonb, `fonts`, `goals`, `languages`; desde v73 también `website`, `personality`, `brand_values[]`, `keywords[]`, `differentiators[]`). Editan: admin y director. Productos y servicios **no** van aquí: salen de `knowledge_entries`.
 - **`brand_analyses`** (v73): cada "✨ Analizar marca" (`generando` → `lista` | `error`), con `propuesta` jsonb `{campo: {valor, fuente, por_que, url}}`, `fuentes` verificadas, `insumos` (qué se pudo leer) y `costo_usd`. Escribe solo la Edge Function `inteligencia`; leen el admin y el director de la empresa.
+- **v77 (RFC-006, 🧠 Inteligencia)**, todas escritas solo por la Edge Function `inteligencia` y leídas por el admin y el director de la empresa:
+  - `company_brain`: memoria, Growth Score y Brand Score.
+  - `growth_scores`: historial diario.
+  - `growth_plans` + `growth_tasks`: planes del Asesor. Al aceptar una tarea se crea la actividad (`actividad_id`).
+  - `growth_questions`: preguntas al Asesor.
+  - `brand_audits`: informe, `brand_score` y `score_detalle`.
+  - `competitors`: máximo 10, de Instagram.
+  - `positioning_reports`: métricas reales e informe.
+  - `industry_benchmark(giro)`: agregado anónimo; solo service role y con 5 empresas o más con términos de comunidad.
+  - Crons `inteligencia-diario` e `inteligencia-semanal`.
 - **`content_generations`:** historial de acciones y del constructor (`action`, `inputs`, `output`, `status`, `ai_usage_id`). Solo la función inserta; el cliente solo puede cambiar `campaign_id`.
 - **`content_agent_threads` / `content_agent_messages`:** chat del agente. La función crea los hilos y escribe los mensajes (con `tools_used` y los borradores propuestos); el cliente puede renombrar o borrar sus hilos.
 - **`content_storage_usage()`:** bytes usados por la empresa (activos vigentes y versiones anteriores).
