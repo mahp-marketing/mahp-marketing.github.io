@@ -12,10 +12,19 @@ import { sHtml as s, showToast, showConfirm, showPrompt } from '../ui.js';
 const VENTANA_MS = (23 * 60 + 45) * 60_000;   // mismo margen que el servidor
 const POR_PAGINA = 100;
 const RED = { instagram: ['📸', 'Instagram'], facebook: ['📘', 'Facebook'] };
+// Adjuntos de la promoción: mismos límites que la bandeja (Messenger: 25 MB; Instagram: imágenes hasta 8 MB).
+const MAX_ADJUNTOS = 5;
+const MAX_BYTES_ADJUNTO = 25 * 1024 * 1024;
+const ACEPTA = 'image/*,video/*,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip';
+const tipoDeArchivo = f => f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : f.type.startsWith('audio/') ? 'audio' : 'file';
+const ICONO_TIPO = { image: '🖼️', video: '🎬', audio: '🎤', file: '📄' };
+const tamanoLegible = b => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 
 const est = {
   supabase: null, companyId: null, cont: null, rol: null,
   contactos: [], envios: [], filtro: { texto: '', red: '', tag: '', ventana: false, sigue: false }, mostrar: POR_PAGINA,
+  // La promoción en curso sobrevive a los repintados (filtros, etiquetas).
+  promo: { abierta: false, mensaje: '', adjuntos: [] },
 };
 const puedePromover = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
 
@@ -25,7 +34,11 @@ export async function renderContactos(supabase, companyId, idCont) {
   if (!est.cont.dataset.enlazado) {
     est.cont.addEventListener('click', manejarClic);
     est.cont.addEventListener('change', manejarCambio);
-    est.cont.addEventListener('input', e => { if (e.target.id === 'ct-buscar') { est.filtro.texto = e.target.value; est.mostrar = POR_PAGINA; pintarLista(); } });
+    est.cont.addEventListener('input', e => {
+      if (e.target.id === 'ct-buscar') { est.filtro.texto = e.target.value; est.mostrar = POR_PAGINA; pintarLista(); }
+      if (e.target.id === 'ct-mensaje') est.promo.mensaje = e.target.value;
+    });
+    est.cont.addEventListener('toggle', e => { if (e.target.classList?.contains('ct-promo')) est.promo.abierta = e.target.open; }, true);
     est.cont.dataset.enlazado = '1';
   }
   await cargar();
@@ -146,11 +159,17 @@ function fila(c) {
 function panelPromocion(abiertos) {
   const f = est.filtro;
   return `
-    <details class="mi-bloque ct-promo">
+    <details class="mi-bloque ct-promo" ${est.promo.abierta ? 'open' : ''}>
       <summary><h3 style="margin:0;">📣 Enviar promoción <span class="mi-sub">· a quienes escribieron en las últimas 24 h (${abiertos})</span></h3></summary>
       <div style="margin-top:8px;">
         <p class="mi-tile-nota" style="margin:0 0 6px;">Regla de Meta: solo se puede escribir a quien te escribió en las últimas 24 horas. Para llegar a todos tus contactos usa un anuncio con el público "personas que enviaron un mensaje" en el Administrador de anuncios. Se usan los filtros de red y etiqueta de abajo; no se envía a quien marcó "No enviar".</p>
-        <textarea id="ct-mensaje" rows="3" maxlength="1000" placeholder="Escribe la promoción…" style="margin:0 0 6px;"></textarea>
+        <textarea id="ct-mensaje" rows="3" maxlength="1000" placeholder="Escribe la promoción… (opcional si adjuntas archivos)" style="margin:0 0 6px;">${s(est.promo.mensaje)}</textarea>
+        <div class="ct-adjuntos">
+          <button type="button" class="ct-adjuntar" data-accion="adjuntar" ${est.promo.adjuntos.length >= MAX_ADJUNTOS ? 'disabled' : ''}>📎 Adjuntar imagen, video, audio o archivo</button>
+          <span class="mi-tile-nota">Hasta ${MAX_ADJUNTOS} · máx. 25 MB cada uno (en Instagram las imágenes hasta 8 MB)</span>
+          <div class="ct-adj-lista">${est.promo.adjuntos.map((f, i) => `<span class="ct-adj">${ICONO_TIPO[tipoDeArchivo(f)]} <span class="ct-adj-nombre" title="${s(f.name)}">${s(f.name)}</span> <span class="mi-tile-nota">${tamanoLegible(f.size)}</span>
+            <button type="button" class="cm-link" data-accion="quitar-adj" data-i="${i}" aria-label="Quitar ${s(f.name)}">✕</button></span>`).join('')}</div>
+        </div>
         <div class="mi-filtros" style="margin:0;">
           <button class="mi-actualizar" data-accion="contar">¿A cuántos llegará?</button>
           <span id="ct-conteo" class="mi-tile-nota">${f.red || f.tag ? `Filtros: ${[f.red && RED[f.red][1], f.tag && `#${f.tag}`].filter(Boolean).map(s).join(' · ')}` : 'Sin filtros: todas las redes y etiquetas'}</span>
@@ -188,6 +207,8 @@ async function manejarClic(e) {
   const { accion } = btn.dataset;
   if (accion === 'mas') { est.mostrar += POR_PAGINA; pintarLista(); return; }
   if (accion === 'csv') { descargarCsv(); return; }
+  if (accion === 'adjuntar') { elegirAdjuntos(); return; }
+  if (accion === 'quitar-adj') { est.promo.adjuntos.splice(Number(btn.dataset.i), 1); pintar(); return; }
   btn.disabled = true;
   try {
     if (accion === 'agregar-tag') await cambiarTags(Number(btn.dataset.cliente), null);
@@ -229,24 +250,63 @@ async function invocar(body) {
 
 const filtrosEnvio = () => ({ channel: est.filtro.red || null, tag: est.filtro.tag || null });
 
+function elegirAdjuntos() {
+  const i = document.createElement('input');
+  i.type = 'file'; i.multiple = true; i.accept = ACEPTA;
+  i.onchange = () => {
+    for (const f of [...(i.files ?? [])]) {
+      if (est.promo.adjuntos.length >= MAX_ADJUNTOS) { showToast(`Máximo ${MAX_ADJUNTOS} archivos por promoción`, 'error'); break; }
+      if (f.size > MAX_BYTES_ADJUNTO) { showToast(`${f.name} pesa más de 25 MB`, 'error'); continue; }
+      if (tipoDeArchivo(f) === 'image' && f.size > 8 * 1024 * 1024) showToast(`${f.name} pesa más de 8 MB: Instagram no la aceptará (Facebook sí).`, 'error');
+      est.promo.adjuntos.push(f);
+    }
+    est.promo.abierta = true;
+    pintar();
+  };
+  i.click();
+}
+
+/** Sube los adjuntos al bucket (permiso firmado de la función) y devuelve [{ ruta, tipo }]. */
+async function subirAdjuntos() {
+  const rutas = [];
+  for (const f of est.promo.adjuntos) {
+    const r = await invocar({ action: 'subir', archivo: { nombre: f.name, tamano: f.size } });
+    if (!r?.ruta) throw new Error(`No se pudo preparar ${f.name}`);
+    const { error } = await est.supabase.storage.from('social-media')
+      .uploadToSignedUrl(r.ruta, r.token, f, { contentType: f.type || 'application/octet-stream' });
+    if (error) throw new Error(`No se pudo subir ${f.name}`);
+    rutas.push({ ruta: r.ruta, tipo: tipoDeArchivo(f) });
+  }
+  return rutas;
+}
+
 async function contar() {
-  const r = await invocar({ action: 'contar', ...filtrosEnvio() });
+  const r = await invocar({ action: 'contar', num_adjuntos: est.promo.adjuntos.length, ...filtrosEnvio() });
   const span = est.cont.querySelector('#ct-conteo');
-  if (r && span) span.textContent = `Llegará a ${r.total} contacto(s)${r.excede ? ' (máximo por envío: usa un filtro)' : ''}.`;
+  if (r && span) span.textContent = `Llegará a ${r.total} contacto(s)${r.excede ? ` (máximo ${r.limite} por envío${est.promo.adjuntos.length ? ' con archivos' : ''}: usa un filtro)` : ''}.`;
   return r;
 }
 
 async function enviar() {
   const texto = (est.cont.querySelector('#ct-mensaje')?.value ?? '').trim();
-  if (texto.length < 2) { showToast('Escribe el mensaje de la promoción', 'error'); return; }
+  const n = est.promo.adjuntos.length;
+  if (texto.length < 2 && !n) { showToast('Escribe el mensaje o adjunta un archivo', 'error'); return; }
   const r = await contar();
   if (!r) return;
   if (!r.total) { showToast('Nadie ha escrito en las últimas 24 horas con esos filtros.', 'error'); return; }
-  if (!(await showConfirm(`Se enviará la promoción a ${r.total} contacto(s) que escribieron en las últimas 24 horas. ¿Enviar?`))) return;
-  showToast('Enviando… puede tardar un minuto');
-  const res = await invocar({ action: 'enviar', message: texto, ...filtrosEnvio() });
+  if (r.excede) { showToast(`Son más de ${r.limite} contactos${n ? ' para un envío con archivos' : ''}. Usa un filtro (red o etiqueta)${n ? ' o manda menos archivos' : ''}.`, 'error'); return; }
+  const que = [texto && 'el mensaje', n && `${n} archivo(s)`].filter(Boolean).join(' y ');
+  if (!(await showConfirm(`Se enviará ${que} a ${r.total} contacto(s) que escribieron en las últimas 24 horas. ¿Enviar?`))) return;
+  let adjuntos = [];
+  try {
+    if (n) { showToast('Subiendo archivos…'); adjuntos = await subirAdjuntos(); }
+  } catch (err) { showToast(err.message, 'error'); return; }
+  showToast(n ? 'Enviando… con archivos puede tardar unos minutos' : 'Enviando… puede tardar un minuto');
+  const res = await invocar({ action: 'enviar', message: texto, adjuntos, ...filtrosEnvio() });
   if (!res) return;
-  showToast(`Promoción enviada a ${res.enviados} de ${res.total}${res.fallidos ? ` (${res.fallidos} no se pudieron enviar)` : ''}`, res.fallidos ? 'error' : 'ok');
+  const avisoArchivos = res.archivos_fallidos ? ` · ${res.archivos_fallidos} archivo(s) no llegaron (revisa tipo y tamaño)` : '';
+  showToast(`Promoción enviada a ${res.enviados} de ${res.total}${res.fallidos ? ` (${res.fallidos} no se pudieron enviar)` : ''}${avisoArchivos}`, res.fallidos || res.archivos_fallidos ? 'error' : 'ok');
+  est.promo = { abierta: true, mensaje: '', adjuntos: [] };
   await cargar();
 }
 

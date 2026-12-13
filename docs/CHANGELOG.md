@@ -20,6 +20,13 @@
 
 ---
 
+## 2026-12-13 — Producto: promociones con imágenes, videos, audios y archivos
+
+- «Enviar promoción» trae «📎 Adjuntar imagen, video, audio o archivo»: hasta 5 por envío, 25 MB cada uno (en Instagram, imágenes hasta 8 MB). El texto es opcional si hay archivos.
+- `promociones`: acción `subir` (permiso firmado en `social-media/<empresa>/promociones/`), y `enviar` acepta `adjuntos` (rutas validadas por prefijo, URL firmada por 2 h). A cada contacto se le manda el texto y luego cada archivo con `messaging_type RESPONSE` (nunca etiqueta). Cuenta como enviado si le llegó al menos una parte. Texto y archivos quedan en la bandeja.
+- Para no pasar el tiempo límite de la función, el máximo de destinatarios baja con los archivos: 200 solo texto, 100 con 1 archivo, 33 con 5. «¿A cuántos llegará?» lo considera.
+- La promoción en curso (texto, archivos, panel abierto) ya no se pierde al cambiar filtros. Sin cambios de base de datos (los adjuntos quedan en `promo_broadcasts.filters`).
+
 ## 2026-12-13 — Producto: los desplegables se ven como botones de MAHP
 
 - Pedido del PO: todo lo que despliega una función (Enviar promoción, Directorio, informes, detalles…) ahora tiene un recuadro violeta claro con borde, sombra y efecto al pasar el mouse, y el botón «Mostrar ▾ / Ocultar ▴» en violeta MAHP. Abierto, el borde queda violeta.

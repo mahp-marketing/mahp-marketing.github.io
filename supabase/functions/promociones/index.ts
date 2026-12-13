@@ -3,7 +3,11 @@
 // Con la sesión del usuario: { company_id, action }
 //   - 'contar'   { channel?, tag? } → cuántos pueden recibir una
 //                promoción AHORA (escribieron en las últimas 24 h).
-//   - 'enviar'   { message, channel?, tag? } → envía la promoción a esos
+//   - 'subir'    { archivo: { nombre, tamano } } → permiso de subida para un
+//                adjunto de la promoción (bucket social-media, 25 MB).
+//   - 'enviar'   { message?, adjuntos?: [{ ruta, tipo }] (≤5), channel?, tag? }
+//                → envía la promoción (texto y/o imágenes, videos, audios o
+//                archivos) a esos
 //                contactos, uno por uno, con messaging_type RESPONSE
 //                (permitido por Meta dentro de la ventana estándar). Nunca
 //                con etiqueta (HUMAN_AGENT no es para promociones).
@@ -14,7 +18,7 @@
 // máximo 200 destinatarios por envío y un envío cada 10 minutos.
 // deno-lint-ignore-file no-explicit-any
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { enviarRespuestaAutomatica } from '../_shared/meta.ts';
+import { enviarAdjuntoAutomatico, enviarRespuestaAutomatica } from '../_shared/meta.ts';
 import { perfilDeContacto } from '../_shared/metaNombres.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -24,6 +28,29 @@ const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const VENTANA_MS = (23 * 60 + 45) * 60_000;
 const MAX_DESTINATARIOS = 200;
 const ESPERA_ENVIO_MS = 10 * 60_000;
+const BUCKET_MEDIA = 'social-media';
+const MAX_ADJUNTOS = 5;
+const MAX_BYTES_ADJUNTO = 25 * 1024 * 1024;   // límite de Messenger (y del bucket)
+// Tipo del navegador → tipo de Meta (enviarAdjunto) y de messages.message_type.
+const TIPO_ADJUNTO: Record<string, string> = { image: 'imagen', video: 'video', audio: 'audio', file: 'archivo' };
+
+/**
+ * Máximo de destinatarios por envío: cada archivo es un envío más a Meta por persona y la
+ * función tiene un tiempo límite. Solo texto: 200; con 1 archivo: 100; con 5: 33.
+ */
+const limiteDestinatarios = (nAdjuntos: number) =>
+  nAdjuntos > 0 ? Math.floor(MAX_DESTINATARIOS / (1 + Math.min(MAX_ADJUNTOS, nAdjuntos))) : MAX_DESTINATARIOS;
+
+/** Permiso de subida de un adjunto: <empresa>/promociones/<uuid>-<nombre>. */
+async function subir(svc: SupabaseClient, companyId: number, body: any) {
+  const tamano = Number(body.archivo?.tamano ?? 0);
+  if (tamano > MAX_BYTES_ADJUNTO) return json({ error: 'El archivo pesa más de 25 MB.' }, 400);
+  const nombre = String(body.archivo?.nombre ?? 'archivo').normalize('NFD').replace(/[^\w.-]+/g, '_').slice(-80) || 'archivo';
+  const ruta = `${companyId}/promociones/${crypto.randomUUID()}-${nombre}`;
+  const { data, error } = await svc.storage.from(BUCKET_MEDIA).createSignedUploadUrl(ruta);
+  if (error || !data) return json({ error: 'No se pudo preparar la subida del archivo.' }, 500);
+  return json({ ok: true, ruta, token: data.token });
+}
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -48,7 +75,20 @@ async function elegibles(svc: SupabaseClient, companyId: number, body: any) {
 
 async function enviar(svc: SupabaseClient, companyId: number, userId: string, body: any) {
   const mensaje = String(body.message ?? '').trim();
-  if (mensaje.length < 2 || mensaje.length > 1000) return json({ error: 'El mensaje debe tener entre 2 y 1000 caracteres.' }, 400);
+  // Adjuntos: solo rutas de la carpeta de promociones de ESTA empresa.
+  const prefijo = `${companyId}/promociones/`;
+  const crudos = Array.isArray(body.adjuntos) ? body.adjuntos.slice(0, MAX_ADJUNTOS) : [];
+  const adjuntos: { ruta: string; tipo: string; url: string }[] = [];
+  for (const a of crudos) {
+    const ruta = typeof a?.ruta === 'string' ? a.ruta : '';
+    if (!TIPO_ADJUNTO[a?.tipo] || !ruta.startsWith(prefijo) || ruta.includes('..')) return json({ error: 'Uno de los archivos no es válido.' }, 400);
+    // Firmada por 2 h: el envío a 200 personas puede tardar varios minutos.
+    const { data: firmada } = await svc.storage.from(BUCKET_MEDIA).createSignedUrl(ruta, 7200);
+    if (!firmada?.signedUrl) return json({ error: 'No se encontró uno de los archivos subidos.' }, 404);
+    adjuntos.push({ ruta, tipo: a.tipo, url: firmada.signedUrl });
+  }
+  if (!adjuntos.length && mensaje.length < 2) return json({ error: 'Escribe el mensaje o adjunta al menos un archivo.' }, 400);
+  if (mensaje.length > 1000) return json({ error: 'El mensaje debe tener máximo 1000 caracteres.' }, 400);
   const { data: ultimo } = await svc.from('promo_broadcasts').select('created_at')
     .eq('company_id', companyId).order('created_at', { ascending: false }).limit(1).maybeSingle();
   if (ultimo && Date.now() - Date.parse(ultimo.created_at) < ESPERA_ENVIO_MS) {
@@ -56,37 +96,59 @@ async function enviar(svc: SupabaseClient, companyId: number, userId: string, bo
   }
   const lista = await elegibles(svc, companyId, body);
   if (!lista.length) return json({ error: 'Nadie ha escrito en las últimas 24 horas con esos filtros.' }, 409);
-  if (lista.length > MAX_DESTINATARIOS) return json({ error: `Son más de ${MAX_DESTINATARIOS} contactos. Usa un filtro (red o etiqueta).` }, 400);
+  const limite = limiteDestinatarios(adjuntos.length);
+  if (lista.length > limite) {
+    return json({ error: `Son más de ${limite} contactos${adjuntos.length ? ` para un envío con ${adjuntos.length} archivo(s)` : ''}. Usa un filtro (red o etiqueta)${adjuntos.length ? ' o manda menos archivos' : ''}.` }, 400);
+  }
 
   const { data: paginas } = await svc.from('company_meta_pages').select('channel, page_access_token')
     .eq('company_id', companyId).eq('active', true);
   const token: Record<string, string> = Object.fromEntries((paginas ?? []).map((p: any) => [p.channel, p.page_access_token]));
 
   const { data: envio, error: errEnvio } = await svc.from('promo_broadcasts').insert({
-    company_id: companyId, created_by: userId, message: mensaje, total: lista.length,
-    filters: { channel: body.channel ?? null, tag: body.tag ?? null },
+    company_id: companyId, created_by: userId, total: lista.length,
+    message: mensaje || `📎 ${adjuntos.length} archivo(s)`,
+    filters: { channel: body.channel ?? null, tag: body.tag ?? null, adjuntos: adjuntos.map((a) => ({ ruta: a.ruta, tipo: a.tipo })) },
   }).select('id').single();
   if (errEnvio) return json({ error: `No se pudo registrar el envío: ${errEnvio.message}` }, 500);
 
-  let enviados = 0, fallidos = 0;
+  let enviados = 0, fallidos = 0, archivosFallidos = 0;
   for (const c of lista as any[]) {
     const t = token[c.channel];
-    const r = t ? await enviarRespuestaAutomatica(t, c.external_id, mensaje) : { ok: false, messageId: null, error: 'red sin conexión activa' };
+    // Partes: primero el texto (si hay) y luego cada archivo. El contacto cuenta como
+    // enviado si le llegó al menos una parte.
+    const partes: { tipo: string | null; ruta: string | null; r: { ok: boolean; messageId: string | null; error: string | null } }[] = [];
+    if (!t) partes.push({ tipo: null, ruta: null, r: { ok: false, messageId: null, error: 'red sin conexión activa' } });
+    else {
+      if (mensaje) partes.push({ tipo: null, ruta: null, r: await enviarRespuestaAutomatica(t, c.external_id, mensaje) });
+      for (const a of adjuntos) {
+        // Si el texto ya falló por la ventana de 24 h, no se intenta el resto.
+        if (partes.length && !partes[0].r.ok && /2018278|outside of allowed window/i.test(partes[0].r.error ?? '')) break;
+        partes.push({ tipo: a.tipo, ruta: a.ruta, r: await enviarAdjuntoAutomatico(t, c.external_id, TIPO_ADJUNTO[a.tipo], a.url) });
+        await pausa(100);
+      }
+    }
+    const ok = partes.some((p) => p.r.ok);
+    archivosFallidos += partes.filter((p) => p.tipo && !p.r.ok).length;
+    const error = partes.find((p) => !p.r.ok)?.r.error ?? null;
     await svc.from('promo_broadcast_recipients').insert({
       broadcast_id: envio.id, company_id: companyId, identity_id: c.id,
-      status: r.ok ? 'enviado' : 'fallido', error: r.error?.slice(0, 300) ?? null,
+      status: ok ? 'enviado' : 'fallido', error: error?.slice(0, 300) ?? null,
     });
-    if (r.ok) {
+    if (ok) {
       enviados++;
-      // Que se vea en la bandeja como un mensaje más del equipo.
+      // Que se vea en la bandeja como mensajes del equipo (texto y archivos).
       const { data: conv } = await svc.from('conversations').select('id')
         .eq('company_id', companyId).eq('meta_thread_id', c.external_id).maybeSingle();
       if (conv) {
-        const { error } = await svc.from('messages').insert({
-          conversation_id: conv.id, company_id: companyId, direction: 'outbound', sender_type: 'agente',
-          sender_id: userId, content: mensaje, meta_message_id: r.messageId,
-        });
-        if (error && error.code !== '23505') console.error('[promociones] guardar mensaje', error.message);
+        for (const p of partes.filter((x) => x.r.ok)) {
+          const { error: e } = await svc.from('messages').insert({
+            conversation_id: conv.id, company_id: companyId, direction: 'outbound', sender_type: 'agente', sender_id: userId,
+            content: p.tipo ? '' : mensaje, meta_message_id: p.r.messageId,
+            ...(p.tipo ? { message_type: p.tipo, media_url: p.ruta } : {}),
+          });
+          if (e && e.code !== '23505') console.error('[promociones] guardar mensaje', e.message);
+        }
         await svc.from('conversations').update({ last_message_at: new Date().toISOString() }).eq('id', conv.id);
       }
     } else fallidos++;
@@ -97,9 +159,9 @@ async function enviar(svc: SupabaseClient, companyId: number, userId: string, bo
   }).eq('id', envio.id);
   await svc.from('audit_log').insert({
     actor_id: userId, company_id: companyId, action: 'promocion_enviada', target_type: 'promo_broadcast',
-    target_id: String(envio.id), details: { total: lista.length, enviados, fallidos, filtros: { channel: body.channel ?? null, tag: body.tag ?? null } },
+    target_id: String(envio.id), details: { total: lista.length, enviados, fallidos, archivos: adjuntos.length, archivos_fallidos: archivosFallidos, filtros: { channel: body.channel ?? null, tag: body.tag ?? null } },
   });
-  return json({ ok: true, total: lista.length, enviados, fallidos });
+  return json({ ok: true, total: lista.length, enviados, fallidos, archivos_fallidos: archivosFallidos });
 }
 
 async function perfiles(svc: SupabaseClient, companyId: number) {
@@ -141,8 +203,10 @@ Deno.serve(async (req) => {
   try {
     if (body.action === 'contar') {
       const lista = await elegibles(svc, companyId, body);
-      return json({ ok: true, total: Math.min(lista.length, MAX_DESTINATARIOS), excede: lista.length > MAX_DESTINATARIOS });
+      const limite = limiteDestinatarios(Number(body.num_adjuntos) || 0);
+      return json({ ok: true, total: Math.min(lista.length, limite), excede: lista.length > limite, limite });
     }
+    if (body.action === 'subir') return await subir(svc, companyId, body);
     if (body.action === 'enviar') return await enviar(svc, companyId, user.id, body);
     if (body.action === 'perfiles') return await perfiles(svc, companyId);
   } catch (e) {

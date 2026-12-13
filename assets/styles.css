@@ -4036,4 +4036,16 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 .med-escena legend { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--text-muted); padding: 0; }
 .med-escena input { min-height: 38px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); font: inherit; font-size: 14px; color: var(--text-primary); background: var(--surface); }
 @media (max-width: 640px) { .med-escena { grid-template-columns: 1fr; } }
+/* Promociones con archivos */
+.ct-adjuntos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
+.ct-adjuntar { width: auto; margin: 0; padding: 8px 14px; border-radius: 999px; border: 1px solid #DDD6FE; background: var(--indigo-light, #F5F3FF); color: var(--indigo-dark, #6D28D9); font-weight: 600; font-size: 13px; cursor: pointer; }
+.ct-adjuntar:hover:not(:disabled) { background: #EDE9FE; border-color: var(--indigo, #7C3AED); }
+.ct-adjuntar:disabled, .ct-adjuntar:disabled:hover { opacity: .5; cursor: not-allowed; background: var(--indigo-light, #F5F3FF); color: var(--indigo-dark, #6D28D9); }
+.ct-adj-lista { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.ct-adj-lista:empty { display: none; }
+.ct-adj { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: 12px; color: var(--text-primary); }
+.ct-adj-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; }
 
+.ct-adj .mi-tile-nota { white-space: nowrap; }
+.ct-adj button, .ct-adj button:hover { width: auto; margin: 0; padding: 0 2px; min-height: 0; background: none; color: var(--text-muted); border: 0; font-size: 13px; line-height: 1; cursor: pointer; }
+.ct-adj button:hover { color: #dc2626; }
