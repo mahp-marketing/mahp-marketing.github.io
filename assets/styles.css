@@ -3878,6 +3878,27 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 .mk-color input[type="color"] { width: 40px; height: 34px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .cx-paleta-prev { display: flex; height: 26px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
 .cx-paleta-prev span { flex: 1; }
+/* ✨ Analizar marca (v73) */
+.mk-an { border: 1px solid var(--border); border-left: 4px solid var(--indigo); border-radius: 12px; padding: 14px 16px; background: var(--surface); display: grid; gap: 10px; }
+.mk-an p { margin: 0; }
+.mk-an-mini { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.mk-an-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.mk-an-cab h4 { margin: 0 0 2px; }
+.mk-an-error { color: var(--danger, #DC2626); }
+.mk-an-fila { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; font-weight: 400; }
+.mk-an-fila:hover { background: var(--surface-2); }
+.mk-an-fila input { margin-top: 3px; }
+.mk-an-tit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.mk-an-tit a { font-size: 12px; color: var(--indigo); }
+.mk-an-fuente { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--indigo-light); color: var(--indigo); }
+.mk-an-fuente.est { background: var(--surface-2); color: var(--slate-500); }
+.mk-an-nuevo { margin-top: 4px; color: var(--slate-700); }
+.mk-an-porque, .mk-an-actual { margin-top: 4px; font-size: 12px; color: var(--slate-500); }
+.mk-an-chip { display: inline-block; font-size: 12px; padding: 2px 8px; margin: 2px 0; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); }
+.mk-an-paleta { display: inline-flex; vertical-align: middle; height: 18px; width: 90px; border-radius: 6px; overflow: hidden; border: 1px solid var(--border); }
+.mk-an-paleta span { flex: 1; }
+.mk-an-fuentes a { color: var(--indigo); }
+.mk-an-acciones { display: flex; flex-wrap: wrap; gap: 10px; }
 .cx-reuso { background: var(--surface-2); border-radius: 12px; padding: 12px 14px; font-size: 12px; }
 .cx-reuso h4 { margin: 0 0 4px; font-size: 13px; }
 .cx-reuso ul { list-style: none; display: grid; gap: 4px; margin: 8px 0; }

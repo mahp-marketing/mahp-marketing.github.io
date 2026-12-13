@@ -200,6 +200,9 @@ export interface Marca {
   description?: string | null; audience?: string | null; tone?: string | null; tone_words?: string[] | null;
   avoid?: string | null; palette?: { nombre?: string; hex?: string }[] | null; fonts?: string | null;
   goals?: string | null; languages?: string[] | null;
+  // v73 (RFC-006 fase 1)
+  website?: string | null; personality?: string | null; brand_values?: string[] | null;
+  keywords?: string[] | null; differentiators?: string[] | null;
 }
 
 export function textoMarca(m: Marca | null): string {
@@ -209,6 +212,10 @@ export function textoMarca(m: Marca | null): string {
   if (m.audience) l.push(`Público objetivo: ${escaparDatos(m.audience)}`);
   if (m.tone) l.push(`Tono: ${escaparDatos(m.tone)}`);
   if (m.tone_words?.length) l.push(`Palabras del tono: ${m.tone_words.map((w) => escaparDatos(w)).join(', ')}`);
+  if (m.personality) l.push(`Personalidad: ${escaparDatos(m.personality)}`);
+  if (m.brand_values?.length) l.push(`Valores: ${m.brand_values.map((w) => escaparDatos(w)).join(', ')}`);
+  if (m.differentiators?.length) l.push(`Diferenciadores: ${m.differentiators.map((w) => escaparDatos(w)).join('; ')}`);
+  if (m.keywords?.length) l.push(`Keywords: ${m.keywords.map((w) => escaparDatos(w)).join(', ')}`);
   if (m.avoid) l.push(`Nunca decir / evitar: ${escaparDatos(m.avoid)}`);
   const pal = (m.palette ?? []).filter((p) => p && /^#[0-9a-f]{3,8}$/i.test(String(p.hex ?? '')));
   if (pal.length) l.push(`Paleta: ${pal.map((p) => `${escaparDatos(String(p.nombre || 'color'))} ${p.hex}`).join(', ')}`);

@@ -10,6 +10,15 @@
 
 ---
 
+## 2026-12-13 — Producto: ✨ Analizar marca, RFC-006 fase 1 (v73)
+
+- Nuevo **RFC-006 "MAHP Intelligence OS"**: análisis de la visión del PO (5 módulos + Knowledge Graph + memoria + motor predictivo) contra lo que ya existe, riesgos y 8 fases. Decisiones del PO: nivel de evidencia en lugar de "Confianza %", empezar por Analizar marca, conocimiento entre empresas solo agregado y anónimo, y pestaña "🧠 Inteligencia" solo para administrador y director. El Módulo 4 lo lleva otra sesión (v72).
+- **Contenido IA → Marca** tiene el botón **"✨ Analizar marca"**. Claude lee el manual actual, Instagram y Facebook (bio y ficha), publicaciones recientes, base de conocimiento y logo, busca el sitio web y la ficha pública, y propone el manual campo por campo con fuente, por qué y URL verificada. La empresa marca qué guardar; nada se guarda solo.
+- Campos nuevos del manual: **sitio web, personalidad, valores, keywords y diferenciadores**. Toda la IA de contenido los usa automáticamente (`textoMarca`).
+- Nueva Edge Function **`inteligencia`** (acción `analizar_marca`, en segundo plano), tabla `brand_analyses` y `use_case 'inteligencia'`. Límite: 3 análisis por empresa cada 24 h.
+
+---
+
 ## 2026-12-13 — Producto: motor predictivo de hashtags a 7, 30 y 90 días, fase 3 (v75)
 
 - La probabilidad de crecimiento de cada hashtag medido se calcula a **7, 30 y 90 días** (antes solo 30). 7 y 30 días necesitan 4 semanas de historia; 90 días, 12. Confianza por semanas de historia (7/30: Media ≥ 6, Alta ≥ 8; 90: Media ≥ 16, Alta ≥ 24).

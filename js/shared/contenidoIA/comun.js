@@ -52,8 +52,8 @@ export async function conCache(clave, fn, ms = 60_000) {
 export function invalidar(prefijo) { for (const k of [...cache.keys()]) if (k.startsWith(prefijo)) cache.delete(k); }
 
 // ── Edge Function ──────────────────────────────────────────────────
-export async function invocar(cuerpo) {
-  const { data, error } = await ctx.sb.functions.invoke('contenido-ia', { body: { ...cuerpo, company_id: ctx.companyId } });
+export async function invocar(cuerpo, funcion = 'contenido-ia') {
+  const { data, error } = await ctx.sb.functions.invoke(funcion, { body: { ...cuerpo, company_id: ctx.companyId } });
   if (!error) return data;
   let msg = 'No se pudo conectar con la IA. Intenta de nuevo.';
   try { const r = await error.context?.json?.(); if (r?.error) msg = r.error; } catch { /* sin cuerpo */ }
