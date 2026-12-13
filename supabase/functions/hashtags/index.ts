@@ -20,6 +20,7 @@
 // guardan y el cron las compara con lo que pasó.
 // v72: velocidad de tendencia (publicaciones + interacciones), competencia en
 // 5 niveles y Early Trend Detector → hashtag_emerging_alerts + notificación.
+// v74: Opportunity Feed (temas de las destacadas medidas) → hashtag_opportunity_feed.
 // Nunca se hace scraping ni se simula la app de Instagram.
 // Se despliega con --no-verify-jwt; la autorización se valida aquí.
 // deno-lint-ignore-file no-explicit-any
@@ -35,6 +36,7 @@ import {
   prediccionCrecimiento, type Propuesta, recomendar, rendimientoIndustria, SISTEMA_HASHTAGS, subidasSeguidas, validarPropuesta,
   VIGENCIA_MEDICION_DIAS, VIGENCIA_MEDICION_HORAS,
 } from '../_shared/ai/hashtags.ts';
+import { armarTarjetas, contenidoFeed, ESQUEMA_FEED, MIN_POSTS_FEED, type PostFeed, seleccionarPosts, SISTEMA_FEED, validarTemas } from '../_shared/ai/hashtagFeed.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -159,19 +161,22 @@ async function contenidoViral(svc: SupabaseClient, companyId: number, conocidos:
 
 // ── IA ──────────────────────────────────────────────────────────────
 async function proponer(svc: SupabaseClient, companyId: number, userId: string | null, contenido: string) {
+  return await llamarIA(svc, companyId, userId, SISTEMA_HASHTAGS, contenido, ESQUEMA_HASHTAGS, 4500);
+}
+
+async function llamarIA(svc: SupabaseClient, companyId: number, userId: string | null, sistema: string, contenido: string, esquema: unknown, maxSalida: number) {
   const ledger = new SupabaseLedger(svc);
   const limites = await ledger.limits(companyId);
   if (!limites || limites.suspended) return { error: 'La IA está suspendida para esta empresa.', status: 503 };
   const modelo = limites.defaultModel;
-  const maxSalida = 4500;
   const reserva = await ledger.reserve({
     companyId, useCase: 'inspiracion', modelId: modelo.modelId, userId,
-    estCostUsd: costoMaximoUsd(modelo, estimarTokens(SISTEMA_HASHTAGS + contenido), maxSalida + modelo.reasoningAllowance),
+    estCostUsd: costoMaximoUsd(modelo, estimarTokens(sistema + contenido), maxSalida + modelo.reasoningAllowance),
   });
   if (reserva.usageId === null) return { error: 'Se agotó el presupuesto de IA de hoy.', status: 402 };
   const res = await new AnthropicProvider(ANTHROPIC_KEY, { timeoutMs: 90_000, maxRetries: 1 }).complete({
-    model: modelo, system: SISTEMA_HASHTAGS, messages: [{ role: 'user', content: contenido }],
-    maxOutputTokens: maxSalida, jsonSchema: ESQUEMA_HASHTAGS as unknown as Record<string, unknown>,
+    model: modelo, system: sistema, messages: [{ role: 'user', content: contenido }],
+    maxOutputTokens: maxSalida, jsonSchema: esquema as Record<string, unknown>,
   });
   await ledger.settle({
     usageId: reserva.usageId, inputTokens: res.inputTokens, outputTokens: res.outputTokens,
@@ -183,17 +188,22 @@ async function proponer(svc: SupabaseClient, companyId: number, userId: string |
 }
 
 // ── Instagram (búsqueda oficial de hashtags) ────────────────────────
-async function medirHashtag(ig: { page_id: string; page_access_token: string }, tag: string): Promise<Medicion> {
+async function medirHashtag(ig: { page_id: string; page_access_token: string }, tag: string): Promise<{ m: Medicion; posts: PostFeed[] }> {
   const b = await getJson(`${GRAPH}/ig_hashtag_search?${new URLSearchParams({ user_id: ig.page_id, q: tag, access_token: ig.page_access_token })}`);
   const id = b.data?.[0]?.id;
-  if (!id) return medir([], []);
+  if (!id) return { m: medir([], []), posts: [] };
   const pedir = (borde: string, campos: string) => getJson(`${GRAPH}/${id}/${borde}?${new URLSearchParams({
     user_id: ig.page_id, limit: '50', fields: campos, access_token: ig.page_access_token })}`);
   const [top, rec] = await Promise.all([
     pedir('top_media', 'like_count,comments_count,timestamp,media_type,caption'),
     pedir('recent_media', 'like_count,comments_count,timestamp').catch(() => ({ data: [] })),
   ]);
-  return medir(top.data ?? [], rec.data ?? [], Date.now(), tag);
+  // Los textos de las destacadas solo viven en memoria para el Opportunity Feed (v74); nunca se guardan.
+  const posts: PostFeed[] = (top.data ?? []).map((x: any) => ({
+    caption: String(x.caption ?? ''), media_type: x.media_type ?? null,
+    interacciones: Number(x.like_count ?? 0) + Number(x.comments_count ?? 0), tag,
+  }));
+  return { m: medir(top.data ?? [], rec.data ?? [], Date.now(), tag), posts };
 }
 
 /** Lunes de la semana (hora del centro de México). */
@@ -289,6 +299,7 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
   let usados = new Set<string>(siguiendo);
   let avisoMeta: string | null = null;
   let medidos = 0;
+  const postsFeed: PostFeed[] = [];
   if (ig) {
     const { data: consultas } = await svc.from('hashtag_queries').select('tag').eq('ig_user_id', ig.page_id).gte('queried_at', hace7);
     usados = new Set([...usados, ...(consultas ?? []).map((q: any) => q.tag)]);
@@ -299,7 +310,8 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
       if (!usados.has(tag)) await svc.from('hashtag_queries').insert({ ig_user_id: ig.page_id, tag });
       usados.add(tag);
       try {
-        const m = await medirHashtag(ig, tag);
+        const { m, posts } = await medirHashtag(ig, tag);
+        postsFeed.push(...posts);
         const ahoraIso = new Date().toISOString();
         await svc.from('hashtag_metrics').upsert({ tag, ...m, coocurrentes: m.coocurrentes ?? [], error: m.top_n ? null : 'Sin publicaciones destacadas', measured_at: ahoraIso });
         if (m.top_n) {
@@ -390,8 +402,35 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
   // Una predicción por hashtag y semana (compartida): el cron la compara con lo que pasó.
   if (predicciones.length) await svc.from('hashtag_growth_predictions').upsert(predicciones, { onConflict: 'tag,semana', ignoreDuplicates: true });
   if (alertas.length) await guardarAlertas(svc, companyId, alertas);
-  await svc.from('hashtag_runs').insert({ ...log, propuestas: filas.length, medidos, usados_semana: ig ? usados.size : null, cost_usd: r.costo, aviso: avisoMeta });
-  return { ok: true, propuestas: filas.length, medidos, aviso: avisoMeta, usados_semana: ig ? usados.size : null };
+  // 5. Opportunity Feed (v74): temas del contenido destacado medido en esta corrida.
+  let costoFeed = 0, temasFeed = 0;
+  try {
+    const f = await opportunityFeed(svc, companyId, userId, giro, empresa.city, semana, postsFeed, new Map(recs.map((x) => [x.rec.tag, x.rec.velocidad])));
+    costoFeed = f.costo; temasFeed = f.temas;
+  } catch (e) { console.warn('[hashtags] feed', (e as Error).message); }
+  await svc.from('hashtag_runs').insert({ ...log, propuestas: filas.length, medidos, usados_semana: ig ? usados.size : null, cost_usd: (r.costo ?? 0) + costoFeed, aviso: avisoMeta });
+  return { ok: true, propuestas: filas.length, medidos, aviso: avisoMeta, usados_semana: ig ? usados.size : null, temas_feed: temasFeed };
+}
+
+/**
+ * Opportunity Feed: la IA agrupa por tema las destacadas que se acaban de
+ * medir; el código calcula los números. Solo se guarda el resumen (PO). Si en
+ * esta corrida no se midió nada nuevo, se conserva el feed anterior.
+ */
+async function opportunityFeed(
+  svc: SupabaseClient, companyId: number, userId: string | null, giro: string, ciudad: string | null, semana: string,
+  posts: PostFeed[], velocidadDe: Map<string, number | null>,
+) {
+  const sel = seleccionarPosts(posts);
+  if (sel.length < MIN_POSTS_FEED) return { costo: 0, temas: 0 };
+  const r = await llamarIA(svc, companyId, userId, SISTEMA_FEED, contenidoFeed(giro, ciudad, sel, escaparDatos), ESQUEMA_FEED, 2500);
+  if ('error' in r) return { costo: r.costo ?? 0, temas: 0 };
+  const tarjetas = armarTarjetas(validarTemas(r.texto!, sel.length), sel, velocidadDe);
+  if (!tarjetas.length) return { costo: r.costo, temas: 0 };
+  await svc.from('hashtag_opportunity_feed').delete().eq('company_id', companyId).eq('semana', semana);
+  const { error } = await svc.from('hashtag_opportunity_feed').insert(tarjetas.map((t) => ({ company_id: companyId, semana, ...t })));
+  if (error) console.warn('[hashtags] guardar feed', error.message);
+  return { costo: r.costo, temas: error ? 0 : tarjetas.length };
 }
 
 /**

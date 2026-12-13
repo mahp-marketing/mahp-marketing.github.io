@@ -24,6 +24,7 @@ const est = {
   terminos: null, aceptados: false, dias: 30, giro: '', items: [], adaptaciones: {}, pidiendoPatrones: false,
   fuentes: [], tendencias: [], ciudad: null,
   hashtags: [], hashtagRun: null, grupo: '', hashAbiertos: new Set(), recalculando: false, bloquesAbiertos: new Set(),
+  feed: [], feedAbiertos: new Set(),
 };
 // Términos de la comunidad: solo el administrador. El giro también lo cambia el director (v71).
 const esAdmin = () => ['company_admin', 'super_admin'].includes(est.rol);
@@ -120,7 +121,7 @@ async function cargar() {
 // Tendencias externas (fase 3, v49).
 async function cargarExternas() {
   const sb = est.supabase;
-  const [{ data: fuentes }, { data: tendencias }, { data: hashtags }, { data: corridas }] = await Promise.all([
+  const [{ data: fuentes }, { data: tendencias }, { data: hashtags }, { data: corridas }, { data: feed }] = await Promise.all([
     sb.from('trend_sources').select('id, kind, value, active, last_error, last_run_at').eq('company_id', est.companyId).order('created_at'),
     sb.from('external_trends').select('id, platform, author, title, title_es, thumbnail_url, url, published_at, metrics, engagement, per_day, score, analysis')
       .eq('company_id', est.companyId).is('hidden_at', null).order('score', { ascending: false }).limit(20),
@@ -128,7 +129,11 @@ async function cargarExternas() {
       .eq('company_id', est.companyId).order('score', { ascending: false }),
     sb.from('hashtag_runs').select('created_at, trigger, propuestas, medidos, usados_semana, aviso, error')
       .eq('company_id', est.companyId).order('created_at', { ascending: false }).limit(1),
+    sb.from('hashtag_opportunity_feed').select('id, semana, tema, formato, palabras_clave, hashtags, idea, posts_analizados, interacciones_promedio, crecimiento, confianza')
+      .eq('company_id', est.companyId).order('semana', { ascending: false }).order('posts_analizados', { ascending: false }).limit(12),
   ]);
+  // Solo el feed de la semana más reciente.
+  est.feed = (feed ?? []).filter(f => f.semana === feed[0].semana);
   est.hashtags = hashtags ?? [];
   est.hashtagRun = (corridas ?? [])[0] ?? null;
   est.fuentes = fuentes ?? [];
@@ -304,9 +309,49 @@ function columnaExterna() {
         <button class="mi-actualizar" data-accion="agregar-fuente">Agregar</button>
       </div>
       ${sugeridas.length && fuentes.length < MAX_FUENTES && !est.hashtags.length ? `<div class="mi-tile-nota">Hashtags sugeridos para tu giro: ${sugeridas.map(q => `<button class="cm-link" style="color:var(--indigo,#6D28D9);" data-accion="sugerencia" data-q="${s(q)}">+ #${s(q)}</button>`).join(' ')}</div>` : ''}` : ''}
+    ${feedOportunidades()}
     ${est.tendencias.length ? `<div class="insp-lista" style="margin-top:8px;">${est.tendencias.map(tarjetaExterna).join('')}</div>`
       : `<p class="mi-rango">${fuentes.length ? 'Sin resultados todavía: pulsa ↻ Actualizar o espera la actualización diaria.' : 'Agrega búsquedas de YouTube o cuentas de Instagram de referencia para ver qué está funcionando.'}</p>`}
     <p class="mi-tile-nota">Contenido público con más interacción de los <strong>hashtags de Instagram</strong> de tu giro (búsqueda oficial de Instagram; requiere la aprobación de Meta "Instagram Public Content Access"), de las cuentas de Instagram que elijas y, opcional, de YouTube Shorts. Instagram no da visualizaciones ni autor del contenido por hashtag. Los buscadores de Facebook y TikTok no permiten acceso a apps.</p>`;
+}
+
+// 🚀 Opportunity Feed (v74): temas del contenido destacado de los hashtags
+// medidos. Solo el resumen; los números los calcula el servidor.
+function feedOportunidades() {
+  if (!est.feed.length) {
+    return est.hashtags.length ? `<section class="feed-op"><h4 class="hash-bloque-tit">🚀 Opportunity Feed</h4>
+      <p class="mi-tile-nota">Aparece después de la siguiente medición de hashtags con Instagram (cada lunes o con ↻ en Hashtag Opportunities): la IA agrupa por tema las publicaciones destacadas.</p></section>` : '';
+  }
+  const semana = new Date(`${est.feed[0].semana}T12:00:00`).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
+  return `<section class="feed-op" aria-label="Opportunity Feed">
+    <h4 class="hash-bloque-tit">🚀 Opportunity Feed <small>semana del ${s(semana)}</small></h4>
+    <div class="feed-grid">${est.feed.map(tarjetaFeed).join('')}</div>
+    <p class="mi-tile-nota">Temas que se repiten en las publicaciones destacadas de los hashtags de tu giro. Crecimiento = velocidad de esos hashtags contra la semana anterior. Instagram no da vistas, audio ni el engagement en % por hashtag; se muestran interacciones (me gusta + comentarios).</p>
+  </section>`;
+}
+
+function tarjetaFeed(f) {
+  const abierto = est.feedAbiertos.has(f.id);
+  const dato = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
+  return `<article class="feed-card">
+    <p class="feed-kicker">🚀 Oportunidad detectada</p>
+    <h5 class="feed-tema">${s(f.tema)}</h5>
+    <dl class="hash-datos hash-datos-2">
+      ${dato('Industria', s(etiquetaGiro()))}
+      ${dato('Formato', s(f.formato))}
+      ${dato('Posts analizados', f.posts_analizados)}
+      ${dato('Interacciones prom.', compacto(f.interacciones_promedio))}
+      ${dato('Crecimiento', f.crecimiento != null ? `<span class="${f.crecimiento >= 0 ? 'hash-sube' : 'hash-baja-txt'}">${pct(f.crecimiento)}</span>` : '<small>Sin semana anterior</small>')}
+      ${dato('Confianza', s(f.confianza))}
+    </dl>
+    <button class="btn-auto feed-explorar" data-accion="feed-explorar" data-id="${f.id}" aria-expanded="${abierto}">${abierto ? 'Ocultar' : '🔎 Explorar tendencia'}</button>
+    ${abierto ? `<div class="hash-detalle">
+      ${f.idea ? `<p><strong>Idea para ti:</strong> ${s(f.idea)}</p>` : ''}
+      ${f.palabras_clave?.length ? `<p><strong>Palabras clave:</strong> ${f.palabras_clave.map(s).join(' · ')}</p>` : ''}
+      ${f.hashtags?.length ? `<p><strong>Hashtags:</strong> ${f.hashtags.map(h => `<a href="https://www.instagram.com/explore/tags/${encodeURIComponent(h)}/" target="_blank" rel="noopener noreferrer">#${s(h)}</a>`).join(' ')}</p>` : ''}
+      <p class="mi-tile-nota">Confianza: Alta con 15 o más publicaciones del tema, Media con 6 o más, Baja con menos.</p>
+    </div>` : ''}
+  </article>`;
 }
 
 function tarjetaExterna(t) {
@@ -666,6 +711,12 @@ async function manejarClic(e) {
   if (accion === 'cambiar-giro') { est.editandoGiro = true; est.giroBorrador = null; pintar(); return; }
   if (accion === 'cancelar-giro') { est.editandoGiro = false; est.giroBorrador = null; pintar(); return; }
   if (accion === 'guardar-giro-otro') { await guardarGiroOtro(b.closest('.giro-editor')); return; }
+  if (accion === 'feed-explorar') {
+    const id = Number(b.dataset.id);
+    est.feedAbiertos.has(id) ? est.feedAbiertos.delete(id) : est.feedAbiertos.add(id);
+    pintar();
+    return;
+  }
   if (accion === 'hash-bloque') {
     est.bloquesAbiertos.has(b.dataset.bloque) ? est.bloquesAbiertos.delete(b.dataset.bloque) : est.bloquesAbiertos.add(b.dataset.bloque);
     pintar();

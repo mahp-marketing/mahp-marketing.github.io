@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-13 — Producto: Opportunity Feed de hashtags, fase 2 (v74)
+
+- Al medir los hashtags, las publicaciones destacadas que ya entrega Instagram se mandan a la IA (en memoria, sin @, enlaces ni repetidas; hasta 80) para agruparlas por **tema**; la IA solo da tema, palabras clave e idea. El código calcula formato dominante, hashtags del tema, publicaciones analizadas, interacciones promedio, crecimiento (velocidad promedio de los hashtags de donde salieron) y confianza (Alta ≥ 15 publicaciones, Media ≥ 6).
+- Se guarda solo el resumen en `hashtag_opportunity_feed` (decisión del PO): nunca textos, cuentas ni enlaces de terceros. Sin gasto extra de cupo de Instagram; una llamada de IA más por corrida con mediciones nuevas.
+- En Tendencias externas aparecen las tarjetas «🚀 Oportunidad detectada» con «🔎 Explorar tendencia» (idea, palabras clave y hashtags que abren la página pública del hashtag en Instagram). v73 lo usa otra sesión.
+
+---
+
 ## 2026-12-13 — Producto: Hashtag Opportunities + Early Trend Detector, fase 1 (v72)
 
 - PO: buscar oportunidades, no popularidad. Decisiones: Opportunity Score **35 % compatibilidad + 30 % crecimiento + 20 % engagement + 15 % competencia inversa** (sin geografía aparte: si el hashtag nombra la ciudad o el estado suma +10 a la compatibilidad), panel con 4 bloques, feed solo con resumen (fase 2) y análisis solo para el giro de la empresa.

@@ -89,3 +89,10 @@ Fases: 1 detector + 4 bloques (v72, hecha) · 2 Opportunity Feed (temas, formato
 3. **Competencia** 0–100 = 50 % volumen (nuevas en 24 h / 50) + 50 % barrera (cuartil bajo de interacciones de las destacadas, log, 20 000 = 100). Niveles 20/35/60/80. Extrema → etiqueta Saturado o Sobreutilizado.
 4. **Detector**: compatibilidad > 75, velocidad > 30, competencia < 50, engagement > promedio de los hashtags medidos de la corrida (≥ 3). Confianza Alta = los dos crecimientos + ≥ 20 destacadas + ≥ 3 semanas; Media = ≥ 9 destacadas; Baja el resto. Pone la etiqueta 🚀 emergente (sobre acelerada/constante, nunca sobre rendimiento comprobado), guarda `hashtag_emerging_alerts` y notifica a administrador y director solo las nuevas en 4 semanas.
 5. **Bloques**: Oportunidades (≥ 65 y no saturado) · Emergentes (detector) · Recomendados (score del §7 por grupo, sin saturados) · Saturados (< 50 o competencia Extrema), 5 por bloque con «Ver los N».
+
+## 10. v74 — Opportunity Feed (fase 2)
+
+1. Entrada: las destacadas (`top_media`) de los hashtags medidos en la corrida; sin consultas extra a Meta. Se quitan @, enlaces y textos repetidos; máximo 80, las de más interacciones.
+2. IA (`SISTEMA_FEED`): 2–6 temas relacionados con el giro, cada uno con ≥ 3 publicaciones (índices), palabras clave e idea; sin cifras ni nombres de cuentas (se validan).
+3. Código: formato dominante (`media_type`), hashtags del tema (≥ 2 publicaciones o medidos), interacciones promedio, crecimiento = velocidad promedio de los hashtags de origen, confianza Alta ≥ 15 / Media ≥ 6 / Baja.
+4. Se guarda solo el resumen por empresa y semana (`hashtag_opportunity_feed`); si una corrida no mide nada nuevo se conserva el anterior. Audio, vistas y engagement % no existen en la API oficial.
