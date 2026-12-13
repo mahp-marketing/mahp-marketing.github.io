@@ -18,13 +18,16 @@ const MAX_BYTES_ADJUNTO = 25 * 1024 * 1024;
 const ACEPTA = 'image/*,video/*,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip';
 const tipoDeArchivo = f => f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : f.type.startsWith('audio/') ? 'audio' : 'file';
 const ICONO_TIPO = { image: '🖼️', video: '🎬', audio: '🎤', file: '📄' };
+// Contactos de prueba: los que tienen esta etiqueta. El modo prueba solo les envía a ellos.
+const ETIQUETA_PRUEBA = 'prueba';
+const esDePrueba = c => (c.customer?.tags ?? []).includes(ETIQUETA_PRUEBA);
 const tamanoLegible = b => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 
 const est = {
   supabase: null, companyId: null, cont: null, rol: null,
   contactos: [], envios: [], filtro: { texto: '', red: '', tag: '', ventana: false, sigue: false }, mostrar: POR_PAGINA,
   // La promoción en curso sobrevive a los repintados (filtros, etiquetas).
-  promo: { abierta: false, mensaje: '', adjuntos: [] },
+  promo: { abierta: false, mensaje: '', adjuntos: [], prueba: false },
 };
 const puedePromover = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
 
@@ -151,9 +154,23 @@ function fila(c) {
     <td>${sigue}</td>
     <td>${s(hace(c.last_inbound_at))}${abierta(c) ? ' <span class="badge badge-green" title="Puede recibir una promoción ahora">24 h</span>' : ''}</td>
     <td><div class="ct-tags">${tags.map(t => `<span class="ct-tag">${s(t)}<button class="cm-link" data-accion="quitar-tag" data-cliente="${c.customer?.id}" data-tag="${s(t)}" aria-label="Quitar etiqueta ${s(t)}">✕</button></span>`).join('')}
-      ${c.customer ? `<button class="cm-link" style="color:var(--indigo,#6D28D9);" data-accion="agregar-tag" data-cliente="${c.customer.id}">+ etiqueta</button>` : ''}</div></td>
+      ${c.customer ? `<button class="cm-link" style="color:var(--indigo,#6D28D9);" data-accion="agregar-tag" data-cliente="${c.customer.id}">+ etiqueta</button>` : ''}
+      ${c.customer && puedePromover() && !esDePrueba(c) ? `<button class="cm-link ct-marcar-prueba" data-accion="marcar-prueba" data-cliente="${c.customer.id}" title="Recibirá las promociones de prueba">🧪 Prueba</button>` : ''}</div></td>
     <td>${c.customer ? `<label class="cm-control" title="Si la persona pidió no recibir promociones"><input type="checkbox" data-optout="${c.customer.id}" ${c.customer.promo_opt_out ? 'checked' : ''}> No enviar</label>` : ''}</td>
   </tr>`;
+}
+
+function panelPrueba() {
+  const pruebas = est.contactos.filter(esDePrueba);
+  const listos = pruebas.filter(c => abierta(c) && !c.customer?.promo_opt_out).length;
+  return `<div class="ct-prueba ${est.promo.prueba ? 'activa' : ''}">
+    <label class="cm-control"><input type="checkbox" data-promo="prueba" ${est.promo.prueba ? 'checked' : ''}> <strong>🧪 Modo prueba:</strong> enviar solo a mis contactos de prueba</label>
+    ${est.promo.prueba ? `<div class="ct-prueba-lista">${pruebas.length
+      ? pruebas.map(c => `<span class="ct-adj">${RED[c.channel]?.[0] ?? ''} ${s(nombre(c))} ${abierta(c) ? '<span class="badge badge-green" title="Puede recibir la prueba ahora">24 h</span>' : '<span class="badge badge-slate" title="Debe escribirte primero">sin ventana</span>'}
+          <button type="button" class="cm-link" data-accion="quitar-prueba" data-cliente="${c.customer.id}" aria-label="Quitar de prueba">✕</button></span>`).join('')
+      : '<span class="mi-tile-nota">Aún no tienes contactos de prueba. Pulsa «🧪 Prueba» en la fila de un contacto de abajo.</span>'}</div>
+      <p class="mi-tile-nota" style="margin:4px 0 0;">${pruebas.length ? `${listos} de ${pruebas.length} pueden recibirla ahora. ` : ''}Por la regla de Meta, cada contacto de prueba debe escribirte primero (vale 24 h). Las pruebas no activan la espera de 10 minutos.</p>` : ''}
+  </div>`;
 }
 
 function panelPromocion(abiertos) {
@@ -163,6 +180,7 @@ function panelPromocion(abiertos) {
       <summary><h3 style="margin:0;">📣 Enviar promoción <span class="mi-sub">· a quienes escribieron en las últimas 24 h (${abiertos})</span></h3></summary>
       <div style="margin-top:8px;">
         <p class="mi-tile-nota" style="margin:0 0 6px;">Regla de Meta: solo se puede escribir a quien te escribió en las últimas 24 horas. Para llegar a todos tus contactos usa un anuncio con el público "personas que enviaron un mensaje" en el Administrador de anuncios. Se usan los filtros de red y etiqueta de abajo; no se envía a quien marcó "No enviar".</p>
+        ${panelPrueba()}
         <textarea id="ct-mensaje" rows="3" maxlength="1000" placeholder="Escribe la promoción… (opcional si adjuntas archivos)" style="margin:0 0 6px;">${s(est.promo.mensaje)}</textarea>
         <div class="ct-adjuntos">
           <button type="button" class="ct-adjuntar" data-accion="adjuntar" ${est.promo.adjuntos.length >= MAX_ADJUNTOS ? 'disabled' : ''}>📎 Adjuntar imagen, video, audio o archivo</button>
@@ -172,12 +190,12 @@ function panelPromocion(abiertos) {
         </div>
         <div class="mi-filtros" style="margin:0;">
           <button class="mi-actualizar" data-accion="contar">¿A cuántos llegará?</button>
-          <span id="ct-conteo" class="mi-tile-nota">${f.red || f.tag ? `Filtros: ${[f.red && RED[f.red][1], f.tag && `#${f.tag}`].filter(Boolean).map(s).join(' · ')}` : 'Sin filtros: todas las redes y etiquetas'}</span>
-          <button class="btn-auto" style="width:auto; margin:0 0 0 auto;" data-accion="enviar">Enviar promoción</button>
+          <span id="ct-conteo" class="mi-tile-nota">${est.promo.prueba ? `Solo contactos de prueba${f.red ? ` · ${s(RED[f.red][1])}` : ''}` : f.red || f.tag ? `Filtros: ${[f.red && RED[f.red][1], f.tag && `#${f.tag}`].filter(Boolean).map(s).join(' · ')}` : 'Sin filtros: todas las redes y etiquetas'}</span>
+          <button class="btn-auto ${est.promo.prueba ? 'ct-btn-prueba' : ''}" style="width:auto; margin:0 0 0 auto;" data-accion="enviar">${est.promo.prueba ? '🧪 Enviar prueba' : 'Enviar promoción'}</button>
         </div>
         ${est.envios.length ? `<div class="mi-tile-titulo" style="margin-top:10px;">Envíos recientes</div>
           <div style="display:grid; gap:4px; margin-top:4px;">${est.envios.map(e => `<div class="ct-envio"><span>${s(new Date(e.created_at).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span>
-            <span>${e.sent}/${e.total} enviados${e.failed ? ` · ${e.failed} fallidos` : ''}</span><span class="mi-tile-nota" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${s(e.message.slice(0, 80))}</span></div>`).join('')}</div>` : ''}
+            <span>${e.filters?.prueba ? '🧪 Prueba · ' : ''}${e.sent}/${e.total} enviados${e.failed ? ` · ${e.failed} fallidos` : ''}</span><span class="mi-tile-nota" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${s(e.message.slice(0, 80))}</span></div>`).join('')}</div>` : ''}
       </div>
     </details>`;
 }
@@ -185,6 +203,7 @@ function panelPromocion(abiertos) {
 // ── Eventos ──────────────────────────────────────────────────────
 async function manejarCambio(e) {
   const t = e.target;
+  if (t.dataset.promo === 'prueba') { est.promo.prueba = t.checked; est.promo.abierta = true; pintar(); return; }
   if (t.dataset.filtro) {
     est.filtro[t.dataset.filtro] = t.type === 'checkbox' ? t.checked : t.value;
     est.mostrar = POR_PAGINA;
@@ -208,6 +227,7 @@ async function manejarClic(e) {
   if (accion === 'mas') { est.mostrar += POR_PAGINA; pintarLista(); return; }
   if (accion === 'csv') { descargarCsv(); return; }
   if (accion === 'adjuntar') { elegirAdjuntos(); return; }
+  if (accion === 'marcar-prueba' || accion === 'quitar-prueba') { await marcarPrueba(Number(btn.dataset.cliente), accion === 'marcar-prueba'); return; }
   if (accion === 'quitar-adj') { est.promo.adjuntos.splice(Number(btn.dataset.i), 1); pintar(); return; }
   btn.disabled = true;
   try {
@@ -219,6 +239,18 @@ async function manejarClic(e) {
   } finally {
     if (btn.isConnected) btn.disabled = false;
   }
+}
+
+async function marcarPrueba(clienteId, activar) {
+  const c = est.contactos.find(x => x.customer?.id === clienteId);
+  if (!c) return;
+  const tags = (c.customer.tags ?? []).filter(t => t !== ETIQUETA_PRUEBA);
+  if (activar) tags.push(ETIQUETA_PRUEBA);
+  const { error } = await est.supabase.from('customers').update({ tags }).eq('id', clienteId).eq('company_id', est.companyId);
+  if (error) { showToast(error.message, 'error'); return; }
+  est.contactos.filter(x => x.customer?.id === clienteId).forEach(x => { x.customer.tags = tags; });
+  showToast(activar ? `🧪 ${nombre(c)} recibirá las promociones de prueba` : `${nombre(c)} ya no es contacto de prueba`);
+  pintar();
 }
 
 async function cambiarTags(clienteId, quitar) {
@@ -248,7 +280,9 @@ async function invocar(body) {
   return data;
 }
 
-const filtrosEnvio = () => ({ channel: est.filtro.red || null, tag: est.filtro.tag || null });
+const filtrosEnvio = () => est.promo.prueba
+  ? { channel: est.filtro.red || null, tag: null, prueba: true }
+  : { channel: est.filtro.red || null, tag: est.filtro.tag || null };
 
 function elegirAdjuntos() {
   const i = document.createElement('input');
@@ -293,10 +327,17 @@ async function enviar() {
   if (texto.length < 2 && !n) { showToast('Escribe el mensaje o adjunta un archivo', 'error'); return; }
   const r = await contar();
   if (!r) return;
-  if (!r.total) { showToast('Nadie ha escrito en las últimas 24 horas con esos filtros.', 'error'); return; }
+  if (!r.total) {
+    showToast(est.promo.prueba
+      ? 'Ningún contacto de prueba te ha escrito en las últimas 24 horas. Pídeles que manden un mensaje a tu página o cuenta.'
+      : 'Nadie ha escrito en las últimas 24 horas con esos filtros.', 'error');
+    return;
+  }
   if (r.excede) { showToast(`Son más de ${r.limite} contactos${n ? ' para un envío con archivos' : ''}. Usa un filtro (red o etiqueta)${n ? ' o manda menos archivos' : ''}.`, 'error'); return; }
   const que = [texto && 'el mensaje', n && `${n} archivo(s)`].filter(Boolean).join(' y ');
-  if (!(await showConfirm(`Se enviará ${que} a ${r.total} contacto(s) que escribieron en las últimas 24 horas. ¿Enviar?`))) return;
+  if (!(await showConfirm(est.promo.prueba
+    ? `🧪 PRUEBA: se enviará ${que} solo a ${r.total} contacto(s) de prueba. ¿Enviar?`
+    : `Se enviará ${que} a ${r.total} contacto(s) que escribieron en las últimas 24 horas. ¿Enviar?`))) return;
   let adjuntos = [];
   try {
     if (n) { showToast('Subiendo archivos…'); adjuntos = await subirAdjuntos(); }
@@ -305,8 +346,13 @@ async function enviar() {
   const res = await invocar({ action: 'enviar', message: texto, adjuntos, ...filtrosEnvio() });
   if (!res) return;
   const avisoArchivos = res.archivos_fallidos ? ` · ${res.archivos_fallidos} archivo(s) no llegaron (revisa tipo y tamaño)` : '';
-  showToast(`Promoción enviada a ${res.enviados} de ${res.total}${res.fallidos ? ` (${res.fallidos} no se pudieron enviar)` : ''}${avisoArchivos}`, res.fallidos || res.archivos_fallidos ? 'error' : 'ok');
-  est.promo = { abierta: true, mensaje: '', adjuntos: [] };
+  const prueba = est.promo.prueba;
+  showToast(`${prueba ? '🧪 Prueba enviada' : 'Promoción enviada'} a ${res.enviados} de ${res.total}${res.fallidos ? ` (${res.fallidos} no se pudieron enviar)` : ''}${avisoArchivos}`, res.fallidos || res.archivos_fallidos ? 'error' : 'ok');
+  // Tras una prueba se conservan el texto y los archivos para mandar la promoción real.
+  if (prueba) {
+    est.promo.prueba = false;
+    showToast('Revisa cómo llegó. El modo prueba se desactivó y el texto y los archivos siguen listos: si te gusta, pulsa «Enviar promoción» para mandarla a todos.');
+  } else est.promo = { abierta: true, mensaje: '', adjuntos: [], prueba: false };
   await cargar();
 }
 

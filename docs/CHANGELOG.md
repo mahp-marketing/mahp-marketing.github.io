@@ -10,6 +10,13 @@
 
 ---
 
+## 2026-12-13 — Producto: modo prueba para promociones
+
+- Cada fila del directorio trae «🧪 Prueba» para marcar contactos de confianza (por dentro, etiqueta `prueba`).
+- «Enviar promoción» trae «🧪 Modo prueba»: lista los contactos de prueba con su ventana de 24 h y envía solo a ellos («🧪 Enviar prueba», botón ámbar).
+- `promociones` acepta `prueba: true` en `contar` y `enviar`: fuerza la etiqueta `prueba`, no cuenta ni espera los 10 minutos entre envíos reales, y queda como `promocion_prueba` en audit_log y con `filters.prueba` en el historial («🧪 Prueba»).
+- Tras la prueba se conservan el texto y los archivos y se apaga el modo prueba para mandar la real.
+
 ## 2026-12-13 — Producto: ✨ Analizar marca, RFC-006 fase 1 (v73)
 
 - Nuevo **RFC-006 "MAHP Intelligence OS"**: análisis de la visión del PO (5 módulos + Knowledge Graph + memoria + motor predictivo) contra lo que ya existe, riesgos y 8 fases. Decisiones del PO: nivel de evidencia en lugar de "Confianza %", empezar por Analizar marca, conocimiento entre empresas solo agregado y anónimo, y pestaña "🧠 Inteligencia" solo para administrador y director. El Módulo 4 lo lleva otra sesión (v72).

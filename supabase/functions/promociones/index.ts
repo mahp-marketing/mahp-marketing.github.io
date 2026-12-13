@@ -14,6 +14,8 @@
 //                Admin, director o super_admin. Queda en audit_log.
 //   - 'perfiles' → completa usuario/seguidores de contactos que aún no
 //                tienen perfil (hasta 60 por llamada).
+// Modo prueba ({ prueba: true }, en contar y enviar): solo a contactos con la
+// etiqueta "prueba"; no cuenta para la espera de 10 minutos entre envíos.
 // Reglas: se excluye a quien pidió no recibir promociones (promo_opt_out),
 // máximo 200 destinatarios por envío y un envío cada 10 minutos.
 // deno-lint-ignore-file no-explicit-any
@@ -60,6 +62,9 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const ETIQUETA_PRUEBA = 'prueba';
+const esPrueba = (body: any) => body?.prueba === true;
+
 async function elegibles(svc: SupabaseClient, companyId: number, body: any) {
   const desde = new Date(Date.now() - VENTANA_MS).toISOString();
   let q = svc.from('customer_identities')
@@ -67,7 +72,8 @@ async function elegibles(svc: SupabaseClient, companyId: number, body: any) {
     .eq('company_id', companyId).gte('last_inbound_at', desde).eq('customer.promo_opt_out', false)
     .order('last_inbound_at', { ascending: false }).limit(MAX_DESTINATARIOS + 1);
   if (['facebook', 'instagram'].includes(body.channel)) q = q.eq('channel', body.channel);
-  if (typeof body.tag === 'string' && body.tag.trim()) q = q.contains('customer.tags', [body.tag.trim()]);
+  if (esPrueba(body)) q = q.contains('customer.tags', [ETIQUETA_PRUEBA]);
+  else if (typeof body.tag === 'string' && body.tag.trim()) q = q.contains('customer.tags', [body.tag.trim()]);
   const { data, error } = await q;
   if (error) throw new Error(error.message);
   return data ?? [];
@@ -89,13 +95,19 @@ async function enviar(svc: SupabaseClient, companyId: number, userId: string, bo
   }
   if (!adjuntos.length && mensaje.length < 2) return json({ error: 'Escribe el mensaje o adjunta al menos un archivo.' }, 400);
   if (mensaje.length > 1000) return json({ error: 'El mensaje debe tener máximo 1000 caracteres.' }, 400);
-  const { data: ultimo } = await svc.from('promo_broadcasts').select('created_at')
-    .eq('company_id', companyId).order('created_at', { ascending: false }).limit(1).maybeSingle();
-  if (ultimo && Date.now() - Date.parse(ultimo.created_at) < ESPERA_ENVIO_MS) {
+  // La espera de 10 minutos solo aplica entre envíos reales (las pruebas no cuentan ni esperan).
+  const { data: recientes } = await svc.from('promo_broadcasts').select('created_at, filters')
+    .eq('company_id', companyId).order('created_at', { ascending: false }).limit(20);
+  const ultimo = (recientes ?? []).find((b: any) => b.filters?.prueba !== true);
+  if (!esPrueba(body) && ultimo && Date.now() - Date.parse(ultimo.created_at) < ESPERA_ENVIO_MS) {
     return json({ error: 'Ya se envió una promoción hace menos de 10 minutos. Espera un momento.' }, 429);
   }
   const lista = await elegibles(svc, companyId, body);
-  if (!lista.length) return json({ error: 'Nadie ha escrito en las últimas 24 horas con esos filtros.' }, 409);
+  if (!lista.length) {
+    return json({ error: esPrueba(body)
+      ? 'Ningún contacto de prueba te ha escrito en las últimas 24 horas. Pídeles que manden un mensaje a tu página o cuenta y vuelve a intentar.'
+      : 'Nadie ha escrito en las últimas 24 horas con esos filtros.' }, 409);
+  }
   const limite = limiteDestinatarios(adjuntos.length);
   if (lista.length > limite) {
     return json({ error: `Son más de ${limite} contactos${adjuntos.length ? ` para un envío con ${adjuntos.length} archivo(s)` : ''}. Usa un filtro (red o etiqueta)${adjuntos.length ? ' o manda menos archivos' : ''}.` }, 400);
@@ -108,7 +120,7 @@ async function enviar(svc: SupabaseClient, companyId: number, userId: string, bo
   const { data: envio, error: errEnvio } = await svc.from('promo_broadcasts').insert({
     company_id: companyId, created_by: userId, total: lista.length,
     message: mensaje || `📎 ${adjuntos.length} archivo(s)`,
-    filters: { channel: body.channel ?? null, tag: body.tag ?? null, adjuntos: adjuntos.map((a) => ({ ruta: a.ruta, tipo: a.tipo })) },
+    filters: { channel: body.channel ?? null, tag: esPrueba(body) ? ETIQUETA_PRUEBA : body.tag ?? null, prueba: esPrueba(body), adjuntos: adjuntos.map((a) => ({ ruta: a.ruta, tipo: a.tipo })) },
   }).select('id').single();
   if (errEnvio) return json({ error: `No se pudo registrar el envío: ${errEnvio.message}` }, 500);
 
@@ -158,7 +170,7 @@ async function enviar(svc: SupabaseClient, companyId: number, userId: string, bo
     sent: enviados, failed: fallidos, status: 'terminado', finished_at: new Date().toISOString(),
   }).eq('id', envio.id);
   await svc.from('audit_log').insert({
-    actor_id: userId, company_id: companyId, action: 'promocion_enviada', target_type: 'promo_broadcast',
+    actor_id: userId, company_id: companyId, action: esPrueba(body) ? 'promocion_prueba' : 'promocion_enviada', target_type: 'promo_broadcast',
     target_id: String(envio.id), details: { total: lista.length, enviados, fallidos, archivos: adjuntos.length, archivos_fallidos: archivosFallidos, filtros: { channel: body.channel ?? null, tag: body.tag ?? null } },
   });
   return json({ ok: true, total: lista.length, enviados, fallidos, archivos_fallidos: archivosFallidos });

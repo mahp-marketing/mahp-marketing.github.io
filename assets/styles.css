@@ -4085,3 +4085,10 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 .feed-tema { margin: 0; font-size: 15px; }
 .feed-explorar { justify-self: start; width: auto; margin: 2px 0 0; padding: 5px 12px; font-size: 12px; }
 .feed-card .hash-detalle a { color: var(--indigo-dark); }
+/* Modo prueba de promociones */
+.ct-prueba { margin: 0 0 8px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 10px; }
+.ct-prueba.activa { border: 1px solid #F59E0B; background: #FFFBEB; }
+.ct-prueba-lista { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ct-btn-prueba, .ct-btn-prueba:hover { background: #D97706 !important; }
+.ct-marcar-prueba { color: #B45309 !important; }
+
