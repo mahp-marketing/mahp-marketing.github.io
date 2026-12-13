@@ -20,6 +20,11 @@
 
 ---
 
+## 2026-12-13 — Producto: los desplegables se ven como botones de MAHP
+
+- Pedido del PO: todo lo que despliega una función (Enviar promoción, Directorio, informes, detalles…) ahora tiene un recuadro violeta claro con borde, sombra y efecto al pasar el mouse, y el botón «Mostrar ▾ / Ocultar ▴» en violeta MAHP. Abierto, el borde queda violeta.
+- Una sola regla global en `assets/styles.css` (`details > summary`), con una variante compacta para tarjetas y vistas chicas.
+
 ## 2026-12-13 — Producto: pestaña «No contestados» en Social Hub
 
 - Nueva pestaña **⏳ No contestados** junto a Facebook e Instagram. Junta ambas redes y muestra las conversaciones cuyo último mensaje es del cliente, incluso las marcadas como resueltas (decisión del PO); si respondió la IA o el equipo, ya cuenta como contestada. Abrir una conversación no la quita de la lista. Respeta el filtro de 20 días y el botón «Ver antiguas».

@@ -2794,13 +2794,23 @@ a.volver-link:hover { color: #fff; background: rgba(255,255,255,.08); }
    Cada <details> muestra en su título un botón "Mostrar ▾ / Ocultar ▴"
    en lugar del triángulo del navegador. Todo el título es clicable y
    se abre con teclado (Enter/Espacio). La landing usa otra hoja. */
+/* PO 2026-12-13: todo lo que despliega una función se ve como un botón con el
+   color de MAHP: recuadro violeta claro, borde y botón "Mostrar/Ocultar" violeta. */
 details > summary {
   list-style: none;
   display: flex;
   align-items: center;
   gap: 10px;
   cursor: pointer;
+  padding: 10px 14px;
+  border: 1px solid #DDD6FE;
+  border-radius: 12px;
+  background: var(--indigo-light, #F5F3FF);
+  box-shadow: 0 1px 2px rgba(109, 40, 217, .08);
+  transition: background .15s, border-color .15s, box-shadow .15s;
 }
+details > summary:hover { background: #EDE9FE; border-color: var(--indigo, #7C3AED); box-shadow: 0 2px 8px rgba(109, 40, 217, .15); }
+details[open] > summary { border-color: var(--indigo, #7C3AED); margin-bottom: 10px; }
 details > summary::-webkit-details-marker { display: none; }
 details > summary::after {
   content: 'Mostrar ▾';
@@ -2809,16 +2819,22 @@ details > summary::after {
   font-size: 12px;
   font-weight: 600;
   line-height: 1;
-  padding: 6px 12px;
+  padding: 7px 14px;
   border-radius: 999px;
-  border: 0.5px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-secondary);
+  border: 0;
+  background: var(--indigo, #7C3AED);
+  color: #fff;
   white-space: nowrap;
 }
-details[open] > summary::after { content: 'Ocultar ▴'; }
-details > summary:hover::after { border-color: var(--indigo, #6D28D9); color: var(--indigo, #6D28D9); }
-details > summary:focus-visible { outline: 2px solid var(--indigo, #6D28D9); outline-offset: 2px; border-radius: 6px; }
+details[open] > summary::after { content: 'Ocultar ▴'; background: var(--indigo-dark, #6D28D9); }
+details > summary:hover::after { background: var(--indigo-dark, #6D28D9); }
+details > summary:focus-visible { outline: 2px solid var(--indigo, #6D28D9); outline-offset: 2px; }
+/* Desplegables chicos (dentro de tarjetas y vistas compactas): mismo estilo, más compacto. */
+.med-card details > summary, .pred details > summary, .pred-estrella details > summary,
+.opi-metricas > summary, .med-det > summary, .cx-pasos > summary, .cia-fuentes > summary {
+  padding: 6px 10px; border-radius: 10px; font-size: 13px;
+}
+.med-card details > summary::after, .pred details > summary::after, .pred-estrella details > summary::after { padding: 5px 10px; font-size: 11px; }
 /* Contenido de Instagram: el botón "Contenido maestro" va antes del de desplegar. */
 .mi-tabla-sum .mi-maestro { margin-left: auto !important; }
 .mi-tabla-sum::after { margin-left: 0; }
