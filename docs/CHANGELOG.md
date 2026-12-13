@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-13 — Producto: motor predictivo de hashtags a 7, 30 y 90 días, fase 3 (v75)
+
+- La probabilidad de crecimiento de cada hashtag medido se calcula a **7, 30 y 90 días** (antes solo 30). 7 y 30 días necesitan 4 semanas de historia; 90 días, 12. Confianza por semanas de historia (7/30: Media ≥ 6, Alta ≥ 8; 90: Media ≥ 16, Alta ≥ 24).
+- Cada predicción se guarda por hashtag, semana y horizonte en `hashtag_growth_predictions` (nueva columna `horizonte_dias`, llave `(tag, semana, horizonte_dias)`) y el cron la cierra con la medición real para medir su precisión. La historia que se lee sube de 10 a 26 semanas.
+- En el panel: «🔮 Probabilidad de crecimiento: 7 días X % · 30 días Y % · 90 días n/12 sem.».
+
+---
+
 ## 2026-12-13 — Producto: Opportunity Feed de hashtags, fase 2 (v74)
 
 - Al medir los hashtags, las publicaciones destacadas que ya entrega Instagram se mandan a la IA (en memoria, sin @, enlaces ni repetidas; hasta 80) para agruparlas por **tema**; la IA solo da tema, palabras clave e idea. El código calcula formato dominante, hashtags del tema, publicaciones analizadas, interacciones promedio, crecimiento (velocidad promedio de los hashtags de donde salieron) y confianza (Alta ≥ 15 publicaciones, Media ≥ 6).

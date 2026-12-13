@@ -96,3 +96,7 @@ Fases: 1 detector + 4 bloques (v72, hecha) · 2 Opportunity Feed (temas, formato
 2. IA (`SISTEMA_FEED`): 2–6 temas relacionados con el giro, cada uno con ≥ 3 publicaciones (índices), palabras clave e idea; sin cifras ni nombres de cuentas (se validan).
 3. Código: formato dominante (`media_type`), hashtags del tema (≥ 2 publicaciones o medidos), interacciones promedio, crecimiento = velocidad promedio de los hashtags de origen, confianza Alta ≥ 15 / Media ≥ 6 / Baja.
 4. Se guarda solo el resumen por empresa y semana (`hashtag_opportunity_feed`); si una corrida no mide nada nuevo se conserva el anterior. Audio, vistas y engagement % no existen en la API oficial.
+
+## 11. v75 — Motor predictivo a 7, 30 y 90 días (fase 3)
+
+Mismo modelo del §8.5 (paseo aleatorio con deriva encogida n/(n+3), volatilidad con piso 0.15, tope 5–95 %), con el horizonte en semanas (7/7, 30/7, 90/7). Mínimo de historia: 4 semanas para 7 y 30 días, 12 para 90. Confianza: 7 y 30 días Media ≥ 6 y Alta ≥ 8 semanas; 90 días Media ≥ 16 y Alta ≥ 24. Una predicción por hashtag, semana y horizonte en `hashtag_growth_predictions`; `resolverPredicciones` las cierra con la primera medición desde su horizonte. Con la medición semanal, la de 90 días aparece a partir de marzo de 2027 para los hashtags que se sigan midiendo.

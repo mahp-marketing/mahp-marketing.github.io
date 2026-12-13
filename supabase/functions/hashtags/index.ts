@@ -32,7 +32,7 @@ import { escaparDatos, estimarTokens } from '../_shared/ai/context.ts';
 import { calcularIndices, normalizarAjustes } from '../_shared/ai/contenido.ts';
 import {
   type Afinidad, type Coocurrente, crecimiento, crecimientoPublicaciones, detectarEmergente, elegirParaMedir, ESQUEMA_HASHTAGS, type Evidencia, evidenciaPropia, evidenciaRed, type Grupo,
-  type GrupoIA, GRUPOS_IA, hashtagsVirales, HORIZONTE_DIAS, MAX_SEGUIMIENTO, type Medicion, medir, MIN_USOS_APRENDIZAJE, normalizarTag,
+  type GrupoIA, GRUPOS_IA, hashtagsVirales, HORIZONTES, MAX_SEGUIMIENTO, type Medicion, medir, MIN_USOS_APRENDIZAJE, normalizarTag,
   prediccionCrecimiento, type Propuesta, recomendar, rendimientoIndustria, SISTEMA_HASHTAGS, subidasSeguidas, validarPropuesta,
   VIGENCIA_MEDICION_DIAS, VIGENCIA_MEDICION_HORAS,
 } from '../_shared/ai/hashtags.ts';
@@ -335,7 +335,7 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
   const [{ data: medidas }, { data: historia }] = await Promise.all([
     svc.from('hashtag_metrics').select('*').in('tag', tags).gte('measured_at', hace7).is('error', null),
     svc.from('hashtag_metrics_history').select('tag, semana, mediana_interacciones, nuevas_24h').in('tag', tags)
-      .lte('semana', semana).gte('semana', lunesDe(-70)).order('semana', { ascending: true }),
+      .lte('semana', semana).gte('semana', lunesDe(-182)).order('semana', { ascending: true }),
   ]);
   // Serie semanal (más vieja primero) y la semana anterior más reciente.
   const serie = new Map<string, number[]>();
@@ -355,7 +355,7 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
     mediana_recientes: m.mediana_recientes == null ? null : Number(m.mediana_recientes), recientes_n: m.recientes_n ?? 0,
   } as Medicion]));
   const predicciones: any[] = [];
-  const horizonte = new Date(Date.parse(`${fechaMx()}T12:00:00Z`) + HORIZONTE_DIAS * 86_400_000).toISOString().slice(0, 10);
+  const horizonteDe = (dias: number) => new Date(Date.parse(`${fechaMx()}T12:00:00Z`) + dias * 86_400_000).toISOString().slice(0, 10);
   const ahora = new Date().toISOString();
   const recs = propuestas.map((p) => {
     const m = porTag.get(p.tag) ?? null;
@@ -381,8 +381,13 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
       alertas.push({ company_id: companyId, tag: rec.tag, semana, compatibilidad: ev.compatibilidad_op ?? rec.compatibilidad, velocidad: rec.velocidad,
         competencia: rec.competencia, competencia_pts: rec.competencia_pts, engagement: rec.engagement_reciente, oportunidad: rec.oportunidad, confianza: det.confianza });
     }
-    const pred = rec.medido ? prediccionCrecimiento(s) : null;
-    if (pred) predicciones.push({ tag: p.tag, semana, prob: pred.prob, confianza: pred.confianza, semanas: pred.semanas, base_mediana: s[s.length - 1], horizonte });
+    // Motor predictivo (v75): 7, 30 y 90 días; cada predicción se guarda para medir su precisión.
+    const preds = Object.fromEntries(HORIZONTES.map((dias) => [dias, rec.medido ? prediccionCrecimiento(s, dias) : null]));
+    for (const dias of HORIZONTES) {
+      const pr = preds[dias];
+      if (pr) predicciones.push({ tag: p.tag, semana, horizonte_dias: dias, prob: pr.prob, confianza: pr.confianza, semanas: pr.semanas, base_mediana: s[s.length - 1], horizonte: horizonteDe(dias) });
+    }
+    const pred = preds[30];
     return {
       company_id: companyId, tag: rec.tag, grupo: rec.grupo, capa: CAPA_DE[rec.grupo], motivo: rec.motivo,
       relevancia: rec.compatibilidad, compatibilidad: rec.compatibilidad, popularidad: rec.popularidad, tendencia: rec.tendencia,
@@ -390,6 +395,7 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
       score: rec.score, categoria: rec.categoria, medido: rec.medido, viral_n: rec.evidencia.viral_n, evidencia: rec.evidencia, computed_at: ahora,
       oportunidad: rec.oportunidad, competencia: rec.competencia, engagement_reciente: rec.engagement_reciente, etiqueta: rec.etiqueta,
       prob_crecimiento: pred?.prob ?? null, confianza: pred?.confianza ?? null, semanas_historia: rec.medido ? s.length : null,
+      prob_7d: preds[7]?.prob ?? null, confianza_7d: preds[7]?.confianza ?? null, prob_90d: preds[90]?.prob ?? null, confianza_90d: preds[90]?.confianza ?? null,
       velocidad: rec.velocidad, competencia_pts: rec.competencia_pts, emergente: Boolean(det), emergente_confianza: det?.confianza ?? null,
     };
   });
@@ -400,7 +406,7 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
     return { error: 'No se pudieron guardar las recomendaciones.', status: 500 };
   }
   // Una predicción por hashtag y semana (compartida): el cron la compara con lo que pasó.
-  if (predicciones.length) await svc.from('hashtag_growth_predictions').upsert(predicciones, { onConflict: 'tag,semana', ignoreDuplicates: true });
+  if (predicciones.length) await svc.from('hashtag_growth_predictions').upsert(predicciones, { onConflict: 'tag,semana,horizonte_dias', ignoreDuplicates: true });
   if (alertas.length) await guardarAlertas(svc, companyId, alertas);
   // 5. Opportunity Feed (v74): temas del contenido destacado medido en esta corrida.
   let costoFeed = 0, temasFeed = 0;
@@ -458,7 +464,7 @@ async function guardarAlertas(svc: SupabaseClient, companyId: number, alertas: a
  * primera medición semanal desde el horizonte (si el hashtag se siguió midiendo).
  */
 async function resolverPredicciones(svc: SupabaseClient) {
-  const { data: abiertas } = await svc.from('hashtag_growth_predictions').select('tag, semana, base_mediana, horizonte')
+  const { data: abiertas } = await svc.from('hashtag_growth_predictions').select('tag, semana, horizonte_dias, base_mediana, horizonte')
     .is('resolved_at', null).lte('horizonte', fechaMx()).limit(500);
   if (!abiertas?.length) return 0;
   const desde = abiertas.reduce((a: string, p: any) => (p.horizonte < a ? p.horizonte : a), abiertas[0].horizonte);
@@ -471,7 +477,7 @@ async function resolverPredicciones(svc: SupabaseClient) {
     if (!h) continue;
     const actual = Number(h.mediana_interacciones);
     await svc.from('hashtag_growth_predictions').update({ actual_mediana: actual, crecio: actual > Number(p.base_mediana), resolved_at: new Date().toISOString() })
-      .eq('tag', p.tag).eq('semana', p.semana);
+      .eq('tag', p.tag).eq('semana', p.semana).eq('horizonte_dias', p.horizonte_dias);
     n++;
   }
   return n;

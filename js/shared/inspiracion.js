@@ -125,7 +125,7 @@ async function cargarExternas() {
     sb.from('trend_sources').select('id, kind, value, active, last_error, last_run_at').eq('company_id', est.companyId).order('created_at'),
     sb.from('external_trends').select('id, platform, author, title, title_es, thumbnail_url, url, published_at, metrics, engagement, per_day, score, analysis')
       .eq('company_id', est.companyId).is('hidden_at', null).order('score', { ascending: false }).limit(20),
-    sb.from('hashtag_recommendations').select('tag, capa, grupo, motivo, relevancia, compatibilidad, popularidad, tendencia, crecimiento, nivel_tendencia, viral_n, geo, aprendizaje, score, categoria, medido, evidencia, computed_at, oportunidad, competencia, engagement_reciente, etiqueta, prob_crecimiento, confianza, semanas_historia, velocidad, competencia_pts, emergente, emergente_confianza')
+    sb.from('hashtag_recommendations').select('tag, capa, grupo, motivo, relevancia, compatibilidad, popularidad, tendencia, crecimiento, nivel_tendencia, viral_n, geo, aprendizaje, score, categoria, medido, evidencia, computed_at, oportunidad, competencia, engagement_reciente, etiqueta, prob_crecimiento, confianza, semanas_historia, velocidad, competencia_pts, emergente, emergente_confianza, prob_7d, confianza_7d, prob_90d, confianza_90d')
       .eq('company_id', est.companyId).order('score', { ascending: false }),
     sb.from('hashtag_runs').select('created_at, trigger, propuestas, medidos, usados_semana, aviso, error')
       .eq('company_id', est.companyId).order('created_at', { ascending: false }).limit(1),
@@ -427,9 +427,14 @@ function filaOportunidad(h) {
   const factores = [['Compatibilidad', compat, '35 %'], ['Crecimiento', ev.crecimiento_pts, '30 %'], ['Engagement promedio', h.engagement_reciente, '20 %'],
     ['Competencia (inversa)', ev.competencia_inv, '15 %']];
   const lista = factores.map(([k, v, w]) => `<li><span>${k} <small>(${w})</small></span><strong>${v == null ? 'sin dato' : v}</strong></li>`).join('');
+  // Motor predictivo (v75): 7, 30 y 90 días.
+  const horizontes = [[7, h.prob_7d, h.confianza_7d], [30, h.prob_crecimiento, h.confianza], [90, h.prob_90d, h.confianza_90d]];
+  const semanas = h.semanas_historia ?? 1;
   const pred = h.prob_crecimiento != null
-    ? `🔮 Probabilidad de crecimiento a 30 días: <strong>${h.prob_crecimiento} %</strong> · Confianza ${s(h.confianza)}`
-    : `🔮 Reuniendo historia (${Math.min(h.semanas_historia ?? 1, 3)} de 4 semanas) para estimar su crecimiento`;
+    ? `🔮 Probabilidad de crecimiento: ${horizontes.map(([d, p, c]) => p != null
+        ? `<span title="Confianza ${s(c ?? '')}">${d} días <strong>${p} %</strong> <small>(${s(c ?? '')})</small></span>`
+        : `<span title="Necesita 12 semanas de historia">${d} días <small>${Math.min(semanas, 11)}/12 sem.</small></span>`).join(' · ')}`
+    : `🔮 Reuniendo historia (${Math.min(semanas, 3)} de 4 semanas) para estimar su crecimiento`;
   const partes = [ev.crec_publicaciones != null ? `publicaciones nuevas en 24 h ${pct(ev.crec_publicaciones)}` : null,
     ev.crec_interacciones != null ? `interacciones ${pct(ev.crec_interacciones)}` : null].filter(Boolean);
   return `<li class="hash-fila">
@@ -454,7 +459,7 @@ function filaOportunidad(h) {
       ${compat > (h.compatibilidad ?? compat) ? `<p class="mi-tile-nota">Incluye +${compat - h.compatibilidad} de compatibilidad porque nombra tu ciudad o estado.</p>` : ''}
       ${ev.mediana_recientes != null ? `<p class="mi-tile-nota">Una publicación reciente con este hashtag obtiene unas ${compacto(ev.mediana_recientes)} interacciones.</p>` : ''}
       <p class="mi-tile-nota">Competencia estimada${h.competencia_pts != null ? ` (${h.competencia_pts} de 100)` : ''}: Instagram no da el total de publicaciones de un hashtag. Se calcula con las publicaciones nuevas en 24 h (${ev.nuevas_24h >= 50 ? '50 o más' : ev.nuevas_24h ?? '—'}) y las interacciones que se necesitan para entrar a las destacadas (${compacto(ev.p25_interacciones ?? ev.mediana_interacciones)}).</p>
-      ${h.prob_crecimiento != null ? `<p class="mi-tile-nota">La probabilidad sale de ${h.semanas_historia} semanas de interacciones: cuánto y qué tan parejo ha crecido. Es una estimación, no una garantía.</p>` : ''}
+      ${h.prob_crecimiento != null ? `<p class="mi-tile-nota">La probabilidad sale de ${h.semanas_historia} semanas de interacciones: cuánto y qué tan parejo ha crecido. A 7 y 30 días necesita 4 semanas de historia; a 90 días, 12. Cada predicción se guarda y se compara con lo que pasó. Es una estimación, no una garantía.</p>` : ''}
       ${ev.propias_n ? `<p class="mi-tile-nota">Lo usaste en ${ev.propias_n} publicación(es)${ev.propias_indice != null ? ` con índice promedio de ${ev.propias_indice}` : ''}.</p>` : ''}
       ${ev.industria_empresas >= 3 ? `<p class="mi-tile-nota">En ${ev.industria_empresas} negocios de tu giro de la comunidad MAHP rinde un índice promedio de ${ev.industria_indice}.</p>` : ''}
     </div>` : ''}

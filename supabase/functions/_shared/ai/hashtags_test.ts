@@ -276,6 +276,18 @@ Deno.test('Probabilidad de crecimiento a 30 días: solo con 4 semanas, tope 5–
   assertEquals(fuerte.confianza, 'Alta');
 });
 
+Deno.test('Motor predictivo: 7 y 30 días con 4 semanas, 90 días con 12; más horizonte, más convicción', () => {
+  const sube = [100, 112, 125, 140, 158, 175];
+  const p7 = prediccionCrecimiento(sube, 7)!, p30 = prediccionCrecimiento(sube, 30)!;
+  assert(p30.prob > p7.prob && p7.prob > 50, `${p7.prob} ${p30.prob}`);
+  assertEquals(prediccionCrecimiento(sube, 90), null);
+  const larga = Array.from({ length: 16 }, (_, i) => 100 * 1.05 ** i);
+  const p90 = prediccionCrecimiento(larga, 90)!;
+  assertEquals(p90.confianza, 'Media');
+  assertEquals(prediccionCrecimiento(larga.slice(0, 12), 90)!.confianza, 'Baja');
+  assertEquals(prediccionCrecimiento(larga, 30)!.confianza, 'Alta');
+});
+
 Deno.test('Seguimiento: primero se vuelven a medir los que tienen historia (máx. 8)', () => {
   const cands = Array.from({ length: 20 }, (_, i) => ({ tag: `h${i}`, relevancia: 100 - i }));
   const seg = new Set(['h15', 'h16', 'h17', 'h18', 'h19', 'h14', 'h13', 'h12', 'h11']);

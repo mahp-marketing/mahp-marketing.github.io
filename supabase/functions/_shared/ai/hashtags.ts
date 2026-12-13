@@ -236,6 +236,11 @@ export const EMERGENTE = { compatibilidad: 75, velocidad: 30, competencia: 50 } 
 const REF_RECIENTE = 500;                     // interacciones de una publicación reciente que dan 100
 export const MIN_SEMANAS_PREDICCION = 4;
 export const HORIZONTE_DIAS = 30;
+// Horizontes del motor predictivo (v75). 90 días necesita mucha más historia.
+export const HORIZONTES = [7, 30, 90] as const;
+export type Horizonte = typeof HORIZONTES[number];
+const MIN_SEMANAS: Record<Horizonte, number> = { 7: 4, 30: 4, 90: 12 };
+const CONFIANZA_SEMANAS: Record<Horizonte, [number, number]> = { 7: [6, 8], 30: [6, 8], 90: [16, 24] };   // [Media, Alta]
 
 /** Crecimiento % → puntos 0–100: −50 % o menos = 0, estable = 40, +100 % o más = 100. */
 export function puntosCrecimiento(crec: number | null): number | null {
@@ -356,22 +361,24 @@ function normalCdf(z: number): number {
 }
 
 /**
- * Probabilidad de que las interacciones sigan creciendo en 30 días, con la
- * historia semanal (más vieja primero). Paseo aleatorio con deriva: la deriva
- * se encoge hacia 0 con pocas semanas y la volatilidad tiene piso, para no
- * prometer de más. Solo con ≥ 4 semanas; tope 5–95 %.
+ * Probabilidad de que las interacciones crezcan en el horizonte (7, 30 o 90
+ * días), con la historia semanal (más vieja primero). Paseo aleatorio con
+ * deriva: la deriva se encoge hacia 0 con pocas semanas y la volatilidad
+ * tiene piso, para no prometer de más. Mínimo 4 semanas (12 para 90 días);
+ * tope 5–95 %.
  */
-export function prediccionCrecimiento(serie: number[]): { prob: number; confianza: 'Baja' | 'Media' | 'Alta'; semanas: number } | null {
+export function prediccionCrecimiento(serie: number[], dias: Horizonte = 30): { prob: number; confianza: 'Baja' | 'Media' | 'Alta'; semanas: number } | null {
   const xs = serie.filter((x) => x != null && x > 0);
-  if (xs.length < MIN_SEMANAS_PREDICCION) return null;
+  if (xs.length < Math.max(MIN_SEMANAS_PREDICCION, MIN_SEMANAS[dias])) return null;
   const d = xs.slice(1).map((x, i) => Math.log(x / xs[i]));
   const n = d.length;
   const media = d.reduce((a, b) => a + b, 0) / n;
   const sd = Math.max(0.15, Math.sqrt(d.reduce((a, b) => a + (b - media) ** 2, 0) / Math.max(1, n - 1)));
   const deriva = media * n / (n + 3);
-  const h = HORIZONTE_DIAS / 7;
+  const h = dias / 7;
   const prob = Math.max(5, Math.min(95, Math.round(100 * normalCdf(deriva * Math.sqrt(h) / sd))));
-  return { prob, confianza: xs.length >= 8 ? 'Alta' : xs.length >= 6 ? 'Media' : 'Baja', semanas: xs.length };
+  const [media_, alta] = CONFIANZA_SEMANAS[dias];
+  return { prob, confianza: xs.length >= alta ? 'Alta' : xs.length >= media_ ? 'Media' : 'Baja', semanas: xs.length };
 }
 
 // ── Contenido viral relacionado (antes de recomendar) ───────────────
