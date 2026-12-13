@@ -19,6 +19,15 @@
 
 ---
 
+## 2026-12-13 — Producto: aprendizaje continuo de hashtags, fase 4 (v76)
+
+- Cada publicación propia madura se guarda por hashtag en `hashtag_post_performance` con industria, reproducciones, me gusta, comentarios, compartidos, guardados, tasa de interacción e índice v40 (ventana de 180 días; cada empresa ve solo las suyas).
+- Cron diario `hashtags-aprender` (12:15 UTC, `{ modo: 'aprender' }`): recalcula sin IA ni Instagram el ajuste por resultados propios (±10, desde 3 publicaciones) del score y del Opportunity Score, y gana o pierde la etiqueta 🏆 Alto rendimiento comprobado. Antes solo cambiaba una vez por semana.
+- El detalle del hashtag muestra «🧠 Lo usaste en N publicaciones: reproducciones promedio, tasa de interacción e índice».
+- Con esto quedan las 4 fases de Hashtag Opportunities + Early Trend Detector.
+
+---
+
 ## 2026-12-13 — Producto: motor predictivo de hashtags a 7, 30 y 90 días, fase 3 (v75)
 
 - La probabilidad de crecimiento de cada hashtag medido se calcula a **7, 30 y 90 días** (antes solo 30). 7 y 30 días necesitan 4 semanas de historia; 90 días, 12. Confianza por semanas de historia (7/30: Media ≥ 6, Alta ≥ 8; 90: Media ≥ 16, Alta ≥ 24).

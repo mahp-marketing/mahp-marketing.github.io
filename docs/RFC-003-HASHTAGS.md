@@ -100,3 +100,9 @@ Fases: 1 detector + 4 bloques (v72, hecha) · 2 Opportunity Feed (temas, formato
 ## 11. v75 — Motor predictivo a 7, 30 y 90 días (fase 3)
 
 Mismo modelo del §8.5 (paseo aleatorio con deriva encogida n/(n+3), volatilidad con piso 0.15, tope 5–95 %), con el horizonte en semanas (7/7, 30/7, 90/7). Mínimo de historia: 4 semanas para 7 y 30 días, 12 para 90. Confianza: 7 y 30 días Media ≥ 6 y Alta ≥ 8 semanas; 90 días Media ≥ 16 y Alta ≥ 24. Una predicción por hashtag, semana y horizonte en `hashtag_growth_predictions`; `resolverPredicciones` las cierra con la primera medición desde su horizonte. Con la medición semanal, la de 90 días aparece a partir de marzo de 2027 para los hashtags que se sigan midiendo.
+
+## 12. v76 — Aprendizaje continuo (fase 4)
+
+1. `hashtag_post_performance`: por publicación propia madura (índice v40 no nulo) y hashtag, métricas reales de Meta (views, likes, comments, shares, saved, interacciones, tasa) e índice. Se reescribe en cada corrida semanal y en el cron diario.
+2. `{ modo: 'aprender' }` (cron diario 12:15 UTC): por cada empresa con recomendaciones, `reaprender` resta el ajuste anterior y suma el nuevo (`(índice − 50) / 3`, ±10, ≥ 3 publicaciones) en score y Opportunity Score, y pone o quita 🏆 rendimiento comprobado (vuelve a 🚀 si el detector la había marcado). Sin IA ni consultas a Meta.
+3. El aprendizaje entre negocios sigue en `hashtag_industry_performance` (§7.5), sin identificar empresas.

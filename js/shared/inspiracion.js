@@ -407,6 +407,15 @@ function accionesHashtag(h) {
     </div>`;
 }
 
+// Aprendizaje continuo (v76): cómo le fue a la empresa con el hashtag.
+function usoPropio(ev) {
+  if (!ev.propias_n) return '';
+  const extra = [ev.propias_vistas != null ? `${compacto(ev.propias_vistas)} reproducciones promedio` : null,
+    ev.propias_tasa != null ? `tasa de interacción de ${fmt(ev.propias_tasa)} %` : null,
+    ev.propias_indice != null ? `índice ${ev.propias_indice} de 100 frente a tus otras publicaciones` : null].filter(Boolean);
+  return `<p class="mi-tile-nota">🧠 Lo usaste en ${ev.propias_n} publicación(es)${extra.length ? `: ${extra.join(', ')}` : ''}. ${ev.propias_n >= 3 ? 'Ya cuenta en tu score (±10) y se actualiza cada día.' : 'Con 3 publicaciones empieza a contar en tu score.'}</p>`;
+}
+
 // Hashtag Opportunities (v59 → v72). Clasificación del PO (2026-12-13).
 const CLASE_OP = { Excelente: ['🟢', 'Oportunidad Excelente'], Alta: ['🔥', 'Oportunidad Alta'], Media: ['📈', 'Oportunidad Media'],
   Vigilar: ['⚠️', 'Vigilar'], Saturado: ['❌', 'Saturado'] };
@@ -460,7 +469,7 @@ function filaOportunidad(h) {
       ${ev.mediana_recientes != null ? `<p class="mi-tile-nota">Una publicación reciente con este hashtag obtiene unas ${compacto(ev.mediana_recientes)} interacciones.</p>` : ''}
       <p class="mi-tile-nota">Competencia estimada${h.competencia_pts != null ? ` (${h.competencia_pts} de 100)` : ''}: Instagram no da el total de publicaciones de un hashtag. Se calcula con las publicaciones nuevas en 24 h (${ev.nuevas_24h >= 50 ? '50 o más' : ev.nuevas_24h ?? '—'}) y las interacciones que se necesitan para entrar a las destacadas (${compacto(ev.p25_interacciones ?? ev.mediana_interacciones)}).</p>
       ${h.prob_crecimiento != null ? `<p class="mi-tile-nota">La probabilidad sale de ${h.semanas_historia} semanas de interacciones: cuánto y qué tan parejo ha crecido. A 7 y 30 días necesita 4 semanas de historia; a 90 días, 12. Cada predicción se guarda y se compara con lo que pasó. Es una estimación, no una garantía.</p>` : ''}
-      ${ev.propias_n ? `<p class="mi-tile-nota">Lo usaste en ${ev.propias_n} publicación(es)${ev.propias_indice != null ? ` con índice promedio de ${ev.propias_indice}` : ''}.</p>` : ''}
+      ${usoPropio(ev)}
       ${ev.industria_empresas >= 3 ? `<p class="mi-tile-nota">En ${ev.industria_empresas} negocios de tu giro de la comunidad MAHP rinde un índice promedio de ${ev.industria_indice}.</p>` : ''}
     </div>` : ''}
   </li>`;
@@ -567,7 +576,7 @@ function filaHashtag(h) {
       ${h.viral_n ? `<p class="mi-tile-nota">Aparece en ${h.viral_n} publicaciones destacadas relacionadas con tu giro.</p>` : ''}
       ${ev.industria_empresas >= 3 ? `<p class="mi-tile-nota">En ${ev.industria_empresas} negocios de tu giro de la comunidad MAHP rinde un índice promedio de ${ev.industria_indice}.</p>`
         : ev.red_empresas ? `<p class="mi-tile-nota">Lo usan ${ev.red_empresas} negocios de tu giro en la comunidad MAHP.</p>` : ''}
-      ${ev.propias_n ? `<p class="mi-tile-nota">Lo usaste en ${ev.propias_n} publicación(es)${ev.propias_indice != null ? ` con índice promedio de ${ev.propias_indice}` : ''}.</p>` : ''}
+      ${usoPropio(ev)}
       ${h.medido ? `<p class="mi-tile-nota">De ${ev.top_n} publicaciones destacadas, ${ev.recientes_7d} son de los últimos 7 días; ${ev.nuevas_24h >= 50 ? '50 o más' : ev.nuevas_24h} publicaciones nuevas en 24 h.${h.crecimiento != null ? ` Interacciones ${pct(h.crecimiento)} contra la semana anterior.` : ''}</p>` : ''}
     </div>` : ''}
   </li>`;

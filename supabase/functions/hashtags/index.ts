@@ -20,6 +20,8 @@
 // guardan y el cron las compara con lo que pasó.
 // v72: velocidad de tendencia (publicaciones + interacciones), competencia en
 // 5 niveles y Early Trend Detector → hashtag_emerging_alerts + notificación.
+// v76: aprendizaje continuo → hashtag_post_performance; { modo: 'aprender' }
+// (cron diario) recalcula el ajuste por resultados propios sin IA ni Instagram.
 // v74: Opportunity Feed (temas de las destacadas medidas) → hashtag_opportunity_feed.
 // Nunca se hace scraping ni se simula la app de Instagram.
 // Se despliega con --no-verify-jwt; la autorización se valida aquí.
@@ -36,6 +38,7 @@ import {
   prediccionCrecimiento, type Propuesta, recomendar, rendimientoIndustria, SISTEMA_HASHTAGS, subidasSeguidas, validarPropuesta,
   VIGENCIA_MEDICION_DIAS, VIGENCIA_MEDICION_HORAS,
 } from '../_shared/ai/hashtags.ts';
+import { filasRendimiento, reaprender, type ResumenPropio, resumenPropio } from '../_shared/ai/hashtagAprendizaje.ts';
 import { armarTarjetas, contenidoFeed, ESQUEMA_FEED, MIN_POSTS_FEED, type PostFeed, seleccionarPosts, SISTEMA_FEED, validarTemas } from '../_shared/ai/hashtagFeed.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -94,6 +97,7 @@ async function evidencias(svc: SupabaseClient, companyId: number, industry: stri
     svc.from('platform_terms').select('id').order('published_at', { ascending: false }).limit(1).maybeSingle(),
   ]);
   const propia = evidenciaPropia(conIndice(piezas ?? [], normalizarAjustes(ajustes)));
+  const detalle = await refrescarRendimiento(svc, companyId, industry, piezas ?? [], ajustes);
 
   // Red MAHP y aprendizaje por industria: solo empresas del mismo giro que
   // aceptaron los términos vigentes (y solo si esta empresa también aceptó).
@@ -126,7 +130,54 @@ async function evidencias(svc: SupabaseClient, companyId: number, industry: stri
       }
     }
   }
-  return { propia, red, industria };
+  return { propia, red, industria, detalle };
+}
+
+/**
+ * Aprendizaje continuo (v76): guarda por publicación propia madura y hashtag
+ * sus resultados reales en hashtag_post_performance (ventana de 180 días) y
+ * devuelve el resumen por hashtag.
+ */
+async function refrescarRendimiento(svc: SupabaseClient, companyId: number, industry: string | null, piezas: any[], ajustes: unknown) {
+  const filas = filasRendimiento(companyId, piezas, ajustes);
+  await svc.from('hashtag_post_performance').delete().eq('company_id', companyId);
+  for (let i = 0; i < filas.length; i += 500) {
+    const { error } = await svc.from('hashtag_post_performance').insert(filas.slice(i, i + 500).map((f) => ({ ...f, industry, updated_at: new Date().toISOString() })));
+    if (error) { console.warn('[hashtags] rendimiento', error.message); break; }
+  }
+  return resumenPropio(filas);
+}
+
+/** Recalcula al día el aprendizaje de las recomendaciones guardadas, sin IA ni Instagram. */
+async function aprenderEmpresa(svc: SupabaseClient, companyId: number) {
+  const desde = new Date(Date.now() - 180 * 86_400_000).toISOString();
+  const [{ data: empresa }, { data: ajustes }, { data: piezas }, { data: recs }] = await Promise.all([
+    svc.from('companies').select('industry').eq('id', companyId).maybeSingle(),
+    svc.from('content_hub_settings').select('weights, threshold, min_age_hours').eq('company_id', companyId).maybeSingle(),
+    svc.from('meta_content_insights').select('company_id, channel, media_id, media_type, caption, published_at, metrics').eq('company_id', companyId).gte('published_at', desde),
+    svc.from('hashtag_recommendations').select('tag, score, oportunidad, aprendizaje, etiqueta, emergente, evidencia').eq('company_id', companyId),
+  ]);
+  const detalle: Map<string, ResumenPropio> = await refrescarRendimiento(svc, companyId, empresa?.industry ?? null, piezas ?? [], ajustes);
+  let cambios = 0;
+  for (const r of recs ?? []) {
+    const patch = reaprender(r as any, detalle.get(r.tag));
+    if (!patch) continue;
+    const { error } = await svc.from('hashtag_recommendations').update(patch).eq('company_id', companyId).eq('tag', r.tag);
+    if (!error) cambios++;
+  }
+  return cambios;
+}
+
+async function aprenderTodas(svc: SupabaseClient, inicio: number) {
+  const { data } = await svc.from('hashtag_recommendations').select('company_id').limit(5000);
+  const ids = [...new Set((data ?? []).map((r: any) => r.company_id as number))];
+  const resultados = [];
+  for (const id of ids) {
+    if (Date.now() - inicio > PRESUPUESTO_MS) break;
+    try { resultados.push({ company_id: id, cambios: await aprenderEmpresa(svc, id) }); }
+    catch (e) { resultados.push({ company_id: id, error: (e as Error).message }); }
+  }
+  return resultados;
 }
 
 async function eventosProximos(svc: SupabaseClient, companyId: number, city: string | null, state: string | null) {
@@ -223,7 +274,7 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
   const log = { company_id: companyId, trigger, industry: empresa.industry, industry_other: empresa.industry_other ?? null, city: empresa.city, state: empresa.state, created_by: userId };
   const giro = empresa.industry === 'otro' && empresa.industry_other ? empresa.industry_other : (GIROS[empresa.industry] ?? empresa.industry);
 
-  const [{ propia, red, industria }, eventos, { data: fuentes }, { data: ig }, { data: previas }] = await Promise.all([
+  const [{ propia, red, industria, detalle }, eventos, { data: fuentes }, { data: ig }, { data: previas }] = await Promise.all([
     evidencias(svc, companyId, empresa.industry),
     eventosProximos(svc, companyId, empresa.city, empresa.state),
     svc.from('trend_sources').select('value').eq('company_id', companyId).eq('kind', 'instagram_hashtag').eq('active', true),
@@ -392,7 +443,8 @@ async function calcular(svc: SupabaseClient, companyId: number, trigger: 'manual
       company_id: companyId, tag: rec.tag, grupo: rec.grupo, capa: CAPA_DE[rec.grupo], motivo: rec.motivo,
       relevancia: rec.compatibilidad, compatibilidad: rec.compatibilidad, popularidad: rec.popularidad, tendencia: rec.tendencia,
       crecimiento: rec.crecimiento, nivel_tendencia: rec.nivel_tendencia, geo: rec.geo, aprendizaje: rec.aprendizaje,
-      score: rec.score, categoria: rec.categoria, medido: rec.medido, viral_n: rec.evidencia.viral_n, evidencia: rec.evidencia, computed_at: ahora,
+      score: rec.score, categoria: rec.categoria, medido: rec.medido, viral_n: rec.evidencia.viral_n, computed_at: ahora,
+      evidencia: { ...rec.evidencia, propias_vistas: detalle.get(rec.tag)?.vistas ?? null, propias_tasa: detalle.get(rec.tag)?.tasa ?? null },
       oportunidad: rec.oportunidad, competencia: rec.competencia, engagement_reciente: rec.engagement_reciente, etiqueta: rec.etiqueta,
       prob_crecimiento: pred?.prob ?? null, confianza: pred?.confianza ?? null, semanas_historia: rec.medido ? s.length : null,
       prob_7d: preds[7]?.prob ?? null, confianza_7d: preds[7]?.confianza ?? null, prob_90d: preds[90]?.prob ?? null, confianza_90d: preds[90]?.confianza ?? null,
@@ -518,6 +570,11 @@ Deno.serve(async (req) => {
   if (secreto) {
     const { data: ok } = await svc.rpc('cron_secret_ok', { p_secret: secreto });
     if (ok !== true) return json({ error: 'No autorizado' }, 401);
+    if (body.modo === 'aprender') {
+      const resultados = await aprenderTodas(svc, inicio);
+      console.log('[hashtags] aprender', JSON.stringify(resultados));
+      return json({ ok: true, resultados });
+    }
     if (body.modo !== 'semanal') return json({ error: 'Modo no válido' }, 400);
     const resultados = await semanal(svc, inicio);
     console.log('[hashtags] semanal', JSON.stringify(resultados));
