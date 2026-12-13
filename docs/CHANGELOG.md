@@ -20,6 +20,12 @@
 
 ---
 
+## 2026-12-13 — Producto: pestaña «No contestados» en Social Hub
+
+- Nueva pestaña **⏳ No contestados** junto a Facebook e Instagram. Junta ambas redes y muestra las conversaciones cuyo último mensaje es del cliente y que no están resueltas (si respondió la IA o el equipo, ya cuenta como contestada). Respeta el filtro de 20 días y el botón «Ver antiguas».
+- El contador se pone en rojo cuando hay pendientes. Cada tarjeta conserva su punto f/i para saber de qué red viene.
+- La lista se actualiza sola: al contestar, la conversación sale de la pestaña. Sin cambios de base de datos ni de servidor.
+
 ## 2026-12-11 — Producto: editar textos y otra versión del video animado
 
 - La vista previa del video trae «✏️ Editar textos del video»: el texto y el subtexto de cada escena, que se ven al momento y no cuestan. El texto sugerido para publicar ahora se puede editar.

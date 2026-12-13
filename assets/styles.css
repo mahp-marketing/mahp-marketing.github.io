@@ -2215,6 +2215,7 @@ a.volver-link:hover { color: #fff; background: rgba(255,255,255,.08); }
   justify-content: center;
   gap: 4px;
 }
+.hub-badge.hub-badge-alerta { background: #dc2626; }
 .hub-tab.activo {
   color: #7C3AED;
   border-bottom-color: #7C3AED;

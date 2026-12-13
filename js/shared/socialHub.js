@@ -374,32 +374,43 @@ function recargarListaPronto(supabase, companyId) {
   _temporizadorLista = setTimeout(() => cargarConversaciones(supabase, companyId, _canalActivo), 400);
 }
 
+// «No contestados» (Facebook + Instagram): el último mensaje es del cliente
+// y la conversación no está resuelta. Si respondió la IA o el equipo, ya
+// cuenta como contestada.
+const NO_CONTESTADOS = 'no_contestados';
+function sinContestar(conv) {
+  if (conv.status === 'resuelto') return false;
+  let ultimo = null;
+  for (const m of conv.messages ?? []) if (!ultimo || Date.parse(m.sent_at) > Date.parse(ultimo.sent_at)) ultimo = m;
+  return ultimo?.direction === 'inbound';
+}
+
 // ── Lista de conversaciones ───────────────────────────────────────
 async function cargarConversaciones(supabase, companyId, canal) {
   _canalActivo = canal;
   const lista = document.getElementById(`conv-list-${companyId}`);
   if (!lista) return;
+  const todas = canal === NO_CONTESTADOS;   // junta Facebook e Instagram
 
   let consulta = supabase
     .from('conversations')
     .select('*, customers(full_name), messages(content, sent_at, sender_type, direction, message_type, legacy_ai_suggestion)')
     .eq('company_id', companyId)
-    .eq('channel', canal)
     .order('last_message_at', { ascending: false });
+  if (!todas) consulta = consulta.eq('channel', canal);
+  else consulta = consulta.neq('status', 'resuelto');
   if (!_verAntiguas) consulta = consulta.gte('last_message_at', limiteAntiguas());
-  const [{ data: conversaciones, error }, { count: ocultas }] = await Promise.all([
-    consulta,
-    supabase.from('conversations').select('id', { count: 'exact', head: true })
-      .eq('company_id', companyId).eq('channel', canal)
-      .or(`last_message_at.lt.${limiteAntiguas()},last_message_at.is.null`),
-  ]);
+  let ocultasQ = supabase.from('conversations').select('id', { count: 'exact', head: true })
+    .eq('company_id', companyId).or(`last_message_at.lt.${limiteAntiguas()},last_message_at.is.null`);
+  ocultasQ = todas ? ocultasQ.neq('status', 'resuelto') : ocultasQ.eq('channel', canal);
+  const [{ data: conversaciones, error }, { count: ocultas }] = await Promise.all([consulta, ocultasQ]);
 
   if (error) {
     lista.innerHTML = '<div class="hub-empty"><p>Error al cargar conversaciones.</p></div>';
     return;
   }
 
-  const convs = conversaciones ?? [];
+  const convs = todas ? (conversaciones ?? []).filter(sinContestar) : (conversaciones ?? []);
   const botonAntiguas = ocultas
     ? `<button class="hub-ver-antiguas" onclick="window.alternarAntiguas('${companyId}')"
          style="display:block; width:calc(100% - 16px); margin:8px; padding:8px; font-size:12px; background:var(--surface-2); color:var(--text-secondary); border:0.5px solid var(--border); border-radius:8px; cursor:pointer;">
@@ -408,7 +419,9 @@ async function cargarConversaciones(supabase, companyId, canal) {
     : '';
   lista.innerHTML = (convs.length
     ? convs.map(c => conversacionCardHtml(c, companyId)).join('')
-    : `<div class="hub-empty"><p>${ocultas && !_verAntiguas ? `Sin conversaciones en los últimos ${DIAS_VISIBLES} días.` : 'No hay conversaciones todavía.'}</p><span class="empty-ayuda">Cuando alguien escriba a tu página de Facebook o a tu cuenta de Instagram, la conversación aparecerá aquí con una respuesta sugerida por la IA.</span></div>`)
+    : todas
+      ? `<div class="hub-empty"><div style="font-size:28px;">✅</div><p>¡Todo contestado!</p><span class="empty-ayuda">Aquí aparecen las conversaciones de Facebook e Instagram cuyo último mensaje es del cliente y nadie ha respondido${_verAntiguas ? '' : ` (últimos ${DIAS_VISIBLES} días)`}.</span></div>`
+      : `<div class="hub-empty"><p>${ocultas && !_verAntiguas ? `Sin conversaciones en los últimos ${DIAS_VISIBLES} días.` : 'No hay conversaciones todavía.'}</p><span class="empty-ayuda">Cuando alguien escriba a tu página de Facebook o a tu cuenta de Instagram, la conversación aparecerá aquí con una respuesta sugerida por la IA.</span></div>`)
     + botonAntiguas;
 
   // Nombre del contacto asignado como propiedad del DOM (no como
@@ -434,6 +447,23 @@ async function cargarConversaciones(supabase, companyId, canal) {
   const badgeIg = document.getElementById(`badge-ig-${companyId}`);
   if (badgeFb) badgeFb.textContent = countFb ?? 0;
   if (badgeIg) badgeIg.textContent = countIg ?? 0;
+  actualizarBadgeNoContestados(supabase, companyId, todas ? convs.length : null);
+}
+
+// Contador de «No contestados» (últimos 20 días, Facebook + Instagram).
+async function actualizarBadgeNoContestados(supabase, companyId, yaContado = null) {
+  const badge = document.getElementById(`badge-nc-${companyId}`);
+  if (!badge) return;
+  let n = yaContado;
+  if (n === null || _verAntiguas) {
+    const { data } = await supabase.from('conversations')
+      .select('id, status, messages(direction, sent_at)')
+      .eq('company_id', companyId).neq('status', 'resuelto')
+      .gte('last_message_at', limiteAntiguas());
+    n = (data ?? []).filter(sinContestar).length;
+  }
+  badge.textContent = n;
+  badge.classList.toggle('hub-badge-alerta', n > 0);
 }
 
 window.alternarAntiguas = function (companyId) {
@@ -1054,6 +1084,10 @@ export async function renderSocialHub(supabase, companyId, perfil, idContenedor)
           <button class="hub-tab" onclick="window.cambiarCanalHub('instagram','${companyId}')">
             📸 Instagram
             <span id="badge-ig-${companyId}" class="hub-badge">0</span>
+          </button>
+          <button class="hub-tab" onclick="window.cambiarCanalHub('no_contestados','${companyId}')" title="Facebook e Instagram: el último mensaje es del cliente y nadie ha respondido">
+            ⏳ No contestados
+            <span id="badge-nc-${companyId}" class="hub-badge">0</span>
           </button>
         </div>
         <div class="conv-list" id="conv-list-${companyId}">cargando...</div>
