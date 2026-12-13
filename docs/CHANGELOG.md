@@ -22,7 +22,7 @@
 
 ## 2026-12-13 — Producto: pestaña «No contestados» en Social Hub
 
-- Nueva pestaña **⏳ No contestados** junto a Facebook e Instagram. Junta ambas redes y muestra las conversaciones cuyo último mensaje es del cliente y que no están resueltas (si respondió la IA o el equipo, ya cuenta como contestada). Respeta el filtro de 20 días y el botón «Ver antiguas».
+- Nueva pestaña **⏳ No contestados** junto a Facebook e Instagram. Junta ambas redes y muestra las conversaciones cuyo último mensaje es del cliente, incluso las marcadas como resueltas (decisión del PO); si respondió la IA o el equipo, ya cuenta como contestada. Abrir una conversación no la quita de la lista. Respeta el filtro de 20 días y el botón «Ver antiguas».
 - El contador se pone en rojo cuando hay pendientes. Cada tarjeta conserva su punto f/i para saber de qué red viene.
 - La lista se actualiza sola: al contestar, la conversación sale de la pestaña. Sin cambios de base de datos ni de servidor.
 

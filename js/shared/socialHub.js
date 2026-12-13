@@ -374,12 +374,11 @@ function recargarListaPronto(supabase, companyId) {
   _temporizadorLista = setTimeout(() => cargarConversaciones(supabase, companyId, _canalActivo), 400);
 }
 
-// «No contestados» (Facebook + Instagram): el último mensaje es del cliente
-// y la conversación no está resuelta. Si respondió la IA o el equipo, ya
-// cuenta como contestada.
+// «No contestados» (Facebook + Instagram): el último mensaje es del cliente,
+// aunque la conversación esté marcada como resuelta (PO 2026-12-13). Si
+// respondió la IA o el equipo, ya cuenta como contestada.
 const NO_CONTESTADOS = 'no_contestados';
 function sinContestar(conv) {
-  if (conv.status === 'resuelto') return false;
   let ultimo = null;
   for (const m of conv.messages ?? []) if (!ultimo || Date.parse(m.sent_at) > Date.parse(ultimo.sent_at)) ultimo = m;
   return ultimo?.direction === 'inbound';
@@ -398,11 +397,10 @@ async function cargarConversaciones(supabase, companyId, canal) {
     .eq('company_id', companyId)
     .order('last_message_at', { ascending: false });
   if (!todas) consulta = consulta.eq('channel', canal);
-  else consulta = consulta.neq('status', 'resuelto');
   if (!_verAntiguas) consulta = consulta.gte('last_message_at', limiteAntiguas());
   let ocultasQ = supabase.from('conversations').select('id', { count: 'exact', head: true })
     .eq('company_id', companyId).or(`last_message_at.lt.${limiteAntiguas()},last_message_at.is.null`);
-  ocultasQ = todas ? ocultasQ.neq('status', 'resuelto') : ocultasQ.eq('channel', canal);
+  if (!todas) ocultasQ = ocultasQ.eq('channel', canal);
   const [{ data: conversaciones, error }, { count: ocultas }] = await Promise.all([consulta, ocultasQ]);
 
   if (error) {
@@ -458,7 +456,7 @@ async function actualizarBadgeNoContestados(supabase, companyId, yaContado = nul
   if (n === null || _verAntiguas) {
     const { data } = await supabase.from('conversations')
       .select('id, status, messages(direction, sent_at)')
-      .eq('company_id', companyId).neq('status', 'resuelto')
+      .eq('company_id', companyId)
       .gte('last_message_at', limiteAntiguas());
     n = (data ?? []).filter(sinContestar).length;
   }
