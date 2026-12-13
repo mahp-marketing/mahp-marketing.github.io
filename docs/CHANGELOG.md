@@ -10,6 +10,19 @@
 
 ---
 
+## 2026-12-13 — Producto: Hashtag Opportunities + Early Trend Detector, fase 1 (v72)
+
+- PO: buscar oportunidades, no popularidad. Decisiones: Opportunity Score **35 % compatibilidad + 30 % crecimiento + 20 % engagement + 15 % competencia inversa** (sin geografía aparte: si el hashtag nombra la ciudad o el estado suma +10 a la compatibilidad), panel con 4 bloques, feed solo con resumen (fase 2) y análisis solo para el giro de la empresa.
+- **Velocidad de tendencia** = crecimiento de publicaciones nuevas en 24 h + crecimiento de interacciones, semana contra semana. Instagram no da vistas por hashtag, así que ese término no existe; si las dos semanas llegan al tope de Meta (50) el crecimiento de publicaciones no se calcula.
+- **Competencia** 0–100 en 5 niveles: Muy baja < 20 ≤ Baja < 35 ≤ Media < 60 ≤ Alta < 80 ≤ Extrema. Sigue siendo estimada (Instagram no da el total de publicaciones ni de creadores).
+- **Early Trend Detector**: compatibilidad > 75, velocidad > 30 %, competencia < 50 y engagement sobre el promedio de los hashtags medidos del giro. Confianza Alta/Media/Baja según los datos que la sostienen. Cada alerta se guarda en `hashtag_emerging_alerts` (una por hashtag y semana) y avisa al administrador y al director (sin repetir el mismo hashtag en 4 semanas).
+- Clasificación del Opportunity Score: 95 🟢 Excelente · 80 🔥 Alta · 65 📈 Media · 50 ⚠️ Vigilar · < 50 ❌ Saturado.
+- El panel lateral de Tendencias externas se llama «Hashtag Opportunities» y reemplaza el selector Recomendados | Oportunidades por 4 bloques: 🚀 Oportunidades detectadas (≥ 65), 🚨 Tendencias emergentes, 🏆 Recomendados para el giro y ⚠️ Hashtags saturados.
+- El crecimiento necesita dos semanas de mediciones: hasta la corrida semanal del 2026-12-14 el bloque de emergentes queda vacío con su explicación.
+- Pendiente: fase 2 (Opportunity Feed), fase 3 (predicción a 7/30/90 días) y fase 4 (más aprendizaje).
+
+---
+
 ## 2026-12-11 — Producto: el director con las funciones del administrador (v71)
 
 - PO: el director entra a `empresa.html` (mismo panel del administrador) y puede hacer lo mismo, salvo lo que queda **solo del administrador** y el director ve deshabilitado (🔒): metas de seguidores (antes el director sí las editaba), conectar/reconectar/desconectar/verificar las cuentas de Meta y la cuenta publicitaria, aceptar o retirar los términos de la comunidad y el envío automático de la IA (modo y reanudar la pausa).

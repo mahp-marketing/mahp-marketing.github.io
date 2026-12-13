@@ -3,7 +3,7 @@ import {
   aprendizaje, categoria, compatibilidad, coocurrencias, crecimiento, cupoDisponible, elegirParaMedir, evidenciaPropia, evidenciaRed,
   geografia, hashtagsDe, hashtagsVirales, medir, nivelTendencia, normalizarTag, popularidad, puntuar, recomendar, rendimientoIndustria,
   tendencia, validarPropuesta,
-  competencia, engagementReciente, etiquetar, oportunidad, prediccionCrecimiento, puntosCrecimiento, subidasSeguidas,
+  categoriaOportunidad, compatibilidadLocal, competencia, crecimientoPublicaciones, detectarEmergente, engagementReciente, etiquetar, nivelCompetencia, oportunidad, velocidad, prediccionCrecimiento, puntosCrecimiento, subidasSeguidas,
 } from './hashtags.ts';
 
 const sinEv = { propias_n: 0, propias_indice: null, red_empresas: 0, industria_empresas: 0, industria_indice: null, viral_n: 0 };
@@ -193,34 +193,66 @@ Deno.test('Oportunidades: medición de recientes, engagement y competencia estim
   assertEquals(medir([], rec.slice(0, 4), ahora).mediana_recientes, null);       // menos de 5: sin dato
   assertEquals(engagementReciente(medicion({ mediana_recientes: 500 })), 100);
   assertEquals(engagementReciente(medicion({ mediana_recientes: null })), null);
-  assertEquals(competencia(medicion({ nuevas_24h: 50, p25_interacciones: 20000 }))!.nivel, 'Muy alta');
+  assertEquals(competencia(medicion({ nuevas_24h: 50, p25_interacciones: 20000 }))!.nivel, 'Extrema');
+  assertEquals(competencia(medicion({ nuevas_24h: 50, p25_interacciones: 20000 }))!.puntos, 100);
   assertEquals(competencia(medicion({ nuevas_24h: 50, p25_interacciones: 20000 }))!.inversa, 0);
-  assertEquals(competencia(medicion({ nuevas_24h: 3, p25_interacciones: 15 }))!.nivel, 'Baja');
+  assertEquals(competencia(medicion({ nuevas_24h: 3, p25_interacciones: 15 }))!.nivel, 'Muy baja');
+  assertEquals(competencia(medicion({ nuevas_24h: 10, p25_interacciones: 30 }))!.nivel, 'Baja');
   assertEquals(competencia(medicion({ nuevas_24h: 20, p25_interacciones: 300 }))!.nivel, 'Media');
   assertEquals(competencia(medicion({ top_n: 2 })), null);
 });
 
-Deno.test('Opportunity Score: 35/25/20/10/10, el nicho creciente gana al saturado', () => {
+Deno.test('Opportunity Score: 35/30/20/15, el nicho creciente gana al saturado', () => {
   assertEquals(puntosCrecimiento(0), 40);
   assertEquals(puntosCrecimiento(-50), 0);
   assertEquals(puntosCrecimiento(100), 100);
   assertEquals(puntosCrecimiento(null), null);
-  assertEquals(oportunidad(100, 100, 100, 100, 100, 0), 100);
-  assertEquals(oportunidad(80, null, 60, 0, 50, 0), 60);                           // sin crecimiento: se reparte el peso
-  assertEquals(oportunidad(80, 70, 60, 0, null, 0), null);                         // sin medición no hay score
-  const saturado = oportunidad(100, puntosCrecimiento(60), 40, 0, 10, 0)!;         // #restaurante
-  const nicho = oportunidad(91, puntosCrecimiento(88), 60, 30, 55, 0)!;            // #winebarmexico
+  assertEquals(oportunidad(100, 100, 100, 100, 0), 100);
+  assertEquals(oportunidad(80, null, 60, 50, 0), 68);                              // sin crecimiento: se reparte el peso
+  assertEquals(oportunidad(80, 70, 60, null, 0), null);                            // sin medición no hay score
+  assertEquals(oportunidad(80, 40, 60, 50, 0), 60);                                // 28 + 12 + 12 + 7.5
+  const saturado = oportunidad(100, puntosCrecimiento(60), 40, 10, 0)!;            // #restaurante
+  const nicho = oportunidad(91, puntosCrecimiento(88), 60, 55, 0)!;                // #winebarmexico
   assert(nicho > saturado, `${nicho} > ${saturado}`);
+  assertEquals(compatibilidadLocal(85, 100), 95);
+  assertEquals(compatibilidadLocal(95, 80), 100);
+  assertEquals(compatibilidadLocal(85, 30), 85);
+  assertEquals([95, 80, 65, 50, 49].map(categoriaOportunidad), ['Excelente', 'Alta', 'Media', 'Vigilar', 'Saturado']);
+  assertEquals([0, 19, 20, 35, 60, 80].map(nivelCompetencia), ['Muy baja', 'Muy baja', 'Baja', 'Media', 'Alta', 'Extrema']);
+});
+
+Deno.test('Velocidad de tendencia = crecimiento de publicaciones + de interacciones', () => {
+  assertEquals(crecimientoPublicaciones(30, 20), 50);
+  assertEquals(crecimientoPublicaciones(50, 50), null);                            // las dos en el tope de Meta
+  assertEquals(crecimientoPublicaciones(50, 25), 100);
+  assertEquals(crecimientoPublicaciones(10, 2), null);                             // base demasiado chica
+  assertEquals(velocidad(20, 15), 35);
+  assertEquals(velocidad(null, 15), 15);
+  assertEquals(velocidad(-10, null), -10);
+  assertEquals(velocidad(null, null), null);
+});
+
+Deno.test('Early Trend Detector: las cuatro condiciones y la confianza', () => {
+  const base = { compat: 92, velocidad: 45, competencia: 30, engagement: 70, engagementPromedio: 55, componentes: 2, top_n: 30, semanas: 3 };
+  assertEquals(detectarEmergente(base), { confianza: 'Alta' });
+  assertEquals(detectarEmergente({ ...base, semanas: 2 }), { confianza: 'Media' });
+  assertEquals(detectarEmergente({ ...base, componentes: 1, top_n: 5 }), { confianza: 'Baja' });
+  assertEquals(detectarEmergente({ ...base, compat: 75 }), null);
+  assertEquals(detectarEmergente({ ...base, velocidad: 30 }), null);
+  assertEquals(detectarEmergente({ ...base, velocidad: null }), null);
+  assertEquals(detectarEmergente({ ...base, competencia: 50 }), null);
+  assertEquals(detectarEmergente({ ...base, engagement: 55 }), null);
+  assertEquals(detectarEmergente({ ...base, engagementPromedio: null }), null);
 });
 
 Deno.test('Etiquetas inteligentes: resultados reales primero, luego saturación y crecimiento', () => {
   const base = { compat: 85, crec: 30, comp: 'Media' as const, subidas: 0, propias_n: 0, propias_indice: null, industria_empresas: 0, industria_indice: null };
-  assertEquals(etiquetar(base), 'emergente');
-  assertEquals(etiquetar({ ...base, propias_n: 3, propias_indice: 70, comp: 'Muy alta' }), 'rendimiento');
+  assertEquals(etiquetar(base), null);                                             // "emergente" lo pone el detector
+  assertEquals(etiquetar({ ...base, propias_n: 3, propias_indice: 70, comp: 'Extrema' }), 'rendimiento');
   assertEquals(etiquetar({ ...base, industria_empresas: 3, industria_indice: 66 }), 'rendimiento');
-  assertEquals(etiquetar({ ...base, comp: 'Muy alta' }), 'saturado');
-  assertEquals(etiquetar({ ...base, comp: 'Muy alta', compat: 50 }), 'sobreutilizado');
-  assertEquals(etiquetar({ ...base, comp: 'Muy alta', crec: -10 }), 'sobreutilizado');
+  assertEquals(etiquetar({ ...base, comp: 'Extrema' }), 'saturado');
+  assertEquals(etiquetar({ ...base, comp: 'Extrema', compat: 50 }), 'sobreutilizado');
+  assertEquals(etiquetar({ ...base, comp: 'Extrema', crec: -10 }), 'sobreutilizado');
   assertEquals(etiquetar({ ...base, comp: 'Alta', crec: 60 }), 'acelerada');
   assertEquals(etiquetar({ ...base, crec: 10, subidas: 3 }), 'constante');
   assertEquals(etiquetar({ ...base, crec: 10 }), null);
@@ -255,11 +287,14 @@ Deno.test('Seguimiento: primero se vuelven a medir los que tienen historia (máx
 
 Deno.test('Recomendación medida trae oportunidad, competencia y etiqueta; sin medir, no', () => {
   const p = { tag: 'cocinadeautor', grupo: 'micronicho' as const, afinidad: 'directa' as const, local: false, motivo: '' };
-  const r = recomendar(p, sinEv, medicion({ nuevas_24h: 8, p25_interacciones: 60, mediana_recientes: 40 }), 'Aguascalientes', 'Aguascalientes', 40, 1);
+  const r = recomendar(p, sinEv, medicion({ nuevas_24h: 8, p25_interacciones: 60, mediana_recientes: 40 }), 'Aguascalientes', 'Aguascalientes', 40, 1, 20);
   assert(r.oportunidad != null && r.oportunidad > 60, `${r.oportunidad}`);
   assertEquals(r.competencia, 'Baja');
-  assertEquals(r.etiqueta, 'emergente');
+  assertEquals(r.velocidad, 60);
+  assertEquals(r.evidencia.crec_publicaciones, 20);
+  assertEquals(r.etiqueta, 'acelerada');
+  assertEquals(r.categoria_oportunidad != null, true);
   assertEquals(r.evidencia.afinidad, 'directa');
   const s = recomendar(p, sinEv, null, null, null);
-  assertEquals([s.oportunidad, s.competencia, s.etiqueta], [null, null, null]);
+  assertEquals([s.oportunidad, s.competencia, s.etiqueta, s.velocidad], [null, null, null, null]);
 });

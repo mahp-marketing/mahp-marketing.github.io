@@ -70,3 +70,22 @@ Pedido del PO (2026-12-08): no recomendar solo los hashtags más grandes, sino l
 3. **Micro nichos**: grupo nuevo de la IA (nichos derivados y específicos, p. ej. #cocinadeautor); +8 de prioridad al elegir qué medir.
 4. **Seguimiento**: hasta 14 mediciones por semana; primero hasta 8 hashtags con historia (se vuelven a medir cada semana para tener crecimiento), luego los nuevos. Los mejores medidos la semana anterior se conservan aunque la IA no los repita. Una medición vale ~5.5 días para que el cron del lunes siguiente la renueve.
 5. **Probabilidad de crecimiento a 30 días**: solo con ≥ 4 semanas de historia. Paseo aleatorio con deriva sobre el log de la mediana semanal; la deriva se encoge con pocas semanas (n/(n+3)), la volatilidad tiene piso de 0.15 y el resultado va de 5 a 95 %. Confianza: Baja 4–5 semanas, Media 6–7, Alta ≥ 8. Cada predicción se guarda en `hashtag_growth_predictions` y el cron la cierra con la primera medición desde el horizonte (`crecio`), para medir su precisión.
+
+## 9. v72 — Hashtag Opportunities + Early Trend Detector
+
+Pedido del PO (2026-12-13): plataforma de inteligencia predictiva; oportunidad antes que popularidad. Decisiones: fórmula 35/30/20/15, 4 bloques, feed solo con resumen, solo el giro de la empresa.
+
+| Pedido | Decisión | Motivo |
+|---|---|---|
+| Vistas, total de publicaciones, número de creadores, audio | **No disponible** | La búsqueda oficial de hashtags no los da; sin scraping |
+| Engagement en % | **Interacciones** | Requiere los seguidores de cada cuenta, que la búsqueda por hashtag no da |
+| Endpoints REST `/hashtags/...` | **Acciones de la función `hashtags`** | Arquitectura actual de MAHP (Edge Functions + RLS) |
+| Elegir otra industria | **Solo el giro de la empresa** | El cupo de Meta (30 hashtags por semana) se dedica a lo que le sirve |
+
+Fases: 1 detector + 4 bloques (v72, hecha) · 2 Opportunity Feed (temas, formato y palabras clave de las destacadas; solo el resumen) · 3 predicción 7/30/90 días (90 solo con ≥ 12 semanas) · 4 aprendizaje con los hashtags de las publicaciones propias.
+
+1. **Velocidad** = crecimiento % de publicaciones nuevas en 24 h (nulo si la base < 3 o las dos semanas en el tope de 50) + crecimiento % de la mediana de interacciones de las destacadas. Se usa en el Opportunity Score (puntos −50 % → 0, 0 → 40, +100 % → 100) y en el grupo Emergentes.
+2. **Opportunity Score** = compatibilidad (+10 si nombra la ciudad o el estado) 35 % + crecimiento 30 % + engagement promedio 20 % + competencia inversa 15 % + aprendizaje ±10; los factores sin dato reparten su peso.
+3. **Competencia** 0–100 = 50 % volumen (nuevas en 24 h / 50) + 50 % barrera (cuartil bajo de interacciones de las destacadas, log, 20 000 = 100). Niveles 20/35/60/80. Extrema → etiqueta Saturado o Sobreutilizado.
+4. **Detector**: compatibilidad > 75, velocidad > 30, competencia < 50, engagement > promedio de los hashtags medidos de la corrida (≥ 3). Confianza Alta = los dos crecimientos + ≥ 20 destacadas + ≥ 3 semanas; Media = ≥ 9 destacadas; Baja el resto. Pone la etiqueta 🚀 emergente (sobre acelerada/constante, nunca sobre rendimiento comprobado), guarda `hashtag_emerging_alerts` y notifica a administrador y director solo las nuevas en 4 semanas.
+5. **Bloques**: Oportunidades (≥ 65 y no saturado) · Emergentes (detector) · Recomendados (score del §7 por grupo, sin saturados) · Saturados (< 50 o competencia Extrema), 5 por bloque con «Ver los N».

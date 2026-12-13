@@ -23,8 +23,7 @@ const est = {
   supabase: null, companyId: null, cont: null, rol: null, industria: null, giroOtro: null, editandoGiro: false, giroBorrador: null,
   terminos: null, aceptados: false, dias: 30, giro: '', items: [], adaptaciones: {}, pidiendoPatrones: false,
   fuentes: [], tendencias: [], ciudad: null,
-  hashtags: [], hashtagRun: null, grupo: '', hashAbiertos: new Set(), recalculando: false, etiqueta: '',
-  vistaHash: (() => { try { return localStorage.getItem('mahp-hash-vista') === 'oportunidades' ? 'oportunidades' : 'recomendados'; } catch { return 'recomendados'; } })(),
+  hashtags: [], hashtagRun: null, grupo: '', hashAbiertos: new Set(), recalculando: false, bloquesAbiertos: new Set(),
 };
 // Términos de la comunidad: solo el administrador. El giro también lo cambia el director (v71).
 const esAdmin = () => ['company_admin', 'super_admin'].includes(est.rol);
@@ -125,7 +124,7 @@ async function cargarExternas() {
     sb.from('trend_sources').select('id, kind, value, active, last_error, last_run_at').eq('company_id', est.companyId).order('created_at'),
     sb.from('external_trends').select('id, platform, author, title, title_es, thumbnail_url, url, published_at, metrics, engagement, per_day, score, analysis')
       .eq('company_id', est.companyId).is('hidden_at', null).order('score', { ascending: false }).limit(20),
-    sb.from('hashtag_recommendations').select('tag, capa, grupo, motivo, relevancia, compatibilidad, popularidad, tendencia, crecimiento, nivel_tendencia, viral_n, geo, aprendizaje, score, categoria, medido, evidencia, computed_at, oportunidad, competencia, engagement_reciente, etiqueta, prob_crecimiento, confianza, semanas_historia')
+    sb.from('hashtag_recommendations').select('tag, capa, grupo, motivo, relevancia, compatibilidad, popularidad, tendencia, crecimiento, nivel_tendencia, viral_n, geo, aprendizaje, score, categoria, medido, evidencia, computed_at, oportunidad, competencia, engagement_reciente, etiqueta, prob_crecimiento, confianza, semanas_historia, velocidad, competencia_pts, emergente, emergente_confianza')
       .eq('company_id', est.companyId).order('score', { ascending: false }),
     sb.from('hashtag_runs').select('created_at, trigger, propuestas, medidos, usados_semana, aviso, error')
       .eq('company_id', est.companyId).order('created_at', { ascending: false }).limit(1),
@@ -363,28 +362,41 @@ function accionesHashtag(h) {
     </div>`;
 }
 
-// Fila de la vista Oportunidades (v59).
+// Hashtag Opportunities (v59 → v72). Clasificación del PO (2026-12-13).
+const CLASE_OP = { Excelente: ['🟢', 'Oportunidad Excelente'], Alta: ['🔥', 'Oportunidad Alta'], Media: ['📈', 'Oportunidad Media'],
+  Vigilar: ['⚠️', 'Vigilar'], Saturado: ['❌', 'Saturado'] };
+const claseOp = n => (n >= 95 ? 'Excelente' : n >= 80 ? 'Alta' : n >= 65 ? 'Media' : n >= 50 ? 'Vigilar' : 'Saturado');
+// Filas anteriores a v72 traen la competencia en 4 niveles.
+const nivelComp = c => (c === 'Muy alta' ? 'Extrema' : c);
+const esSaturado = h => h.oportunidad != null && (h.oportunidad < 50 || nivelComp(h.competencia) === 'Extrema');
+const velocidadDe = h => h.velocidad ?? h.crecimiento;
+const MAX_BLOQUE = 5;
+
 function filaOportunidad(h) {
   const ev = h.evidencia ?? {};
   const abierto = est.hashAbiertos.has(h.tag);
   const [emoji, texto] = ETIQUETAS[h.etiqueta] ?? [];
-  const compat = h.compatibilidad ?? h.relevancia;
-  const factores = [['Compatibilidad', compat, '35 %'], ['Crecimiento', ev.crecimiento_pts, '25 %'], ['Engagement promedio', h.engagement_reciente, '20 %'],
-    ['Afinidad con tu ciudad', h.geo, '10 %'], ['Competencia (inversa)', ev.competencia_inv, '10 %']];
+  const compat = ev.compatibilidad_op ?? h.compatibilidad ?? h.relevancia;
+  const vel = velocidadDe(h);
+  const [cEmoji, cTexto] = CLASE_OP[claseOp(h.oportunidad)];
+  const factores = [['Compatibilidad', compat, '35 %'], ['Crecimiento', ev.crecimiento_pts, '30 %'], ['Engagement promedio', h.engagement_reciente, '20 %'],
+    ['Competencia (inversa)', ev.competencia_inv, '15 %']];
   const lista = factores.map(([k, v, w]) => `<li><span>${k} <small>(${w})</small></span><strong>${v == null ? 'sin dato' : v}</strong></li>`).join('');
   const pred = h.prob_crecimiento != null
     ? `🔮 Probabilidad de crecimiento a 30 días: <strong>${h.prob_crecimiento} %</strong> · Confianza ${s(h.confianza)}`
     : `🔮 Reuniendo historia (${Math.min(h.semanas_historia ?? 1, 3)} de 4 semanas) para estimar su crecimiento`;
+  const partes = [ev.crec_publicaciones != null ? `publicaciones nuevas en 24 h ${pct(ev.crec_publicaciones)}` : null,
+    ev.crec_interacciones != null ? `interacciones ${pct(ev.crec_interacciones)}` : null].filter(Boolean);
   return `<li class="hash-fila">
     <div class="hash-fila-cab">
       <span class="hash-tag">${emoji ? `${emoji} ` : ''}#${s(h.tag)}</span>
-      <span class="hash-score ${claseHash(h.oportunidad)}" title="Opportunity Score de 0 a 100">Score ${h.oportunidad}</span>
+      <span class="hash-score ${claseHash(h.oportunidad)}" title="Opportunity Score de 0 a 100: ${cTexto}">${h.oportunidad} · ${cEmoji} ${cTexto.replace('Oportunidad ', '')}</span>
     </div>
     ${texto ? `<span class="hash-etiqueta hash-et-${h.etiqueta}">${texto}</span>` : ''}
     <dl class="hash-datos hash-datos-2">
       <div><dt>Compatibilidad</dt><dd>${compat} %</dd></div>
-      <div><dt>Crecimiento</dt><dd>${h.crecimiento != null ? `<span class="${h.crecimiento >= 0 ? 'hash-sube' : 'hash-baja-txt'}">${pct(h.crecimiento)}</span>` : '<small>Sin semana anterior</small>'}</dd></div>
-      <div><dt>Competencia <small>(estimada)</small></dt><dd>${h.competencia ? s(h.competencia) : '—'}</dd></div>
+      <div><dt>Crecimiento</dt><dd>${vel != null ? `<span class="${vel >= 0 ? 'hash-sube' : 'hash-baja-txt'}">${pct(vel)}</span>` : '<small>Sin semana anterior</small>'}</dd></div>
+      <div><dt>Competencia <small>(estimada)</small></dt><dd>${h.competencia ? s(nivelComp(h.competencia)) : '—'}</dd></div>
       <div><dt>Tendencia</dt><dd>${h.nivel_tendencia ? s(h.nivel_tendencia) : '—'}</dd></div>
     </dl>
     <p class="hash-pred">${pred}</p>
@@ -393,8 +405,10 @@ function filaOportunidad(h) {
       ${h.motivo ? `<p>${s(h.motivo)}</p>` : ''}
       <p class="hash-det-tit">Opportunity Score ${h.oportunidad}</p><ul class="hash-comp">${lista}
         ${h.aprendizaje ? `<li><span>Ajuste por tus resultados</span><strong>${h.aprendizaje > 0 ? '+' : ''}${h.aprendizaje}</strong></li>` : ''}</ul>
+      ${partes.length ? `<p class="mi-tile-nota">Velocidad de tendencia ${pct(vel)} = ${partes.join(' + ')}, contra la semana anterior. Instagram no da vistas por hashtag.</p>` : ''}
+      ${compat > (h.compatibilidad ?? compat) ? `<p class="mi-tile-nota">Incluye +${compat - h.compatibilidad} de compatibilidad porque nombra tu ciudad o estado.</p>` : ''}
       ${ev.mediana_recientes != null ? `<p class="mi-tile-nota">Una publicación reciente con este hashtag obtiene unas ${compacto(ev.mediana_recientes)} interacciones.</p>` : ''}
-      <p class="mi-tile-nota">Competencia estimada: Instagram no da el total de publicaciones de un hashtag. Se calcula con las publicaciones nuevas en 24 h (${ev.nuevas_24h >= 50 ? '50 o más' : ev.nuevas_24h ?? '—'}) y las interacciones que se necesitan para entrar a las destacadas (${compacto(ev.p25_interacciones ?? ev.mediana_interacciones)}).</p>
+      <p class="mi-tile-nota">Competencia estimada${h.competencia_pts != null ? ` (${h.competencia_pts} de 100)` : ''}: Instagram no da el total de publicaciones de un hashtag. Se calcula con las publicaciones nuevas en 24 h (${ev.nuevas_24h >= 50 ? '50 o más' : ev.nuevas_24h ?? '—'}) y las interacciones que se necesitan para entrar a las destacadas (${compacto(ev.p25_interacciones ?? ev.mediana_interacciones)}).</p>
       ${h.prob_crecimiento != null ? `<p class="mi-tile-nota">La probabilidad sale de ${h.semanas_historia} semanas de interacciones: cuánto y qué tan parejo ha crecido. Es una estimación, no una garantía.</p>` : ''}
       ${ev.propias_n ? `<p class="mi-tile-nota">Lo usaste en ${ev.propias_n} publicación(es)${ev.propias_indice != null ? ` con índice promedio de ${ev.propias_indice}` : ''}.</p>` : ''}
       ${ev.industria_empresas >= 3 ? `<p class="mi-tile-nota">En ${ev.industria_empresas} negocios de tu giro de la comunidad MAHP rinde un índice promedio de ${ev.industria_indice}.</p>` : ''}
@@ -402,23 +416,77 @@ function filaOportunidad(h) {
   </li>`;
 }
 
-function vistaOportunidades() {
+// Tarjeta del Early Trend Detector (v72).
+function alertaEmergente(h) {
+  const ev = h.evidencia ?? {};
+  const vel = velocidadDe(h);
+  return `<li class="hash-fila hash-alerta">
+    <div class="hash-fila-cab"><span class="hash-tag">🚨 #${s(h.tag)}</span>
+      <span class="hash-score ${claseHash(h.oportunidad)}" title="Opportunity Score">${h.oportunidad}</span></div>
+    <dl class="hash-datos hash-datos-2">
+      <div><dt>Compatibilidad</dt><dd>${ev.compatibilidad_op ?? h.compatibilidad}</dd></div>
+      <div><dt>Crecimiento</dt><dd><span class="hash-sube">${pct(vel)}</span></dd></div>
+      <div><dt>Competencia</dt><dd>${s(nivelComp(h.competencia) ?? '—')}</dd></div>
+      <div><dt>Confianza</dt><dd>${s(h.emergente_confianza ?? '—')}</dd></div>
+    </dl>
+    ${accionesHashtag(h)}
+    ${est.hashAbiertos.has(h.tag) ? `<div class="hash-detalle">
+      ${h.motivo ? `<p>${s(h.motivo)}</p>` : ''}
+      <p class="mi-tile-nota">Cumple las 4 condiciones: compatibilidad mayor a 75, crecimiento mayor a 30 %, competencia menor a 50 de 100${h.competencia_pts != null ? ` (${h.competencia_pts})` : ''} y engagement por encima del promedio de los hashtags medidos de tu giro.</p>
+      <p class="mi-tile-nota">Confianza: Alta con crecimiento de publicaciones e interacciones, 20 o más destacadas y 3 semanas de historia; Media con 9 o más destacadas; Baja con menos datos.</p>
+    </div>` : ''}
+  </li>`;
+}
+
+// Fila corta del bloque de saturados.
+function filaSaturado(h) {
+  const comp = nivelComp(h.competencia);
+  const motivo = comp === 'Extrema' ? 'competencia extrema: tu publicación se pierde entre muchas'
+    : (h.compatibilidad ?? 0) < 60 ? 'poca relación con tu giro' : 'score de oportunidad bajo';
+  return `<li class="hash-fila hash-fila-corta">
+    <div class="hash-fila-cab"><span class="hash-tag">❌ #${s(h.tag)}</span><span class="hash-score hash-baja">${h.oportunidad}</span></div>
+    <p class="hash-pred">Evitar: ${motivo}${comp ? ` · Competencia ${s(comp)}` : ''}</p>
+  </li>`;
+}
+
+function bloque(id, titulo, ayuda, items, pintarFila, vacio) {
+  const abierto = est.bloquesAbiertos.has(id);
+  const visibles = abierto ? items : items.slice(0, MAX_BLOQUE);
+  return `<section class="hash-bloque" aria-label="${s(titulo)}">
+    <h4 class="hash-bloque-tit">${titulo} <small>${items.length}</small></h4>
+    ${ayuda ? `<p class="mi-tile-nota">${ayuda}</p>` : ''}
+    ${items.length ? `<ol class="hash-lista">${visibles.map(pintarFila).join('')}</ol>` : `<p class="mi-rango">${vacio}</p>`}
+    ${items.length > MAX_BLOQUE ? `<button class="pred-link" data-accion="hash-bloque" data-bloque="${id}">${abierto ? 'Ver menos' : `Ver los ${items.length}`}</button>` : ''}
+  </section>`;
+}
+
+function vistaBloques() {
   const conScore = est.hashtags.filter(h => h.oportunidad != null).sort((a, b) => b.oportunidad - a.oportunidad);
-  if (!conScore.length) {
-    return '<p class="mi-rango">Aún no hay hashtags medidos con Instagram con los datos de oportunidad. Se calculan en la siguiente actualización (cada lunes o con ↻).</p>';
-  }
-  const cuenta = e => conScore.filter(h => h.etiqueta === e).length;
-  const lista = conScore.filter(h => !est.etiqueta || h.etiqueta === est.etiqueta);
+  const hayCrecimiento = conScore.some(h => velocidadDe(h) != null);
+  const oportunidades = conScore.filter(h => !esSaturado(h) && h.oportunidad >= 65);
+  const emergentes = conScore.filter(h => h.emergente).sort((a, b) => velocidadDe(b) - velocidadDe(a));
+  const saturados = conScore.filter(esSaturado).sort((a, b) => a.oportunidad - b.oportunidad);
+  const lista = est.hashtags.filter(h => !est.grupo || grupoDe(h) === est.grupo);
+  const recomendados = [...lista.filter(h => h.medido), ...lista.filter(h => !h.medido)].filter(h => !esSaturado(h));
+  const utiles = est.hashtags.filter(h => !esSaturado(h));
+  const cuenta = g => utiles.filter(h => grupoDe(h) === g).length;
   const sinMedir = est.hashtags.length - conScore.length;
   return `
-    <div class="hash-grupos" role="group" aria-label="Etiqueta">
-      <button class="hash-grupo" data-accion="hash-etiqueta" data-etiqueta="" aria-pressed="${!est.etiqueta}">Todas <small>${conScore.length}</small></button>
-      ${Object.entries(ETIQUETAS).filter(([e]) => cuenta(e)).map(([e, [emoji, texto]]) =>
-        `<button class="hash-grupo" data-accion="hash-etiqueta" data-etiqueta="${e}" aria-pressed="${est.etiqueta === e}">${emoji} ${texto} <small>${cuenta(e)}</small></button>`).join('')}
-    </div>
-    <ol class="hash-lista">${lista.map(filaOportunidad).join('')}</ol>
-    ${!lista.length ? '<p class="mi-rango">Sin hashtags con esta etiqueta.</p>' : ''}
-    ${sinMedir ? `<p class="mi-tile-nota">${sinMedir} hashtag(s) sin medir esta semana no tienen score de oportunidad (Instagram permite consultar 30 por semana).</p>` : ''}`;
+    ${bloque('oportunidades', '🚀 Oportunidades detectadas', 'Opportunity Score de 65 o más y sin saturar, de mayor a menor.', oportunidades, filaOportunidad,
+      conScore.length ? 'Ningún hashtag medido llega a 65 esta semana.' : 'Aún no hay hashtags medidos con Instagram. Se miden cada lunes o con ↻.')}
+    ${bloque('emergentes', '🚨 Tendencias emergentes', '', emergentes, alertaEmergente,
+      hayCrecimiento ? 'Ningún hashtag cumple hoy las 4 condiciones del detector.' : 'El detector necesita dos semanas de mediciones para calcular el crecimiento; aparecerán desde la próxima actualización semanal.')}
+    <section class="hash-bloque" aria-label="Recomendados para tu industria">
+      <h4 class="hash-bloque-tit">🏆 Recomendados para ${s(etiquetaGiro())} <small>${recomendados.length}</small></h4>
+      <div class="hash-grupos" role="group" aria-label="Grupo">${GRUPOS_HASH.map(([g, t]) => {
+        const n = g ? cuenta(g) : utiles.length;
+        return `<button class="hash-grupo" data-accion="hash-grupo" data-grupo="${g}" aria-pressed="${est.grupo === g}" ${g && !n ? 'disabled' : ''}>${t} <small>${n}</small></button>`;
+      }).join('')}</div>
+      ${recomendados.length ? `<ol class="hash-lista">${(est.bloquesAbiertos.has('recomendados') ? recomendados : recomendados.slice(0, MAX_BLOQUE)).map(filaHashtag).join('')}</ol>` : '<p class="mi-rango">Sin hashtags en este grupo.</p>'}
+      ${recomendados.length > MAX_BLOQUE ? `<button class="pred-link" data-accion="hash-bloque" data-bloque="recomendados">${est.bloquesAbiertos.has('recomendados') ? 'Ver menos' : `Ver los ${recomendados.length}`}</button>` : ''}
+    </section>
+    ${bloque('saturados', '⚠️ Hashtags saturados', 'Conviene evitarlos: competencia extrema o Opportunity Score menor a 50.', saturados, filaSaturado, 'Ninguno de los hashtags medidos está saturado.')}
+    ${sinMedir ? `<p class="mi-tile-nota">${sinMedir} hashtag(s) sin medir esta semana no tienen score de oportunidad (Instagram permite consultar 30 por semana); aparecen solo en Recomendados.</p>` : ''}`;
 }
 
 function filaHashtag(h) {
@@ -457,9 +525,6 @@ function filaHashtag(h) {
 
 function panelHashtags() {
   const run = est.hashtagRun;
-  const cuenta = g => est.hashtags.filter(h => grupoDe(h) === g).length;
-  const lista = est.hashtags.filter(h => !est.grupo || grupoDe(h) === est.grupo);
-  const medidos = lista.filter(h => h.medido), sinMedir = lista.filter(h => !h.medido);
   let cuerpo;
   if (!est.industria || (est.editandoGiro && editaGiro())) {
     cuerpo = editaGiro()
@@ -471,35 +536,19 @@ function panelHashtags() {
   } else if (!est.hashtags.length) {
     cuerpo = `<p class="mi-rango">${run?.error ? `⚠️ ${s(run.error)}` : 'Aún no hay recomendaciones. Se calculan cada lunes.'}</p>
       ${editaFuentes() ? '<button class="btn-auto" data-accion="recalcular-hashtags">#️⃣ Calcular ahora</button>' : ''}`;
-  } else if (est.vistaHash === 'oportunidades') {
-    cuerpo = vistaOportunidades();
   } else {
-    cuerpo = `
-      <div class="hash-grupos" role="group" aria-label="Grupo">${GRUPOS_HASH.map(([g, t]) => {
-        const n = g ? cuenta(g) : est.hashtags.length;
-        return `<button class="hash-grupo" data-accion="hash-grupo" data-grupo="${g}" aria-pressed="${est.grupo === g}" ${g && !n ? 'disabled' : ''}>${t} <small>${n}</small></button>`;
-      }).join('')}</div>
-      ${est.grupo === 'emergentes' ? '<p class="mi-tile-nota">Hashtags cuyas interacciones crecieron 25 % o más contra la semana anterior.</p>' : ''}
-      ${medidos.length ? `<ol class="hash-lista">${medidos.map(filaHashtag).join('')}</ol>` : ''}
-      ${sinMedir.length ? `<h4 class="hash-sub">Sin medir esta semana</h4>
-        <p class="mi-tile-nota">Score solo con compatibilidad y ciudad: Instagram permite consultar 30 hashtags por semana.</p>
-        <ol class="hash-lista">${sinMedir.map(filaHashtag).join('')}</ol>` : ''}
-      ${!lista.length ? '<p class="mi-rango">Sin hashtags en este grupo.</p>' : ''}`;
+    cuerpo = vistaBloques();
   }
   return `<aside class="hash-panel" aria-label="Hashtags recomendados">
     <div class="hash-cab">
-      <h3>#️⃣ Hashtags recomendados</h3>
+      <h3>#️⃣ Hashtag Opportunities</h3>
       ${editaFuentes() && est.industria && est.hashtags.length && !est.recalculando ? '<button class="mi-actualizar" data-accion="recalcular-hashtags" title="Recalcular ahora" aria-label="Recalcular hashtags">↻</button>' : ''}
     </div>
     ${est.industria ? `<p class="mi-tile-nota">Para ${s(etiquetaGiro())}${est.ciudad ? ` · ${s(est.ciudad)}` : ''}${run && !run.error ? ` · ${s(new Date(run.created_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}` : ''}${editaGiro() && !est.editandoGiro ? ' · <button class="hash-cambiar-giro" data-accion="cambiar-giro">✏️ Cambiar giro</button>' : ''}</p>` : ''}
     ${run?.aviso ? `<p class="mi-tile-nota hash-aviso">⚠️ ${s(run.aviso)}</p>` : ''}
     ${editaFuentes() && est.hashtags.length && est.fuentes.length >= MAX_FUENTES ? `<p class="mi-tile-nota hash-aviso">Ya sigues ${MAX_FUENTES} fuentes, el máximo. Para agregar un hashtag, primero quita una fuente con la ✕ en Tendencias externas.</p>` : ''}
-    ${est.industria && est.hashtags.length && !est.recalculando && !(est.editandoGiro && editaGiro()) ? `<div class="hash-vista" role="group" aria-label="Vista">
-      <button data-accion="hash-vista" data-vista="recomendados" aria-pressed="${est.vistaHash !== 'oportunidades'}">Recomendados</button>
-      <button data-accion="hash-vista" data-vista="oportunidades" aria-pressed="${est.vistaHash === 'oportunidades'}">🚀 Oportunidades</button>
-    </div>` : ''}
     ${cuerpo}
-    ${est.vistaHash === 'oportunidades' && est.hashtags.length ? `<p class="mi-tile-nota">Opportunity Score = compatibilidad 35 % + crecimiento 25 % + engagement promedio 20 % + ciudad 10 % + competencia inversa 10 %, más ±10 por tus propios resultados. Prioriza hashtags compatibles que crecen y aún no están saturados, no los más grandes.${run?.usados_semana != null ? ` Consultas de Instagram esta semana: ${run.usados_semana} de 30.` : ''}</p>` : `<p class="mi-tile-nota">Compatibilidad = coincidencia semántica 50 % + historia en tu industria 20 % + uso en cuentas similares 15 % + engagement observado 15 %. Score = compatibilidad 40 % + popularidad 30 % + tendencia 20 % + ciudad 10 %, más ±10 por tus propios resultados. Los datos de Instagram vienen de su búsqueda oficial de hashtags (publicaciones destacadas y recientes); Instagram no da vistas ni el total de publicaciones de un hashtag, por eso se muestran interacciones.${run?.usados_semana != null ? ` Consultas de Instagram esta semana: ${run.usados_semana} de 30.` : ''}</p>`}
+    ${est.hashtags.length ? `<p class="mi-tile-nota">Opportunity Score = compatibilidad 35 % + crecimiento 30 % + engagement promedio 20 % + competencia inversa 15 %, más ±10 por tus propios resultados; si el hashtag nombra tu ciudad o estado suma a la compatibilidad. Crecimiento = publicaciones nuevas en 24 h + interacciones, contra la semana anterior. Clasificación: 95 Excelente · 80 Alta · 65 Media · 50 Vigilar · menos de 50 Saturado. Los datos vienen de la búsqueda oficial de hashtags de Instagram, que no da vistas ni el total de publicaciones.${run?.usados_semana != null ? ` Consultas de Instagram esta semana: ${run.usados_semana} de 30.` : ''}</p>` : ''}
   </aside>`;
 }
 
@@ -617,13 +666,11 @@ async function manejarClic(e) {
   if (accion === 'cambiar-giro') { est.editandoGiro = true; est.giroBorrador = null; pintar(); return; }
   if (accion === 'cancelar-giro') { est.editandoGiro = false; est.giroBorrador = null; pintar(); return; }
   if (accion === 'guardar-giro-otro') { await guardarGiroOtro(b.closest('.giro-editor')); return; }
-  if (accion === 'hash-vista') {
-    est.vistaHash = b.dataset.vista;
-    try { localStorage.setItem('mahp-hash-vista', est.vistaHash); } catch { /* modo privado */ }
+  if (accion === 'hash-bloque') {
+    est.bloquesAbiertos.has(b.dataset.bloque) ? est.bloquesAbiertos.delete(b.dataset.bloque) : est.bloquesAbiertos.add(b.dataset.bloque);
     pintar();
     return;
   }
-  if (accion === 'hash-etiqueta') { est.etiqueta = b.dataset.etiqueta; pintar(); return; }
   if (accion === 'hash-grupo') { est.grupo = b.dataset.grupo; pintar(); return; }
   if (accion === 'hash-detalle') {
     est.hashAbiertos.has(b.dataset.tag) ? est.hashAbiertos.delete(b.dataset.tag) : est.hashAbiertos.add(b.dataset.tag);

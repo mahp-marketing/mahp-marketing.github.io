@@ -52,9 +52,11 @@ export interface Recomendacion {
     mediana_interacciones: number | null; nuevas_24h: number | null; recientes_7d: number | null; top_n: number | null;
     afinidad?: Afinidad; p25_interacciones?: number | null; mediana_recientes?: number | null;
     crecimiento_pts?: number | null; competencia_inv?: number | null; engagement_reciente?: number | null;
+    crec_interacciones?: number | null; crec_publicaciones?: number | null; compatibilidad_op?: number;
   };
-  // Hashtag Opportunities (v59)
+  // Hashtag Opportunities (v59 → v72)
   oportunidad: number | null; competencia: Competencia | null; engagement_reciente: number | null; etiqueta: Etiqueta | null;
+  velocidad: number | null; competencia_pts: number | null; categoria_oportunidad: string | null;
 }
 
 export const PESOS = { compatibilidad: 0.4, popularidad: 0.3, tendencia: 0.2, geo: 0.1 } as const;
@@ -218,13 +220,19 @@ export function medir(top: MediaMeta[], recientes: MediaMeta[], ahora = Date.now
   };
 }
 
-// ── Hashtag Opportunities (v59) ─────────────────────────────────────
+// ── Hashtag Opportunities (v59 → v72) ───────────────────────────────
 // No busca el hashtag más grande sino el de mejor oportunidad: compatible,
 // creciendo, con buen engagement y competencia moderada. Instagram no da el
 // total de publicaciones de un hashtag: la competencia es una estimación.
-export type Competencia = 'Baja' | 'Media' | 'Alta' | 'Muy alta';
+// v72 (PO 2026-12-13): pesos 35/30/20/15 sin geografía aparte (lo local suma
+// dentro de la compatibilidad), velocidad de tendencia, competencia en 5
+// niveles y detector de tendencias emergentes.
+export type Competencia = 'Muy baja' | 'Baja' | 'Media' | 'Alta' | 'Extrema';
 export type Etiqueta = 'rendimiento' | 'emergente' | 'acelerada' | 'constante' | 'saturado' | 'sobreutilizado';
-export const PESOS_OPORTUNIDAD = { compatibilidad: 0.35, crecimiento: 0.25, engagement: 0.2, geo: 0.1, competencia: 0.1 } as const;
+export const PESOS_OPORTUNIDAD = { compatibilidad: 0.35, crecimiento: 0.3, engagement: 0.2, competencia: 0.15 } as const;
+export const BONO_LOCAL = 10;                 // compatibilidad extra si el hashtag nombra la ciudad o el estado
+// Detector de tendencias emergentes (condiciones del PO).
+export const EMERGENTE = { compatibilidad: 75, velocidad: 30, competencia: 50 } as const;
 const REF_RECIENTE = 500;                     // interacciones de una publicación reciente que dan 100
 export const MIN_SEMANAS_PREDICCION = 4;
 export const HORIZONTE_DIAS = 30;
@@ -245,23 +253,74 @@ export function engagementReciente(m: Medicion): number | null {
  * Competencia estimada: volumen de publicaciones nuevas en 24 h (Meta topa en
  * 50) y barrera de entrada a las destacadas (interacciones del cuartil bajo).
  */
-export function competencia(m: Medicion): { nivel: Competencia; inversa: number } | null {
+export function competencia(m: Medicion): { nivel: Competencia; inversa: number; puntos: number } | null {
   if (m.top_n < 3) return null;
   const volumen = Math.min(1, m.nuevas_24h / 50);
   const barreraBase = m.p25_interacciones ?? m.mediana_interacciones;
   const barrera = barreraBase == null ? volumen : Math.min(1, Math.log10(1 + barreraBase) / Math.log10(1 + REF_POPULAR));
-  const presion = 0.5 * volumen + 0.5 * barrera;
-  const nivel: Competencia = presion >= 0.8 ? 'Muy alta' : presion >= 0.6 ? 'Alta' : presion >= 0.35 ? 'Media' : 'Baja';
-  return { nivel, inversa: acota(100 * (1 - presion)) };
+  const puntos = acota(100 * (0.5 * volumen + 0.5 * barrera));
+  return { nivel: nivelCompetencia(puntos), inversa: 100 - puntos, puntos };
 }
 
-/** Opportunity Score 0–100 (35/25/20/10/10 + aprendizaje). Sin medición de Instagram no hay score. */
+/** Competencia 0–100 → 5 niveles (v72). */
+export function nivelCompetencia(puntos: number): Competencia {
+  return puntos >= 80 ? 'Extrema' : puntos >= 60 ? 'Alta' : puntos >= 35 ? 'Media' : puntos >= 20 ? 'Baja' : 'Muy baja';
+}
+
+/**
+ * Crecimiento % de las publicaciones nuevas en 24 h contra la semana anterior.
+ * Meta entrega como máximo 50: si las dos semanas llegaron al tope no se
+ * puede saber si creció, y con menos de 3 la base es demasiado chica.
+ */
+export function crecimientoPublicaciones(actual: number | null, anterior: number | null): number | null {
+  if (actual == null || anterior == null || anterior < 3) return null;
+  if (actual >= 50 && anterior >= 50) return null;
+  return Math.max(-99, Math.min(999, Math.round(100 * (actual - anterior) / anterior)));
+}
+
+/**
+ * Trend Velocity = crecimiento de publicaciones + crecimiento de interacciones
+ * (fórmula del PO). Instagram no da vistas por hashtag, así que ese término
+ * no existe. Con un solo componente medido se usa ese.
+ */
+export function velocidad(crecInteracciones: number | null, crecPublicaciones: number | null): number | null {
+  if (crecInteracciones == null && crecPublicaciones == null) return null;
+  return Math.max(-99, Math.min(999, (crecInteracciones ?? 0) + (crecPublicaciones ?? 0)));
+}
+
+/** Compatibilidad para el Opportunity Score: lo local suma aquí (v72, sin factor de geografía aparte). */
+export function compatibilidadLocal(compat: number, geo: number): number {
+  return acota(compat + (geo >= 80 ? BONO_LOCAL : 0));
+}
+
+/** Opportunity Score 0–100 (35/30/20/15 + aprendizaje). Sin medición de Instagram no hay score. */
 export function oportunidad(
-  compat: number, crecPts: number | null, eng: number | null, geo: number, compInv: number | null, ajuste: number,
+  compat: number, crecPts: number | null, eng: number | null, compInv: number | null, ajuste: number,
 ): number | null {
   if (compInv == null) return null;
   const P = PESOS_OPORTUNIDAD;
-  return acota(ponderar([[compat, P.compatibilidad], [crecPts, P.crecimiento], [eng, P.engagement], [geo, P.geo], [compInv, P.competencia]]) + ajuste);
+  return acota(ponderar([[compat, P.compatibilidad], [crecPts, P.crecimiento], [eng, P.engagement], [compInv, P.competencia]]) + ajuste);
+}
+
+/** Clasificación del Opportunity Score (PO 2026-12-13). */
+export function categoriaOportunidad(score: number): 'Excelente' | 'Alta' | 'Media' | 'Vigilar' | 'Saturado' {
+  return score >= 95 ? 'Excelente' : score >= 80 ? 'Alta' : score >= 65 ? 'Media' : score >= 50 ? 'Vigilar' : 'Saturado';
+}
+
+/**
+ * Early Trend Detector: compatibilidad > 75, velocidad > 30 %, competencia
+ * < 50 y engagement por encima del promedio de los hashtags medidos del giro.
+ * La confianza depende de cuántos datos sostienen la alerta.
+ */
+export function detectarEmergente(a: {
+  compat: number; velocidad: number | null; competencia: number | null; engagement: number | null; engagementPromedio: number | null;
+  componentes: number; top_n: number; semanas: number;
+}): { confianza: 'Baja' | 'Media' | 'Alta' } | null {
+  if (a.compat <= EMERGENTE.compatibilidad || a.velocidad == null || a.velocidad <= EMERGENTE.velocidad) return null;
+  if (a.competencia == null || a.competencia >= EMERGENTE.competencia) return null;
+  if (a.engagement == null || a.engagementPromedio == null || a.engagement <= a.engagementPromedio) return null;
+  const confianza = a.componentes >= 2 && a.top_n >= 20 && a.semanas >= 3 ? 'Alta' : a.top_n >= 9 ? 'Media' : 'Baja';
+  return { confianza };
 }
 
 /** Semanas seguidas con subida al final de la serie (más vieja primero). */
@@ -271,15 +330,18 @@ export function subidasSeguidas(serie: number[]): number {
   return n;
 }
 
-/** Etiqueta inteligente (primera regla que se cumple). Los resultados reales mandan sobre la estimación. */
+/**
+ * Etiqueta inteligente (primera regla que se cumple). Los resultados reales
+ * mandan sobre la estimación. "emergente" la pone el detector (v72), que
+ * necesita el promedio de engagement de todos los hashtags medidos.
+ */
 export function etiquetar(a: {
   compat: number; crec: number | null; comp: Competencia | null; subidas: number;
   propias_n: number; propias_indice: number | null; industria_empresas: number; industria_indice: number | null;
 }): Etiqueta | null {
   if ((a.propias_n >= MIN_USOS_APRENDIZAJE && (a.propias_indice ?? 0) >= 65) ||
       (a.industria_empresas >= MIN_EMPRESAS_INDUSTRIA && (a.industria_indice ?? 0) >= 65)) return 'rendimiento';
-  if (a.comp === 'Muy alta') return a.compat < 60 || (a.crec != null && a.crec < 0) ? 'sobreutilizado' : 'saturado';
-  if (a.compat >= 80 && a.crec != null && a.crec >= CRECIMIENTO_EMERGENTE && (a.comp === 'Baja' || a.comp === 'Media')) return 'emergente';
+  if (a.comp === 'Extrema') return a.compat < 60 || (a.crec != null && a.crec < 0) ? 'sobreutilizado' : 'saturado';
   if (a.crec != null && a.crec >= 50) return 'acelerada';
   if (a.subidas >= 3) return 'constante';
   return null;
@@ -471,6 +533,7 @@ export function validarPropuesta(texto: string, bloqueados: Set<string> = new Se
 /** Arma la recomendación final de un hashtag. */
 export function recomendar(
   p: Propuesta, ev: Evidencia, m: Medicion | null, ciudad: string | null, estado: string | null, crec: number | null = null, subidas = 0,
+  crecPub: number | null = null,
 ): Recomendacion {
   const pop = m ? popularidad(m) : null;
   const ten = m ? tendencia(m, crec) : null;
@@ -478,13 +541,15 @@ export function recomendar(
   const geo = geografia(p.tag, ciudad, estado, p.local, p.grupo);
   const ajuste = aprendizaje(ev);
   const r = puntuar(c.valor, pop, ten, geo, ajuste);
-  const grupo: Grupo = r.medido && crec != null && crec >= CRECIMIENTO_EMERGENTE && (m?.top_n ?? 0) >= 9 ? 'emergentes' : p.grupo;
+  const vel = r.medido ? velocidad(crec, crecPub) : null;
+  const grupo: Grupo = r.medido && vel != null && vel >= CRECIMIENTO_EMERGENTE && (m?.top_n ?? 0) >= 9 ? 'emergentes' : p.grupo;
   const comp = r.medido && m ? competencia(m) : null;
   const eng = r.medido && m ? engagementReciente(m) : null;
-  const crecPts = r.medido ? puntosCrecimiento(crec) : null;
-  const op = r.medido ? oportunidad(c.valor, crecPts, eng, geo, comp?.inversa ?? null, ajuste) : null;
+  const crecPts = r.medido ? puntosCrecimiento(vel) : null;
+  const compatOp = compatibilidadLocal(c.valor, geo);
+  const op = r.medido ? oportunidad(compatOp, crecPts, eng, comp?.inversa ?? null, ajuste) : null;
   const etiqueta = op == null ? null : etiquetar({
-    compat: c.valor, crec, comp: comp?.nivel ?? null, subidas, propias_n: ev.propias_n, propias_indice: ev.propias_indice,
+    compat: compatOp, crec: vel, comp: comp?.nivel ?? null, subidas, propias_n: ev.propias_n, propias_indice: ev.propias_indice,
     industria_empresas: ev.industria_empresas, industria_indice: ev.industria_indice,
   });
   return {
@@ -496,7 +561,9 @@ export function recomendar(
       recientes_7d: m?.recientes_7d ?? null, top_n: m?.top_n ?? null,
       afinidad: p.afinidad, p25_interacciones: m?.p25_interacciones ?? null, mediana_recientes: m?.mediana_recientes ?? null,
       crecimiento_pts: crecPts, competencia_inv: comp?.inversa ?? null, engagement_reciente: eng,
+      crec_interacciones: r.medido ? crec : null, crec_publicaciones: r.medido ? crecPub : null, compatibilidad_op: compatOp,
     },
     oportunidad: op, competencia: comp?.nivel ?? null, engagement_reciente: eng, etiqueta,
+    velocidad: vel, competencia_pts: comp?.puntos ?? null, categoria_oportunidad: op == null ? null : categoriaOportunidad(op),
   };
 }
