@@ -47,6 +47,8 @@ Las 4 páginas con sesión (`admin.html`, `empresa.html`, `directivo.html`, `col
 
 `configurarTabs()` (`js/ui.js`) define el manejador genérico de pestañas una sola vez; cada página solo define sus propios `id="tab-X"` / `id="navbtn-X"`. Una pestaña nueva no requiere JS adicional, solo seguir esa convención de IDs.
 
+**Navegación por tamaño (2026-12-15):** la misma `<nav class="bottom-nav">` es menú lateral desde 1100 px, barra inferior en tablet y, hasta 600 px, barra con las secciones principales más `#navMas`, que abre el resto. Las secciones con `.nav-sec` van dentro de «Más». La pestaña activa lleva `.activo` y `aria-current="page"`.
+
 ## 4. Componentes reutilizables (inventario)
 
 | Componente | Clase(s) CSS | De dónde viene |
@@ -64,6 +66,8 @@ Las 4 páginas con sesión (`admin.html`, `empresa.html`, `directivo.html`, `col
 | Ranking / gamificación | `.podio`, `.ranking-item`, `.badge-logro` | `js/shared/gamificacion.js` |
 
 **Patrón de color semáforo**: cualquier indicador de "qué tan bien va algo" (cumplimiento, avance hacia una meta, podio) usa la misma escala: verde ≥90%, azul/ámbar en rango medio, ámbar/rojo cuando necesita atención — nunca color como decoración, siempre como señal.
+
+**Rediseño 2026-12-15:** `renderTablero()` (`js/shared/tablero.js`) pinta el Resumen de empresa. `ayuda(tema, texto)` (`js/shared/ayuda.js`) es el botón «?» con globo; cierra con Esc. `contextoMetricas.js` compara una pieza con el promedio del negocio: «Observado» (cifras) y «Para probar» (regla fija) siempre van separados.
 
 ## 5. Convenciones por rol
 
