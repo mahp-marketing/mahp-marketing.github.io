@@ -7,6 +7,7 @@
 // Aquí se leen media_generations, get_cuota_media y content_assets con RLS; los cambios llegan por Realtime.
 // Lo usan: las propuestas de Oportunidades IA (pestañas Imagen IA y Reel) y la vista "Imágenes y videos".
 import { sHtml as s, showToast, showConfirm } from '../ui.js';
+import { avisoGancho } from './ganchoInstagram.js';
 import { duracionDe, formatoGrabacion, grabar, prepararRecursos, previsualizar } from './animacionRender.js';
 import { dibujarDiseno, exportarDiseno, recursosDiseno } from './disenoRender.js';
 
@@ -306,7 +307,7 @@ async function verDiseno(g) {
   const ov = modal(`<h3>🎨 ${s(d.titulo || d.destacado || 'Diseño con Claude')}</h3>
     <div class="med-lienzo med-lienzo-img"><canvas aria-label="Vista previa de la imagen"></canvas></div>
     <p class="cx-mute">${t.etiqueta} · ${s(t.uso)}. Claude diseñó la composición y los textos con tu logo y tus fotos.</p>
-    ${d.texto_publicacion ? `<details open><summary>Texto sugerido para publicar</summary><p class="med-prompt">${s(d.texto_publicacion)}</p>
+    ${d.texto_publicacion ? `<details open><summary>Texto sugerido para publicar</summary><p class="med-prompt">${s(d.texto_publicacion)}</p>${avisoGancho(d.texto_publicacion)}
       <button type="button" class="cx-link-btn" data-a="copiar-texto">Copiar texto</button></details>` : ''}
     <div class="modal-botones"><button type="button" class="modal-btn-cancelar">Cerrar</button>
       ${puedeCrear() ? '<button type="button" class="cs-btn-sec" data-a="otra">🔄 Otra versión</button>' : ''}
@@ -837,7 +838,8 @@ async function grabarGuion(g, ctx = {}) {
     <p class="cx-mute">${guion.escenas.length} escenas · ${Math.round(duracionDe(guion))} s · 1080×1920. Mantén esta pestaña visible mientras se graba.</p>
     <details class="med-editar" ${ctx.abrirEdicion ? 'open' : ''}><summary>✏️ Editar textos del video <span class="cx-mute">(gratis, se ve al momento)</span></summary>${campos}</details>
     <label class="med-paso"><strong>Texto sugerido para publicar</strong>
-      <textarea class="med-txt" data-a="texto-pub" rows="3" maxlength="300">${s(guion.texto_publicacion)}</textarea></label>
+      <textarea class="med-txt" data-a="texto-pub" data-gancho="vid-${g.id}" rows="3" maxlength="300">${s(guion.texto_publicacion)}</textarea></label>
+    ${avisoGancho(guion.texto_publicacion, `vid-${g.id}`)}
     <button type="button" class="cx-link-btn" data-a="copiar-texto">Copiar texto</button>
     ${puedeCrear() ? `<details class="med-editar"><summary>🔄 Otra versión con Claude <span class="cx-mute">(~US$0.15)</span></summary>
       <textarea class="med-txt" data-a="cambios" rows="2" maxlength="500" placeholder="Opcional: qué cambiar (ej.: más corto, agrega la promo 2x1 en micheladas, cierra con el logo)"></textarea>

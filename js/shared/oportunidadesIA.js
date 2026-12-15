@@ -10,6 +10,8 @@
 // Publicar en Meta no es posible hoy (RFC-004 R1): "Publicar" confirma la
 // publicación y la liga a su resultado real; "Programar" crea la actividad.
 import { sHtml as s, showToast, showConfirm, showPrompt } from '../ui.js';
+import { avisoGancho } from './ganchoInstagram.js';
+import { cargarVerdes, hashtagsHtml } from './hashtagsVerdes.js';
 import { configurarMedia, hidratarPropuestas, htmlImagenIA, htmlVideoReel } from './contenidoMedia.js';
 
 const CATEGORIAS = {
@@ -62,6 +64,7 @@ export async function renderOportunidadesIA(supabase, companyId, rol, el) {
   el.addEventListener('change', cambio);
   el.addEventListener('input', ev => { if (ev.target.matches('[data-oq]')) { est.filtro.q = ev.target.value; est.pagina = 1; pintarLista(); } });
   el.innerHTML = '<p class="mi-rango">Cargando oportunidades…</p>';
+  await cargarVerdes(supabase, companyId);
   await cargar();
 }
 
@@ -289,14 +292,14 @@ function panelPropuestas(o) {
 
 const estadoPropuesta = st => ({ borrador: 'borrador', aprobada: 'aprobada', rechazada: 'rechazada', programada: 'programada', publicada: 'publicada' }[st] ?? st);
 const lista = xs => (xs?.length ? `<ol>${xs.map(x => `<li>${s(x)}</li>`).join('')}</ol>` : '');
-const tags = hs => (hs?.length ? `<div class="cx-hashtags">${hs.map(h => `<span class="cx-tag">${s(h)}</span>`).join('')}</div>` : '');
+const tags = hs => (hs?.length ? `<div class="cx-hashtags">${hashtagsHtml(hs, 'cx-tag')}</div>` : '');
 
 function contenidoPropuesta(p) {
   const c = p.content ?? {};
   let cuerpo = '';
   const irImagen = t => `<p class="med-hint">🖼️ <button type="button" class="cx-link-btn" data-oa="formato" data-f="imagen_ia">Genera la imagen ${t} en la pestaña Imagen IA</button></p>`;
   if (p.format === 'facebook') cuerpo = `<p class="opi-texto">${s(c.copy)}</p><p><strong>CTA:</strong> ${s(c.cta)}</p>${tags(c.hashtags)}${irImagen('de 1080×1080')}`;
-  else if (p.format === 'instagram') cuerpo = `<p class="opi-texto">${s(c.caption)}</p><p><strong>CTA:</strong> ${s(c.cta)}</p>${tags(c.hashtags)}${irImagen('de 1080×1080 o 1080×1350')}`;
+  else if (p.format === 'instagram') cuerpo = `<p class="opi-texto">${s(c.caption)}</p>${avisoGancho(c.caption)}<p><strong>CTA:</strong> ${s(c.cta)}</p>${tags(c.hashtags)}${irImagen('de 1080×1080 o 1080×1350')}`;
   else if (p.format === 'story') cuerpo = `<div><strong>Pantallas</strong>${lista(c.textos)}</div><p><strong>CTA:</strong> ${s(c.cta)}</p><p><strong>Sticker sugerido:</strong> ${s(c.sticker)}</p>${irImagen('de 1080×1920')}`;
   else if (p.format === 'reel') {
     cuerpo = `<p><strong>🎣 Hook:</strong> ${s(c.hook)}</p><div><strong>🎬 Guion</strong>${lista(c.guion)}</div>
@@ -321,7 +324,8 @@ function formularioEdicion(p) {
   return `<form class="opi-edicion" data-oform="${p.id}">${CAMPOS_EDICION[p.format].map(([k, t, tipo]) => {
     const v = leer(p.content, k);
     const valor = tipo === 'tags' ? (v ?? []).join(' ') : tipo === 'lineas' ? (v ?? []).join('\n') : (v ?? '');
-    return `<label>${t}${tipo === 'area' || tipo === 'lineas' ? `<textarea name="${k}" rows="${tipo === 'area' ? 5 : 4}">${s(valor)}</textarea>` : `<input name="${k}" value="${a(valor)}">`}</label>`;
+    const gancho = k === 'caption' ? `oa-${p.id}` : '';
+    return `<label>${t}${tipo === 'area' || tipo === 'lineas' ? `<textarea name="${k}" ${gancho ? `data-gancho="${gancho}"` : ''} rows="${tipo === 'area' ? 5 : 4}">${s(valor)}</textarea>` : `<input name="${k}" value="${a(valor)}">`}</label>${gancho ? avisoGancho(valor, gancho) : ''}`;
   }).join('')}
     <div class="opi-acc"><button type="submit" class="cs-btn-pri">Guardar cambios</button><button type="button" class="cs-btn-sec" data-oa="cancelar-edicion">Cancelar</button></div></form>`;
 }

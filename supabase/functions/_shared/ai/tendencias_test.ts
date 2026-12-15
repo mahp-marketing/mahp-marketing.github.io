@@ -1,6 +1,6 @@
 // Pruebas de tendencias externas (v49). Sin red.
 import { assert, assertEquals } from 'jsr:@std/assert@1.0.13';
-import { datosTendencia, deInstagram, deYouTube, entradaTraduccion, puntajes, segundosISO, usuarioInstagram, validarAnalisisTendencia, validarTraducciones } from './tendencias.ts';
+import { datosTendencia, deInstagram, deYouTube, entradaTraduccion, medianaCuenta, puntajes, segundosISO, usuarioInstagram, validarAnalisisTendencia, validarTraducciones } from './tendencias.ts';
 
 const ahora = Date.parse('2026-12-01T12:00:00Z');
 
@@ -114,4 +114,26 @@ Deno.test('Traducción: valida ids, vacíos, duplicados y tamaño', () => {
   assertEquals([...r.entries()], [[1, 'Buenos días']]);
   assertEquals(validarTraducciones('no json', pedidos).size, 0);
   assertEquals(validarTraducciones(JSON.stringify({ traducciones: [{ id: 2, es: 'x'.repeat(500) }] }), pedidos).size, 0);
+});
+
+const post = (id: string, dias: number, likes: number | null, comentarios = 0) => ({
+  id, ...(likes == null ? {} : { like_count: likes }), comments_count: comentarios, timestamp: new Date(ahora - dias * 86_400_000).toISOString(),
+});
+
+Deno.test('Mediana de la cuenta: sin la propia, sin las de menos de 48 h ni las de me gusta ocultos', () => {
+  const media = [post('a', 5, 900, 100), post('b', 1, 5000), post('c', 6, null), post('1', 10, 90, 10), post('2', 12, 200), post('3', 40, 300), post('4', 50, 400), post('5', 60, 500)];
+  assertEquals(medianaCuenta(media, 'a', ahora), { mediana: 300, n: 5 });
+  assertEquals(medianaCuenta(media, '1', ahora), { mediana: 400, n: 5 });
+  assertEquals(medianaCuenta(media.slice(0, 7), 'a', ahora), null);
+  assertEquals(medianaCuenta([post('a', 5, 9), ...[1, 2, 3, 4, 5].map((i) => post(String(i), 9, 0))], 'a', ahora), null);
+});
+
+Deno.test('Cuenta de Instagram: guarda la mediana y la explica a la IA sin claves sueltas', () => {
+  const media = [post('a', 5, 900, 100), post('c', 6, null), ...[90, 200, 300, 400, 500].map((l, i) => post(String(i), 40, l))];
+  const t = deInstagram({ followers_count: 1000, media: { data: media } }, 'x', ahora);
+  assertEquals(t.length, 2);
+  assertEquals(t[0].metrics, { likes: 900, comments: 100, followers: 1000, account_median: 300, account_posts: 5 });
+  assertEquals(t[1].metrics.account_median, undefined);
+  const d = datosTendencia(t[0], 'Cafetería');
+  assert(d.includes('3.3 veces la mediana de 300') && !d.includes('account_'));
 });

@@ -60,6 +60,24 @@ export function deYouTube(videos: any[], ahora = Date.now()): Tendencia[] {
   });
 }
 
+/** Publicaciones mínimas (sin contar la comparada) para hablar de «lo normal» de una cuenta. */
+export const MIN_PARA_MEDIANA = 5;
+
+/**
+ * Mediana de interacciones de las OTRAS publicaciones de la misma cuenta
+ * (2026-12-15). Fuera quedan las de menos de 48 h (aún suman) y las que
+ * ocultan los me gusta. null = no hay suficientes para comparar.
+ */
+// deno-lint-ignore no-explicit-any
+export function medianaCuenta(media: any[], id: string, ahora = Date.now()): { mediana: number; n: number } | null {
+  const xs = (media ?? []).filter((m) => String(m?.id) !== id && m?.timestamp && ahora - Date.parse(m.timestamp) >= 48 * 3600_000 && n(m.like_count) != null)
+    .map((m) => n(m.like_count)! + (n(m.comments_count) ?? 0)).sort((a, b) => a - b);
+  if (xs.length < MIN_PARA_MEDIANA) return null;
+  const k = Math.floor(xs.length / 2);
+  const mediana = xs.length % 2 ? xs[k] : (xs[k - 1] + xs[k]) / 2;
+  return mediana > 0 ? { mediana: r1(mediana), n: xs.length } : null;
+}
+
 /** business_discovery de una cuenta → tendencias (sus publicaciones de los últimos 30 días). */
 // deno-lint-ignore no-explicit-any
 export function deInstagram(bd: any, usuario: string, ahora = Date.now()): Tendencia[] {
@@ -70,6 +88,9 @@ export function deInstagram(bd: any, usuario: string, ahora = Date.now()): Tende
     if (likes != null) metrics.likes = likes;
     if (comentarios != null) metrics.comments = comentarios;
     if (seguidores != null) metrics.followers = seguidores;
+    // Con todo lo que trajo la cuenta, no solo lo de los últimos 30 días.
+    const normal = likes != null ? medianaCuenta(bd.media.data, String(m.id), ahora) : null;
+    if (normal) { metrics.account_median = normal.mediana; metrics.account_posts = normal.n; }
     const inter = (likes ?? 0) + (comentarios ?? 0);
     const img = m.thumbnail_url ?? (m.media_type === 'VIDEO' ? null : m.media_url) ?? null;
     return {
@@ -189,12 +210,14 @@ export function validarAnalisisTendencia(texto: string, datos: string): Analisis
 
 /** Datos de una tendencia para la IA. */
 export function datosTendencia(t: Tendencia, giro: string | null): string {
-  const m = t.metrics ?? {};
+  const { account_median: mediana, account_posts: comparadas, ...m } = t.metrics ?? {};
+  const interacciones = (m.likes ?? 0) + (m.comments ?? 0);
   return [
     `Plataforma: ${t.platform === 'youtube' ? 'YouTube Shorts' : 'Instagram'} · autor: ${t.author ?? 'desconocido'}`,
     `Título o texto: "${(t.title ?? '').slice(0, 300)}"`,
     `Publicado: ${t.published_at?.slice(0, 10) ?? 'sin fecha'}`,
     `Cifras: ${Object.entries(m).map(([k, v]) => `${k} ${v}`).join(', ') || 'sin cifras'}; engagement ${t.engagement ?? 'sin dato'}%; por día ${t.per_day ?? 'sin dato'}`,
+    ...(mediana ? [`Comparada con su cuenta: ${r1(interacciones / mediana)} veces la mediana de ${mediana} interacciones de otras ${comparadas} publicaciones de la misma cuenta`] : []),
     `Giro de mi negocio: ${giro ?? 'sin definir'}`,
   ].join('\n');
 }

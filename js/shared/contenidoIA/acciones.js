@@ -8,6 +8,12 @@ import {
   salidaATexto, elegirActivos, urlsFirmadas, TIPOS, fechaHora, puedeAdministrar,
 } from './comun.js';
 import { showConfirm } from '../../ui.js';
+import { avisoGancho } from '../ganchoInstagram.js';
+import { cargarVerdes, hashtagsHtml } from '../hashtagsVerdes.js';
+
+// Secciones que son el texto de una publicación (las demás son guiones, prompts o notas).
+const SECCIONES_TEXTO = ['copy', 'corta', 'media', 'larga'];
+const esTextoInstagram = (g, i) => /^instagram$/i.test(g.inputs?.plataforma ?? '') && SECCIONES_TEXTO.includes(g.output.secciones[i]?.clave);
 
 let cont = null, cat = null, historial = [], material = [], generando = false;
 
@@ -31,7 +37,7 @@ export async function render(el, params = {}) {
     material = data ?? [];
   } else if (!params.accion) material = [];
   if (params.accion) fijar({ accion: params.accion, generacion: null });
-  await cargarHistorial();
+  await Promise.all([cargarHistorial(), cargarVerdes(ctx.sb, ctx.companyId)]);
   pintar();
 }
 
@@ -147,10 +153,11 @@ function pintarResultado(g) {
         <section class="cx-sec-box" data-sec-box="${i}" ${i ? 'hidden' : ''}>
           <div class="cx-sec-h"><h4>${esc(x.titulo)}</h4><span><button type="button" class="cx-link-btn" data-copiar-sec="${i}">Copiar</button> · <button type="button" class="cx-link-btn" data-editar-sec="${i}">Editar</button></span></div>
           <div class="cx-sec-c" data-sec-c="${i}">${mdSeguro(x.contenido)}</div>
+          ${esTextoInstagram(g, i) ? avisoGancho(x.contenido, `sec-${i}`) : ''}
         </section>`).join('')}
         ${s.cta || s.hashtags?.length ? `<section class="cx-sec-box" data-sec-box="cta" hidden>
           ${s.cta ? `<div class="cx-sec-h"><h4>CTA</h4><button type="button" class="cx-link-btn" data-copiar-txt="${esc(s.cta)}">Copiar</button></div><p class="cx-cta">${esc(s.cta)}</p>` : ''}
-          ${s.hashtags?.length ? `<div class="cx-sec-h"><h4>Hashtags</h4><button type="button" class="cx-link-btn" data-copiar-txt="${esc(s.hashtags.join(' '))}">Copiar</button></div><div class="cx-hashtags">${s.hashtags.map(h => `<span class="cx-tag">${esc(h)}</span>`).join('')}</div>` : ''}
+          ${s.hashtags?.length ? `<div class="cx-sec-h"><h4>Hashtags</h4><button type="button" class="cx-link-btn" data-copiar-txt="${esc(s.hashtags.join(' '))}">Copiar</button></div><div class="cx-hashtags">${hashtagsHtml(s.hashtags, 'cx-tag')}</div>` : ''}
         </section>` : ''}
       </div>
       <div class="cx-res-acc">
@@ -221,7 +228,7 @@ async function editarSeccion(g, i, boton) {
     toast('Edición aplicada (se guarda al pulsar "Guardar en biblioteca")');
     return;
   }
-  box.innerHTML = `<textarea rows="12" class="cx-edit">${esc(g.output.secciones[i].contenido)}</textarea>`;
+  box.innerHTML = `<textarea rows="12" class="cx-edit" data-gancho="sec-${i}">${esc(g.output.secciones[i].contenido)}</textarea>`;
   boton.textContent = 'Listo';
 }
 

@@ -16,6 +16,14 @@
 - Directorio: filtros «Nos siguen / No nos siguen / Sin dato», rango de seguidores y orden por seguidores o nombre. La búsqueda ignora acentos.
 - `promociones` acepta `identidades: [id]` solo con `prueba: true`; también sirve al programar (`promo_pendientes` recibe `p_ids`).
 
+## 2026-12-15 — Producto: gancho de 125 caracteres, perfil de Instagram y comparación con la propia cuenta
+
+- **👀 Antes de «más»:** los textos para Instagram muestran lo que se lee sin tocar «más» (unos 125 caracteres) y avisan si la primera frase se corta o si empiezan con hashtag o mención. Se actualiza al escribir. Está en Oportunidades, Predictivo (también en el calendario), Inspiración, Acciones de Contenido IA con plataforma Instagram, y texto sugerido de imágenes y videos. Código: `js/shared/ganchoInstagram.js`, sin IA. Los borradores del agente no lo llevan: no dicen para qué red son.
+- **📸 Tu perfil de Instagram** (Inteligencia › Auditoría): calificación 0–100 con consejos ordenados por lo que más puntos recupera. Se lee en vivo y se calcula con reglas (`perfilInstagram.ts`, acción `perfil_instagram` de `inteligencia`). No usa IA ni guarda datos.
+- **Comparación con lo normal de la cuenta:** cada publicación de una cuenta seguida dice cuántas veces supera la mediana de sus otras publicaciones. No aplica a hashtags: Instagram no dice de qué cuenta son.
+- **🟢 Hashtags en verde (PO):** en cada lista sugerida, los 5 con mejores resultados van en verde; no se quita ni se reordena ninguno. Primero cuentan los que la empresa ya usó (índice promedio de `hashtag_post_performance`) y rindieron igual o mejor que lo normal; después, los medidos por Opportunity Score; al final, los que rindieron menos. Sin datos no se marca. Código: `js/shared/hashtagsVerdes.js`.
+- Sin cambios de base de datos: la mediana va en `external_trends.metrics` (`account_median`, `account_posts`).
+
 ## 2026-12-15 — Producto: promociones programadas (v78)
 
 - «Enviar promoción» trae «⏰ Programar»: fecha y hora, con accesos rápidos (12 de la noche, 9 de la mañana, 7 de la tarde). Sirve con texto, archivos, filtros y modo prueba.

@@ -7,6 +7,7 @@
 //   'auditar'                   → auditoría + Brand Score (segundo plano, 1 por semana)
 //   'competidor' { op, … }      → agregar | quitar competidor de Instagram (máx. 10)
 //   'posicionar'                → métricas reales + análisis (segundo plano, 1 por semana)
+//   'perfil_instagram'          → califica el perfil conectado, leído en vivo (sin IA)
 // Crons con x-cron-secret: { modo: 'diario' } (cerebro) y { modo: 'semanal' } (plan de los lunes).
 //
 // Con la sesión del usuario (company_admin, director o super_admin):
@@ -39,6 +40,7 @@ import { cerebroVigente } from './cerebro.ts';
 import {
   competidor, cronDiario, cronSemanal, decidirTarea, pedirAuditoria, pedirPlan, pedirPosicionamiento, preguntar,
 } from './acciones.ts';
+import { perfilInstagram } from './perfil.ts';
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
@@ -236,6 +238,7 @@ Deno.serve(async (req) => {
     if (body.action === 'auditar') return await pedirAuditoria(svc, companyId, user.id);
     if (body.action === 'competidor') return await competidor(svc, companyId, user.id, body);
     if (body.action === 'posicionar') return await pedirPosicionamiento(svc, companyId, user.id);
+    if (body.action === 'perfil_instagram') return await perfilInstagram(svc, companyId);
   } catch (e) {
     console.error('[inteligencia]', (e as Error).message);
     return json({ error: 'No se pudo completar. Intenta de nuevo.' }, 500);

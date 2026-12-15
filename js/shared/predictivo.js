@@ -14,6 +14,8 @@
 // publicación real (automático o confirmado aquí) y se mide a 48 h y 7 días;
 // precisión real y estimada con el historial (RPC get_predictive_accuracy).
 import { sHtml as s, showToast, showConfirm } from '../ui.js';
+import { avisoGancho } from './ganchoInstagram.js';
+import { cargarVerdes, hashtagsHtml } from './hashtagsVerdes.js';
 
 const ESTADOS = ['Aguascalientes', 'Baja California', 'Baja California Sur', 'Campeche', 'Chiapas', 'Chihuahua', 'Ciudad de México',
   'Coahuila', 'Colima', 'Durango', 'Estado de México', 'Guanajuato', 'Guerrero', 'Hidalgo', 'Jalisco', 'Michoacán', 'Morelos', 'Nayarit',
@@ -70,6 +72,7 @@ export async function renderPredictivo(supabase, companyId, rol, el) {
   });
   el.addEventListener('input', ev => { if (ev.target.id === 'pred-tema') est.temaBorrador = ev.target.value; });
   el.innerHTML = '<p class="mi-rango">Cargando ideas…</p>';
+  await cargarVerdes(supabase, companyId);
   await cargar();
 }
 
@@ -321,7 +324,7 @@ function acciones(i, conFecha) {
   </div>`;
 }
 
-export function detalle(d) {
+export function detalle(d, red = null) {
   if (!d) return '';
   const lista = xs => (xs?.length ? `<ol>${xs.map(x => `<li>${s(x)}</li>`).join('')}</ol>` : '');
   return `<div class="pred-detalle">
@@ -329,9 +332,9 @@ export function detalle(d) {
     <p><strong>🎣 Gancho (primeros 3 segundos):</strong> ${s(d.gancho)}</p>
     ${d.guion?.length ? `<div><strong>🎬 Guion</strong>${lista(d.guion)}</div>` : ''}
     ${d.texto_pantalla?.length ? `<p><strong>🔤 Texto en pantalla:</strong> ${d.texto_pantalla.map(t => `<span class="pred-chip">${s(t)}</span>`).join(' ')}</p>` : ''}
-    ${d.copy ? `<div><strong>✍️ Copy</strong><p class="pred-copy">${s(d.copy)}</p></div>` : ''}
+    ${d.copy ? `<div><strong>✍️ Copy</strong><p class="pred-copy">${s(d.copy)}</p>${red === 'instagram' ? avisoGancho(d.copy) : ''}</div>` : ''}
     ${d.cta ? `<p><strong>👉 CTA:</strong> ${s(d.cta)}</p>` : ''}
-    ${d.hashtags?.length ? `<p><strong>#️⃣</strong> ${s(d.hashtags.join(' '))}</p>` : ''}
+    ${d.hashtags?.length ? `<p><strong>#️⃣</strong> ${hashtagsHtml(d.hashtags)}</p>` : ''}
     ${d.objetivo ? `<p><strong>🎯 Objetivo:</strong> ${s(d.objetivo)}</p>` : ''}
     ${d.recursos?.length ? `<div><strong>🧰 Recursos necesarios</strong><ul>${d.recursos.map(x => `<li>${s(x)}</li>`).join('')}</ul></div>` : ''}
   </div>`;
@@ -351,7 +354,7 @@ function bloqueEstrella(i, sum) {
     ${etiquetas(i)}
     ${i.resumen ? `<p>${s(i.resumen)}</p>` : ''}
     ${i.apoyo ? `<p class="mi-rango" style="margin:0;">Se apoya en: ${s(i.apoyo)}</p>` : ''}
-    ${i.detail ? detalle(i.detail) : `<button type="button" class="cs-btn-sec insp-btn" data-pa="detalle" data-id="${i.id}" ${est.ocupado.has(`det-${i.id}`) ? 'disabled' : ''}>${est.ocupado.has(`det-${i.id}`) ? '⏳ Preparando guion…' : '📝 Ver guion completo'}</button>`}
+    ${i.detail ? detalle(i.detail, i.red) : `<button type="button" class="cs-btn-sec insp-btn" data-pa="detalle" data-id="${i.id}" ${est.ocupado.has(`det-${i.id}`) ? 'disabled' : ''}>${est.ocupado.has(`det-${i.id}`) ? '⏳ Preparando guion…' : '📝 Ver guion completo'}</button>`}
     ${probabilidades(i)}
     <details><summary>¿Por qué esta idea?</summary>${porQue(i)}</details>
     ${acciones(i, true)}
@@ -373,7 +376,7 @@ function fila(i) {
     ${abierta ? `
       ${i.resumen ? `<p>${s(i.resumen)}</p>` : ''}
       ${i.apoyo ? `<p class="mi-rango" style="margin:0;">Se apoya en: ${s(i.apoyo)}</p>` : ''}
-      ${i.detail ? detalle(i.detail) : `<button type="button" class="cs-btn-sec insp-btn" data-pa="detalle" data-id="${i.id}" ${est.ocupado.has(`det-${i.id}`) ? 'disabled' : ''}>${est.ocupado.has(`det-${i.id}`) ? '⏳ Preparando guion…' : '📝 Ver guion completo'}</button>`}
+      ${i.detail ? detalle(i.detail, i.red) : `<button type="button" class="cs-btn-sec insp-btn" data-pa="detalle" data-id="${i.id}" ${est.ocupado.has(`det-${i.id}`) ? 'disabled' : ''}>${est.ocupado.has(`det-${i.id}`) ? '⏳ Preparando guion…' : '📝 Ver guion completo'}</button>`}
       ${porQue(i)}
       ${acciones(i, true)}` : ''}
   </li>`;

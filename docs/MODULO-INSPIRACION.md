@@ -93,6 +93,7 @@
   - si los likes están ocultos, no hay engagement (no es 0).
   - "Crecimiento" = visualizaciones (YouTube) o interacciones (Instagram) por día desde la publicación.
   - Engagement = (likes + comentarios) ÷ visualizaciones (YouTube) o ÷ seguidores (Instagram).
+- **Comparación con la propia cuenta (2026-12-15):** solo en fuentes de cuenta de Instagram. `medianaCuenta()` toma la mediana de interacciones de las otras publicaciones (de las últimas 20), sin las de menos de 48 h ni las de me gusta ocultos, y exige 5 como mínimo. Se guarda en `metrics.account_median` y `metrics.account_posts`. No cambia el puntaje.
 - **Puntaje (0–100):** promedio del percentil del crecimiento por día y del percentil del engagement, dentro de la misma plataforma. 🟢 Muy alta ≥ 80 · 🟡 Media 50–79 · 🔴 Baja < 50.
 - **Análisis de IA bajo pedido:** por qué funciona, patrón, emoción, gatillo psicológico, formato, dificultad de producirlo (baja, media o alta) y una idea para tu negocio.
   - Cada análisis se guarda en la tendencia y se cobra una vez, con use_case `inspiracion`.

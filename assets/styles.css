@@ -4207,3 +4207,9 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 .ct-res-fila input { width: auto; margin: 0; }
 .ct-res-nombre { flex: 1 1 180px; min-width: 0; font-weight: 600; }
 #ct-buscar, #ct-busca-prueba, #ct-cuando { min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-primary); font: inherit; font-size: 13px; }
+
+/* 🟢 Los 5 hashtags con mejores resultados (2026-12-15) */
+.hash-verde { color: #15803D; font-weight: 700; }
+.cx-tag.hash-verde { background: #DCFCE7; color: #14532D; }
+.hash-verde-ley { display: block; flex-basis: 100%; margin-top: 4px; font-size: 11px; color: var(--slate-500); }
+.hash-verdes { margin: 0 0 8px; font-size: 13px; overflow-wrap: anywhere; }

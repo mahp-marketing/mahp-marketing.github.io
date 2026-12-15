@@ -43,6 +43,7 @@ export async function renderCalendarioPredictivo(supabase, companyId, idCont, on
     el.dataset.enlazado = '1';
   }
   el.innerHTML = '<p class="mi-rango">Cargando calendario predictivo…</p>';
+  await cargarVerdes(supabase, companyId);
   await cargar();
 }
 
@@ -179,7 +180,7 @@ function pieza(i) {
         </label>` : ''}
     </div>
     ${abierta ? `<div class="cal-pred-detalle">
-      ${i.detail ? detalle({ ...i.detail, recursos: i.detail.recursos ?? i.recursos }) : '<p class="mi-rango">Escribiendo el guion…</p>'}
+      ${i.detail ? detalle({ ...i.detail, recursos: i.detail.recursos ?? i.recursos }, i.red) : '<p class="mi-rango">Escribiendo el guion…</p>'}
       ${(i.reasons ?? []).length ? `<div class="pred-porque"><strong>Por qué este día</strong><ul>${i.reasons.map(x => `<li>${s(x)}</li>`).join('')}</ul></div>` : ''}
     </div>` : ''}
   </article>`;

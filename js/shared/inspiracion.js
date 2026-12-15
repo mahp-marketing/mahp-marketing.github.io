@@ -11,6 +11,8 @@
 // búsqueda oficial de Instagram; nunca scraping).
 import { sHtml as s, showToast, showConfirm } from '../ui.js';
 import { renderPredictivo } from './predictivo.js';
+import { avisoGancho } from './ganchoInstagram.js';
+import { atributosVerde, cargarVerdes, hashtagsHtml, mejores } from './hashtagsVerdes.js';
 
 const GIROS = {
   restaurante: 'Restaurante', cafeteria: 'Cafetería', retail: 'Retail', belleza: 'Belleza', servicios: 'Servicios',
@@ -24,7 +26,7 @@ const est = {
   terminos: null, aceptados: false, dias: 30, giro: '', items: [], adaptaciones: {}, pidiendoPatrones: false,
   fuentes: [], tendencias: [], ciudad: null,
   hashtags: [], hashtagRun: null, grupo: '', hashAbiertos: new Set(), recalculando: false, bloquesAbiertos: new Set(),
-  feed: [], feedAbiertos: new Set(),
+  feed: [], feedAbiertos: new Set(), verdes: new Set(),
 };
 // Términos de la comunidad: solo el administrador. El giro también lo cambia el director (v71).
 const esAdmin = () => ['company_admin', 'super_admin'].includes(est.rol);
@@ -121,6 +123,7 @@ async function cargar() {
 // Tendencias externas (fase 3, v49).
 async function cargarExternas() {
   const sb = est.supabase;
+  await cargarVerdes(sb, est.companyId);
   const [{ data: fuentes }, { data: tendencias }, { data: hashtags }, { data: corridas }, { data: feed }] = await Promise.all([
     sb.from('trend_sources').select('id, kind, value, active, last_error, last_run_at').eq('company_id', est.companyId).order('created_at'),
     sb.from('external_trends').select('id, platform, author, title, title_es, thumbnail_url, url, published_at, metrics, engagement, per_day, score, analysis')
@@ -312,7 +315,7 @@ function columnaExterna() {
     ${feedOportunidades()}
     ${est.tendencias.length ? `<div class="insp-lista" style="margin-top:8px;">${est.tendencias.map(tarjetaExterna).join('')}</div>`
       : `<p class="mi-rango">${fuentes.length ? 'Sin resultados todavía: pulsa ↻ Actualizar o espera la actualización diaria.' : 'Agrega búsquedas de YouTube o cuentas de Instagram de referencia para ver qué está funcionando.'}</p>`}
-    <p class="mi-tile-nota">Contenido público con más interacción de los <strong>hashtags de Instagram</strong> de tu giro (búsqueda oficial de Instagram; requiere la aprobación de Meta "Instagram Public Content Access"), de las cuentas de Instagram que elijas y, opcional, de YouTube Shorts. Instagram no da visualizaciones ni autor del contenido por hashtag. Los buscadores de Facebook y TikTok no permiten acceso a apps.</p>`;
+    <p class="mi-tile-nota">Contenido público con más interacción de los <strong>hashtags de Instagram</strong> de tu giro (búsqueda oficial de Instagram; requiere la aprobación de Meta "Instagram Public Content Access"), de las cuentas de Instagram que elijas y, opcional, de YouTube Shorts. Instagram no da visualizaciones ni autor del contenido por hashtag; por eso la comparación con lo normal de su cuenta solo sale en las cuentas que agregues con 📸. Los buscadores de Facebook y TikTok no permiten acceso a apps.</p>`;
 }
 
 // 🚀 Opportunity Feed (v74): temas del contenido destacado de los hashtags
@@ -354,6 +357,18 @@ function tarjetaFeed(f) {
   </article>`;
 }
 
+/** Cuántas veces lo normal de su propia cuenta (mediana de sus otras publicaciones, la calcula el servidor). */
+function contraSuCuenta(t) {
+  const m = t.metrics ?? {};
+  if (t.platform !== 'instagram' || !String(t.author ?? '').startsWith('@')) return '';
+  if (!m.account_median) return '<p class="mi-tile-nota">Sin comparación con su cuenta: hacen falta me gusta visibles y al menos 5 publicaciones más.</p>';
+  const veces = ((m.likes ?? 0) + (m.comments ?? 0)) / m.account_median;
+  const [clase, icono, texto] = veces >= 2 ? ['alta', '🚀', 'muy por arriba de lo normal'] : veces >= 1.2 ? ['alta', '↑', 'por arriba de lo normal'] : veces >= 0.8 ? ['media', '≈', 'lo normal'] : ['baja', '↓', 'por debajo de lo normal'];
+  const nueva = t.published_at && Date.now() - Date.parse(t.published_at) < 48 * 3600_000;
+  return `<div class="contra-cuenta ${clase}"><strong>${icono} ${veces.toLocaleString('es-MX', { maximumFractionDigits: 1 })}×</strong> <span>${texto} en ${s(t.author)}</span>
+    <small>Lo normal: ${fmt(Math.round(m.account_median))} interacciones (mediana de otras ${fmt(m.account_posts)} publicaciones).${nueva ? ' Tiene menos de 48 h: todavía puede subir.' : ''}</small></div>`;
+}
+
 function tarjetaExterna(t) {
   const m = t.metrics ?? {};
   const [nivel, clase] = nivelTendencia(t.score);
@@ -373,6 +388,7 @@ function tarjetaExterna(t) {
         <div class="cm-met"><span>Engagement</span><strong>${t.engagement == null ? '—' : `${fmt(t.engagement)}%`}</strong></div>
         <div class="cm-met"><span>${t.platform === 'youtube' ? 'Visualizaciones/día' : 'Interacciones/día'}</span><strong>${fmt(t.per_day)}</strong></div>
       </div>
+      ${contraSuCuenta(t)}
       <div class="cm-acciones" style="margin-top:0;">
         ${a ? '' : `<button class="btn-auto insp-btn" data-accion="analizar-externa" data-id="${t.id}">🔎 Analizar por qué funciona</button>`}
         ${t.url ? `<a class="mi-actualizar" href="${s(t.url)}" target="_blank" rel="noopener noreferrer">Ver ${t.platform === 'youtube' ? 'en YouTube' : 'en Instagram'} ↗</a>` : ''}
@@ -448,7 +464,7 @@ function filaOportunidad(h) {
     ev.crec_interacciones != null ? `interacciones ${pct(ev.crec_interacciones)}` : null].filter(Boolean);
   return `<li class="hash-fila">
     <div class="hash-fila-cab">
-      <span class="hash-tag">${emoji ? `${emoji} ` : ''}#${s(h.tag)}</span>
+      <span class="hash-tag${atributosVerde(h.tag, est.verdes)}">${emoji ? `${emoji} ` : ''}#${s(h.tag)}</span>
       <span class="hash-score ${claseHash(h.oportunidad)}" title="Opportunity Score de 0 a 100: ${cTexto}">${h.oportunidad} · ${cEmoji} ${cTexto.replace('Oportunidad ', '')}</span>
     </div>
     ${texto ? `<span class="hash-etiqueta hash-et-${h.etiqueta}">${texto}</span>` : ''}
@@ -480,7 +496,7 @@ function alertaEmergente(h) {
   const ev = h.evidencia ?? {};
   const vel = velocidadDe(h);
   return `<li class="hash-fila hash-alerta">
-    <div class="hash-fila-cab"><span class="hash-tag">🚨 #${s(h.tag)}</span>
+    <div class="hash-fila-cab"><span class="hash-tag${atributosVerde(h.tag, est.verdes)}">🚨 #${s(h.tag)}</span>
       <span class="hash-score ${claseHash(h.oportunidad)}" title="Opportunity Score">${h.oportunidad}</span></div>
     <dl class="hash-datos hash-datos-2">
       <div><dt>Compatibilidad</dt><dd>${ev.compatibilidad_op ?? h.compatibilidad}</dd></div>
@@ -530,7 +546,9 @@ function vistaBloques() {
   const utiles = est.hashtags.filter(h => !esSaturado(h));
   const cuenta = g => utiles.filter(h => grupoDe(h) === g).length;
   const sinMedir = est.hashtags.length - conScore.length;
+  est.verdes = mejores(utiles.map(h => h.tag));
   return `
+    ${est.verdes.size ? `<p class="hash-verdes">${hashtagsHtml(utiles.filter(h => est.verdes.has(tagFuente(h.tag))).map(h => h.tag))}</p>` : ''}
     ${bloque('oportunidades', '🚀 Oportunidades detectadas', 'Opportunity Score de 65 o más y sin saturar, de mayor a menor.', oportunidades, filaOportunidad,
       conScore.length ? 'Ningún hashtag medido llega a 65 esta semana.' : 'Aún no hay hashtags medidos con Instagram. Se miden cada lunes o con ↻.')}
     ${bloque('emergentes', '🚨 Tendencias emergentes', '', emergentes, alertaEmergente,
@@ -559,7 +577,7 @@ function filaHashtag(h) {
   const lista = xs => xs.map(([k, v, w]) => `<li><span>${k} <small>(${w})</small></span><strong>${v == null ? 'sin dato' : v}</strong></li>`).join('');
   return `<li class="hash-fila">
     <div class="hash-fila-cab">
-      <span class="hash-tag">${fuego ? '🔥 ' : ''}#${s(h.tag)}</span>
+      <span class="hash-tag${atributosVerde(h.tag, est.verdes)}">${fuego ? '🔥 ' : ''}#${s(h.tag)}</span>
       <span class="hash-score ${claseHash(h.score)}" title="Score de 0 a 100: ${s(h.categoria)}">${h.score} · ${s(h.categoria)}</span>
     </div>
     <dl class="hash-datos">
@@ -653,8 +671,8 @@ function vistaAdaptacion(a) {
   const campo = (t, v) => `<div class="insp-campo"><div class="mi-tile-titulo">${t}</div><div style="white-space:pre-wrap;">${s(v)}</div></div>`;
   return `<div class="insp-adaptacion">
     <div class="mi-tile-titulo" style="margin-bottom:4px;">✨ Para tu negocio · ${s(a.formato)}</div>
-    ${campo('Idea', a.idea)}${campo('Gancho', a.gancho)}${campo('Guion', a.guion)}${campo('Copy', a.copy)}${campo('CTA', a.cta)}
-    ${a.hashtags?.length ? campo('Hashtags', a.hashtags.map(h => `#${h}`).join(' ')) : ''}
+    ${campo('Idea', a.idea)}${campo('Gancho', a.gancho)}${campo('Guion', a.guion)}${campo('Copy', a.copy)}${avisoGancho(a.copy)}${campo('CTA', a.cta)}
+    ${a.hashtags?.length ? `<div class="insp-campo"><div class="mi-tile-titulo">Hashtags</div><div>${hashtagsHtml(a.hashtags)}</div></div>` : ''}
     <button class="mi-actualizar" data-accion="copiar" data-texto="${s(`${a.copy}\n\n${(a.hashtags ?? []).map(h => `#${h}`).join(' ')}`)}">📋 Copiar copy y hashtags</button>
     <p class="mi-tile-nota" style="margin-top:4px;">Lo que esté entre [corchetes] complétalo tú: la IA no inventa precios ni horarios que no estén en "Información para la IA".</p>
   </div>`;

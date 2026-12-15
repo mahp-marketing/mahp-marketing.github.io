@@ -241,6 +241,11 @@ El historial diario se guarda en `growth_scores`.
 - Claude con búsqueda web (4 búsquedas; las URLs se verifican). Una vez por semana.
 - El **Brand Score** lo calcula código con 5 componentes: manual completo, consistencia, atención a mensajes, engagement contra el giro e identidad visual (logo, paleta y tipografías).
 
+**📸 Perfil de Instagram (2026-12-15).** Acción `perfil_instagram`, en vivo y sin IA. Pesos: nombre 15, biografía 15, qué ofreces 15, enlace 15, foto 10, ubicación 10, llamado a la acción 10 y actividad 10.
+- "Qué ofreces" y "nombre" buscan palabras del giro: es una aproximación, no una lectura del sentido.
+- Sin giro o sin ciudad, el componente queda sin valor y su peso se reparte entre los demás.
+- Historias destacadas, publicaciones fijadas y botones de contacto no se califican.
+
 **Fase 5: Posicionamiento.**
 - `business_discovery` de Instagram para la cuenta propia y los competidores: seguidores y 30 publicaciones.
 - `metricasCompetencia()` calcula seguidores, frecuencia, interacciones, tasa, share de engagement, share de atención y % de Reels.
