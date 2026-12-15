@@ -10,6 +10,17 @@
 
 ---
 
+## 2026-12-21 — Producto: rediseño de experiencia
+
+Sin cambios de base de datos, rutas ni permisos. Cálculos con pruebas en `tests/unit/rediseno.test.mjs`.
+
+- **Resumen**: siguiente acción recomendada (dice si sale de los datos o de la IA), tarjetas de actividad, campañas, contenido publicado y oportunidades, filtros de periodo y campaña, gráfica con tabla. La tendencia solo aparece si hay historial que cubra el periodo anterior.
+- **Investigación de mercado**: primero hallazgos y recomendaciones; índice y secciones plegables; fuentes verificadas y estimaciones se distinguen a la vista. El texto y las fuentes no cambian.
+- **Biblioteca de Contenido IA**: estado vacío con Subir fotos, Crear publicación y Preparar campaña; tarjetas con tipo, estado y campaña; filtro por fecha.
+- **Métricas de publicaciones**: comparación con el promedio del negocio (misma red y formato, mínimo 5 piezas, 90 días), resultado más relevante y una idea «Para probar», que es una regla fija y no un texto de IA.
+- **Respuestas guardadas**: tarjetas plegables, filtros por tema y estado, Borrar dentro del menú ⋯ con la confirmación de siempre.
+- **Navegación**: secciones agrupadas; menú lateral desde 1100 px, barra inferior en tablet y hoja «Más» en celular.
+
 ## 2026-12-20 — Producto: calendario predictivo para colaboradores y cuadro «Seleccionar»
 
 - Los colaboradores ven el 🔮 Calendario predictivo en su pestaña Calendario y pueden «📅 Agregar al calendario» (una, las seleccionadas o todas). Lo que agregan queda asignado a ellos. Generar, «Otra idea», «Descartar» y elegir responsable siguen siendo del administrador y el director.

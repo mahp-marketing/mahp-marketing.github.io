@@ -16,8 +16,8 @@ const GUIAS = {
   empresa: {
     resumen: {
       icono: '🏠', titulo: 'Resumen',
-      texto: 'La foto del día de tu empresa: actividades de hoy, cumplimiento, campañas activas y equipo.',
-      puntos: ['Revisa cómo va el día de un vistazo.', 'Consulta los últimos cambios en "Actividad reciente".'],
+      texto: 'Cómo va tu empresa y qué conviene hacer ahora.',
+      puntos: ['Empieza por la siguiente acción recomendada.', 'Cambia el periodo o la campaña y abre el detalle de cada indicador.'],
     },
     calendario: {
       icono: '📅', titulo: 'Calendario',

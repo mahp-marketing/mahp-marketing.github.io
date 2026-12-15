@@ -13,6 +13,8 @@
 //   * El % compara contra el periodo anterior de igual duración, y solo
 //     si ese periodo tiene datos casi completos.
 import { sHtml as s, showToast } from '../ui.js';
+import { crearContexto, fraseObservada, queProbar, resultadoDestacado } from './contextoMetricas.js';
+import { ayuda } from './ayuda.js';
 
 const CANALES = {
   facebook: {
@@ -36,6 +38,13 @@ const CANALES = {
 const METRICAS = [...new Set(Object.values(CANALES).flatMap(c =>
   [c.vistas, c.alcance, c.interacciones, c.nuevos, c.video, c.perfil].filter(Boolean)
 )), 'followers_count'];
+
+const AYUDA = {
+  'Visualizaciones': 'Veces que se mostró tu contenido. Una misma persona puede contar varias veces.',
+  'Interacciones': 'Suma de me gusta, comentarios, compartidos, guardados y demás acciones que reporta Meta.',
+  'Nuevos seguidores': 'Personas que empezaron a seguirte en el periodo. No descuenta a quienes dejaron de seguirte.',
+  'Visitas al perfil': 'Veces que alguien abrió tu perfil de Instagram.',
+};
 
 const TIPOS_CONTENIDO = { REEL: 'Reels', REELS: 'Reels', FEED: 'Publicaciones', POST: 'Publicaciones', STORY: 'Historias', AD: 'Anuncios', CAROUSEL_CONTAINER: 'Carruseles' };
 
@@ -166,7 +175,7 @@ function deltaHtml(cambio) {
 
 function tarjeta(titulo, r, nota = '') {
   return `<div class="mi-tile">
-    <div class="mi-tile-titulo">${s(titulo)}</div>
+    <div class="mi-tile-titulo">${s(titulo)}${AYUDA[titulo] ? ` ${ayuda(titulo, AYUDA[titulo])}` : ''}</div>
     <div class="mi-tile-valor">${r ? fmt(r.valor) : '—'}</div>
     ${r ? deltaHtml(r.cambio) : '<div class="mi-delta mi-delta-nd">sin datos</div>'}
     ${nota ? `<div class="mi-tile-nota">${s(nota)}</div>` : ''}
@@ -357,14 +366,19 @@ function mejorContenido(canales) {
     .sort((a, b) => b.vistas - a.vistas)
     .slice(0, 8);
   if (!lista.length) return '';
+  const ctx = crearContexto(estado.contenido);
+  const lider = resultadoDestacado(ctx, lista[0]);
   return `
     <div class="mi-bloque">
-      <h3>Mejor contenido <span class="mi-sub">(publicaciones recientes de cada red)</span></h3>
+      <h3>Mejor contenido <span class="mi-sub">(publicaciones recientes de cada red)</span> ${ayuda('Mejor contenido', 'Ordenado por visualizaciones. La comparación usa el promedio de tus otras publicaciones de la misma red y formato de los últimos 90 días (mínimo 5). No cuenta las de menos de 48 horas.')}</h3>
+      ${lider ? `<div class="ctx ctx-lider"><p class="ctx-obs ctx-${lider.nivel}"><span class="origen">Observado</span> Tu publicación más vista: <strong>${s(fraseObservada(lider))}</strong></p>
+        <p class="ctx-sug"><span class="origen origen-sug">Para probar</span> ${s(queProbar(lider))}</p></div>` : ''}
       <div class="mi-contenido">
         ${lista.map(p => {
           const m = p.metrics ?? {};
           const inter = m.total_interactions ?? ((m.likes ?? 0) + (m.comments ?? 0) + (m.shares ?? 0) + (m.saved ?? 0));
           const fecha = p.published_at ? new Date(p.published_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }) : '';
+          const r = resultadoDestacado(ctx, p);
           return `
             <a class="mi-post" href="${s(p.permalink ?? '#')}" target="_blank" rel="noopener noreferrer">
               <div class="mi-post-img" data-src="${s(p.thumbnail_url ?? '')}">
@@ -373,6 +387,7 @@ function mejorContenido(canales) {
               <div class="mi-post-info">
                 <div class="mi-post-vistas">${fmt(p.vistas)} <span>visualizaciones</span></div>
                 <div class="mi-post-meta">${s(fecha)}${inter ? ` · ${fmt(inter)} interacciones` : ''}</div>
+                ${r ? `<div class="ctx-mini ctx-${r.nivel}">${s(fraseObservada(r))}</div>` : ''}
                 <div class="mi-post-texto">${s((p.caption ?? '').slice(0, 90))}</div>
               </div>
             </a>`;

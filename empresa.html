@@ -142,6 +142,7 @@
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.5/dist/purify.min.js"></script>
 </head>
 <body>
+  <a class="saltar" href="#contenidoPrincipal">Saltar al contenido</a>
 
   <div class="topbar">
     <div class="topbar-brand">
@@ -155,7 +156,7 @@
     <div class="topbar-actions">
       <a id="enlaceVolverAdmin" href="admin.html" class="volver-link" style="display:none;"><i class="fa-solid fa-arrow-left"></i> Admin</a>
       <a id="enlaceDashboardDesempeno" href="#" class="volver-link"><i class="fa-solid fa-chart-line"></i> Desempeño</a>
-      <button class="btn-campanita" onclick="toggleNotificaciones()">
+      <button class="btn-campanita" onclick="toggleNotificaciones()" aria-label="Notificaciones">
         <i class="fa-solid fa-bell"></i>
         <span id="contadorNotif" class="contador-notif" style="display:none;"></span>
       </button>
@@ -165,7 +166,7 @@
 
   <div id="panelNotificaciones" class="card" style="display:none;"></div>
 
-  <div class="contenido con-bottom-nav">
+  <div class="contenido con-bottom-nav" id="contenidoPrincipal" tabindex="-1">
     <p id="mensajeSinEmpresa" class="mensaje-error" style="display:none;">
       Abre este panel desde el botón "Ver panel operativo" de una empresa en admin.html.
     </p>
@@ -173,15 +174,21 @@
     <div id="panelOperativo" style="display:none;">
 
     <div id="tab-resumen" class="tab-panel activo">
+      <!-- Tablero (js/shared/tablero.js): siguiente acción, indicadores y gráfica -->
+      <div id="tablero"></div>
       <div id="primerosPasos"></div>
+
+      <h2 class="tb-seccion">Operación del equipo</h2>
       <div class="resumen-grid" id="resumenGrid"></div>
 
       <div class="card">
-        <h2>Actividad reciente</h2>
-        <table class="tabla">
-          <thead><tr><th>Cuándo</th><th>Evento</th><th>Detalle</th></tr></thead>
-          <tbody id="tablaAuditoria"></tbody>
-        </table>
+        <details>
+          <summary><h2 style="margin:0;">Actividad reciente</h2></summary>
+          <table class="tabla">
+            <thead><tr><th>Cuándo</th><th>Evento</th><th>Detalle</th></tr></thead>
+            <tbody id="tablaAuditoria"></tbody>
+          </table>
+        </details>
       </div>
     </div>
 
@@ -562,35 +569,54 @@
     </div>
   </div>
 
-  <div class="bottom-nav">
-    <button onclick="cambiarTab('resumen')" id="navbtn-resumen" class="activo">
-      <i class="fa-solid fa-chart-pie"></i> Resumen
+  <!-- Navegación principal: barra lateral en escritorio, inferior en tablet y celular.
+       .nav-sec = en el celular va dentro de "Más" (js/ui.js, configurarTabs). -->
+  <nav class="bottom-nav" aria-label="Secciones">
+    <div class="nav-grupo">
+      <button onclick="cambiarTab('resumen')" id="navbtn-resumen" class="activo">
+        <i class="fa-solid fa-chart-pie" aria-hidden="true"></i> Resumen
+      </button>
+    </div>
+    <div class="nav-grupo">
+      <p class="nav-titulo">Planear</p>
+      <button onclick="cambiarTab('calendario')" id="navbtn-calendario">
+        <i class="fa-solid fa-calendar-days" aria-hidden="true"></i> Calendario
+      </button>
+      <button onclick="cambiarTab('campanias')" id="navbtn-campanias" class="nav-sec">
+        <i class="fa-solid fa-bullhorn" aria-hidden="true"></i> Campañas
+      </button>
+      <button onclick="cambiarTab('estrategias')" id="navbtn-estrategias" class="nav-sec">
+        <i class="fa-solid fa-lightbulb" aria-hidden="true"></i> Estrategias
+      </button>
+    </div>
+    <div class="nav-grupo">
+      <p class="nav-titulo">Crear y conversar</p>
+      <button onclick="cambiarTab('contenido')" id="navbtn-contenido">
+        <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Contenido IA
+      </button>
+      <button onclick="cambiarTab('social-hub')" id="navbtn-social-hub">
+        <i class="fa-solid fa-comments" aria-hidden="true"></i> Social Hub
+      </button>
+    </div>
+    <div class="nav-grupo">
+      <p class="nav-titulo">Resultados</p>
+      <button onclick="cambiarTab('seguidores')" id="navbtn-seguidores" class="nav-sec">
+        <i class="fa-solid fa-chart-line" aria-hidden="true"></i> Redes sociales
+      </button>
+      <button onclick="cambiarTab('inteligencia')" id="navbtn-inteligencia" class="nav-sec">
+        <i class="fa-solid fa-brain" aria-hidden="true"></i> Inteligencia
+      </button>
+    </div>
+    <div class="nav-grupo">
+      <p class="nav-titulo">Empresa</p>
+      <button onclick="cambiarTab('equipo')" id="navbtn-equipo" class="nav-sec">
+        <i class="fa-solid fa-users" aria-hidden="true"></i> Equipo
+      </button>
+    </div>
+    <button type="button" id="navMas" class="nav-mas" aria-expanded="false">
+      <i class="fa-solid fa-ellipsis" aria-hidden="true"></i> <span>Más</span>
     </button>
-    <button onclick="cambiarTab('estrategias')" id="navbtn-estrategias">
-      <i class="fa-solid fa-lightbulb"></i> Estrategias
-    </button>
-    <button onclick="cambiarTab('campanias')" id="navbtn-campanias">
-      <i class="fa-solid fa-bullhorn"></i> Campañas
-    </button>
-    <button onclick="cambiarTab('equipo')" id="navbtn-equipo">
-      <i class="fa-solid fa-users"></i> Equipo
-    </button>
-    <button onclick="cambiarTab('calendario')" id="navbtn-calendario">
-      <i class="fa-solid fa-calendar-days"></i> Calendario
-    </button>
-    <button onclick="cambiarTab('seguidores')" id="navbtn-seguidores">
-      <i class="fa-solid fa-users"></i> Redes sociales
-    </button>
-    <button onclick="cambiarTab('social-hub')" id="navbtn-social-hub">
-      <i class="fa-solid fa-comments"></i> Social Hub
-    </button>
-    <button onclick="cambiarTab('contenido')" id="navbtn-contenido">
-      <i class="fa-solid fa-wand-magic-sparkles"></i> Contenido IA
-    </button>
-    <button onclick="cambiarTab('inteligencia')" id="navbtn-inteligencia">
-      <i class="fa-solid fa-brain"></i> Inteligencia
-    </button>
-  </div>
+  </nav>
 
   <!-- ════════════════════════════════════════════════════════
        JS Sprint 4 — funciones multi-día

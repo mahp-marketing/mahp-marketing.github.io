@@ -30,6 +30,10 @@ export async function render(el, params = {}) {
       e.target.closest?.('[data-carpeta-drop]')?.classList.remove('on');
     });
     cont.addEventListener('drop', soltar);
+    // Las tarjetas y filas se abren también con teclado.
+    cont.addEventListener('keydown', e => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-asset]')) { e.preventDefault(); e.target.click(); }
+    });
     cont.addEventListener('dragstart', e => {
       const it = e.target.closest('[data-asset]');
       if (it) e.dataTransfer.setData('text/cx-asset', it.dataset.asset);
@@ -75,6 +79,7 @@ function pintar() {
           <select data-filtro="tag" aria-label="Tag"><option value="">Todos los tags</option>${tagsDisponibles().map(t => `<option ${e.filtros.tag === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
           <select data-filtro="campaign_id" aria-label="Campaña">${opcionesCampana(e.filtros.campaign_id, 'Todas las campañas')}</select>
           <select data-filtro="origin" aria-label="Origen"><option value="">Subidos y generados</option><option value="subido" ${e.filtros.origin === 'subido' ? 'selected' : ''}>Subidos</option><option value="generado" ${e.filtros.origin === 'generado' ? 'selected' : ''}>Generados con IA</option></select>
+          <select data-filtro="dias" aria-label="Fecha"><option value="">Cualquier fecha</option>${[7, 30, 90].map(n => `<option value="${n}" ${e.filtros.dias === String(n) ? 'selected' : ''}>Últimos ${n} días</option>`).join('')}</select>
           <select data-filtro="orden" aria-label="Orden"><option value="recientes">Más recientes</option><option value="nombre" ${e.orden === 'nombre' ? 'selected' : ''}>Nombre</option><option value="tamano" ${e.orden === 'tamano' ? 'selected' : ''}>Tamaño</option></select>
           <div class="cx-vista-modo" role="group" aria-label="Vista">
             <button type="button" data-modo="grid" aria-pressed="${e.modo === 'grid'}" title="Cuadrícula"><i class="fa-solid fa-table-cells-large"></i></button>
@@ -137,6 +142,7 @@ function filtrados() {
   if (f.tag) base = base.filter(a => (a.tags ?? []).includes(f.tag));
   if (f.campaign_id) base = base.filter(a => a.campaign_id === Number(f.campaign_id));
   if (f.origin) base = base.filter(a => a.origin === f.origin);
+  if (f.dias) base = base.filter(a => Date.now() - Date.parse(a.updated_at) <= Number(f.dias) * 86_400_000);
   const q = norm(f.texto).trim();
   if (q) {
     const ts = q.split(/\s+/);
@@ -163,24 +169,34 @@ async function pintarItems() {
   firmas = await urlsFirmadas(lista.filter(a => a.kind === 'imagen' && a.storage_path).map(a => a.storage_path));
   const e = est();
   if (!lista.length) {
-    box.innerHTML = `<div class="cx-vacio">${activos.length || e.carpeta === 'papelera'
-      ? '<p>Nada coincide con los filtros.</p>'
-      : '<p><b>Tu biblioteca está vacía.</b></p><p class="cx-mute">Sube fotos de tus platillos, videos, tu menú en PDF o plantillas. Después úsalos como material en las acciones y con el agente.</p>'}</div>`;
+    const filtrando = Object.values(e.filtros).some(Boolean);
+    box.innerHTML = activos.length || e.carpeta === 'papelera'
+      ? `<div class="cx-vacio"><p>${filtrando ? 'Nada coincide con los filtros.' : e.carpeta === 'papelera' ? 'La papelera está vacía.' : 'Esta carpeta está vacía.'}</p>
+          ${filtrando ? '<button type="button" class="btn-sm cx-sec" data-accion="limpiar-filtros">Quitar filtros</button>' : ''}</div>`
+      : `<div class="cx-vacio cx-inicio"><p><b>Empieza tu biblioteca</b></p><p class="cx-mute">Guarda aquí tus fotos, videos y documentos. Después úsalos para crear publicaciones y campañas.</p>
+          <div class="cx-inicio-op">
+            <button type="button" data-accion="subir"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i><b>Subir fotos</b><small>También videos, PDF y plantillas</small></button>
+            <button type="button" data-accion="crear-publicacion"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i><b>Crear publicación</b><small>Texto, idea visual y hashtags con IA</small></button>
+            <button type="button" data-accion="preparar-campana"><i class="fa-solid fa-bullhorn" aria-hidden="true"></i><b>Preparar campaña</b><small>Estrategia, piezas y calendario con IA</small></button>
+          </div></div>`;
     return;
   }
   const tagsHtml = a => (a.tags ?? []).slice(0, 3).map(t => `<span class="cx-tag">${esc(t)}</span>`).join('');
   const camp = a => (a.campaign_id && nombreCampana(a.campaign_id) ? `<span class="badge badge-blue">${esc(nombreCampana(a.campaign_id))}</span>` : '');
+  // content_assets no guarda un estado de publicación: se muestra lo que sí se sabe.
+  const estado = a => `<span class="badge ${a.origin === 'generado' ? 'badge-indigo' : 'badge-slate'}">${a.origin === 'generado' ? 'Generado con IA' : 'Subido'}</span>${a.ai_summary ? '<span class="badge badge-green">Analizado</span>' : ''}`;
   box.innerHTML = e.modo === 'grid'
     ? `<div class="cx-grid">${lista.map(a => `
-        <div class="cx-card ${e.seleccion === a.id ? 'on' : ''}" data-asset="${a.id}" draggable="true" tabindex="0">
-          <div class="cx-mini">${miniatura(a)}${a.origin === 'generado' ? '<span class="cx-ia">IA</span>' : ''}${a.current_version > 1 ? `<span class="cx-ver">v${a.current_version}</span>` : ''}</div>
-          <div class="cx-card-t">${esc(a.title)}</div>
-          <div class="cx-card-m">${tagsHtml(a)}${camp(a)}</div>
+        <div class="cx-card ${e.seleccion === a.id ? 'on' : ''}" data-asset="${a.id}" draggable="true" tabindex="0" role="button" aria-label="Abrir ${esc(a.title)}">
+          <div class="cx-mini">${miniatura(a)}<span class="cx-tipo">${TIPOS[a.kind]?.icono ?? '📁'} ${TIPOS[a.kind]?.nombre ?? esc(a.kind)}</span>${a.current_version > 1 ? `<span class="cx-ver">v${a.current_version}</span>` : ''}</div>
+          <div class="cx-card-t" title="${esc(a.title)}">${esc(a.title)}</div>
+          <div class="cx-card-m">${estado(a)}${tagsHtml(a)}</div>
+          <div class="cx-card-c"><i class="fa-solid fa-bullhorn" aria-hidden="true"></i> ${a.campaign_id && nombreCampana(a.campaign_id) ? esc(nombreCampana(a.campaign_id)) : 'Sin campaña'}</div>
         </div>`).join('')}</div>`
-    : `<table class="cx-tabla"><thead><tr><th></th><th>Nombre</th><th>Tipo</th><th>Tags</th><th>Campaña</th><th>Tamaño</th><th>Actualizado</th></tr></thead><tbody>
-        ${lista.map(a => `<tr data-asset="${a.id}" draggable="true" class="${e.seleccion === a.id ? 'on' : ''}">
+    : `<table class="cx-tabla"><thead><tr><th></th><th>Nombre</th><th>Tipo</th><th>Estado</th><th>Tags</th><th>Campaña</th><th>Tamaño</th><th>Actualizado</th></tr></thead><tbody>
+        ${lista.map(a => `<tr data-asset="${a.id}" draggable="true" tabindex="0" class="${e.seleccion === a.id ? 'on' : ''}">
           <td class="cx-tabla-mini">${miniatura(a)}</td><td><b>${esc(a.title)}</b>${a.current_version > 1 ? ` <span class="cx-mute">v${a.current_version}</span>` : ''}</td>
-          <td>${TIPOS[a.kind]?.nombre ?? a.kind}${a.origin === 'generado' ? ' · IA' : ''}</td><td>${tagsHtml(a)}</td><td>${camp(a)}</td>
+          <td>${TIPOS[a.kind]?.nombre ?? a.kind}</td><td>${estado(a)}</td><td>${tagsHtml(a)}</td><td>${camp(a)}</td>
           <td>${a.kind === 'texto' ? '—' : fmtBytes(a.size_bytes)}</td><td>${fecha(a.updated_at)}</td></tr>`).join('')}
       </tbody></table>`;
 }
@@ -284,6 +300,10 @@ async function clic(e) {
   if (!acc) return;
   const a = activoSel();
   if (acc === 'nueva-carpeta') return nuevaCarpeta(typeof est().carpeta === 'number' ? est().carpeta : null);
+  if (acc === 'subir') return cont.querySelector('#cx-archivos')?.click();
+  if (acc === 'crear-publicacion') return ctx.irA('acciones', { accion: 'crear_post' });
+  if (acc === 'preparar-campana') return ctx.irA('acciones', { accion: 'crear_campana' });
+  if (acc === 'limpiar-filtros') { for (const k of Object.keys(est().filtros)) est().filtros[k] = ''; return pintar(); }
   if (acc === 'cerrar-panel') { fijar({ seleccion: null }); cont.querySelector('#cx-panel').hidden = true; cont.querySelectorAll('[data-asset].on').forEach(x => x.classList.remove('on')); return; }
   if (!a) return;
   if (acc === 'guardar') return guardarDetalle(a);

@@ -1,6 +1,7 @@
 import { supabaseClient, requireSession, logout, resolveCompanyId, mensajeInvitacionCreada } from './supabaseClient.js';
 import { showToast, showConfirm, showPrompt, showInfo, configurarNotificaciones, configurarTabs, sHtml } from './ui.js';
 import { renderizarResumen } from './shared/dashboard.js';
+import { renderTablero } from './shared/tablero.js';
 import { toggleCampania, editarCampania, borrarCampania, previaObjetivo } from './shared/campanias.js';
 import { renderCampaniasIA } from './shared/campaniasIA.js';
 import { cargarEstrategias as cargarEstrategiasCompartido } from './shared/estrategias.js';
@@ -495,7 +496,10 @@ window.toggleSeccionIA = function() {
     cambiarTabBase(nombre);
     if (nombre === 'calendario') calendar.updateSize();
     // Primeros pasos se recalcula al volver al Resumen (pudo completarse uno).
-    if (nombre === 'resumen') renderPrimerosPasos(supabaseClient, companyId, miPerfil.id, 'primerosPasos');
+    if (nombre === 'resumen') {
+      renderPrimerosPasos(supabaseClient, companyId, miPerfil.id, 'primerosPasos');
+      renderTablero(supabaseClient, companyId, 'tablero');
+    }
     // El Social Hub carga conversaciones + Realtime — pesado para el
     // Promise.all inicial, se inicializa solo la primera vez que se
     // abre la pestaña.
@@ -526,7 +530,9 @@ window.toggleSeccionIA = function() {
   };
 
   await Promise.all([
-    renderizarResumen(supabaseClient, companyId, 'resumenGrid'),
+    renderTablero(supabaseClient, companyId, 'tablero'),
+    // Las campañas activas ya están en el tablero.
+    renderizarResumen(supabaseClient, companyId, 'resumenGrid', { sinCampanias: true }),
     renderPrimerosPasos(supabaseClient, companyId, miPerfil.id, 'primerosPasos'),
     cargarInvites(), cargarEquipo(), cargarCampanias(), renderCampaniasIA(supabaseClient, companyId, 'campaniasIA'), cargarColaboradores(), cargarActividades(), cargarAuditoria(),
     cargarEstrategiasCompartido(supabaseClient, companyId, 'listaEstrategias'),

@@ -120,13 +120,45 @@ export function showInfo(tituloHtml, contenidoHtml) {
 // Navegación por pestañas (.tab-panel + .bottom-nav), compartida por las 4
 // páginas con sesión. El primer tab/navbtn debe traer la clase "activo" ya
 // puesta en el HTML; esta función solo define el manejador de clic.
+//
+// Rediseño 2026-12-15: la misma <nav class="bottom-nav"> es barra lateral en
+// escritorio y barra inferior en tablet y celular. Si trae #navMas, en el
+// celular las secciones .nav-sec se abren con "Más".
 export function configurarTabs() {
-  window.cambiarTab = function(nombre) {
-    document.querySelectorAll('.tab-panel').forEach((el) => el.classList.remove('activo'));
-    document.querySelectorAll('.bottom-nav button').forEach((el) => el.classList.remove('activo'));
-    document.getElementById(`tab-${nombre}`).classList.add('activo');
-    document.getElementById(`navbtn-${nombre}`).classList.add('activo');
+  const nav = document.querySelector('.bottom-nav');
+  const mas = document.getElementById('navMas');
+  const abrirMas = (abierta) => {
+    if (!mas) return;
+    nav.classList.toggle('nav-abierta', abierta);
+    mas.setAttribute('aria-expanded', String(abierta));
+    mas.querySelector('span').textContent = abierta ? 'Cerrar' : 'Más';
   };
+  const marcar = (boton) => {
+    nav?.querySelectorAll('button').forEach((el) => { el.classList.remove('activo'); el.removeAttribute('aria-current'); });
+    boton.classList.add('activo');
+    boton.setAttribute('aria-current', 'page');
+    mas?.classList.toggle('activo', boton.classList.contains('nav-sec'));
+  };
+  const inicial = nav?.querySelector('button.activo');
+  if (inicial) marcar(inicial);
+
+  window.cambiarTab = function(nombre) {
+    const panel = document.getElementById(`tab-${nombre}`);
+    const cambia = !panel.classList.contains('activo');
+    document.querySelectorAll('.tab-panel').forEach((el) => el.classList.remove('activo'));
+    panel.classList.add('activo');
+    marcar(document.getElementById(`navbtn-${nombre}`));
+    abrirMas(false);
+    if (cambia) window.scrollTo(0, 0);
+  };
+
+  if (mas) {
+    mas.addEventListener('click', () => abrirMas(!nav.classList.contains('nav-abierta')));
+    document.addEventListener('click', (e) => { if (!nav.contains(e.target)) abrirMas(false); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && nav.classList.contains('nav-abierta')) { abrirMas(false); mas.focus(); }
+    });
+  }
 }
 
 // Campanita de notificaciones, compartida por las 4 páginas con sesión.

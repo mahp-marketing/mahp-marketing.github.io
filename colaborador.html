@@ -34,7 +34,7 @@
     </div>
     <div class="topbar-actions">
       <a id="enlaceVolverAdmin" href="admin.html" class="volver-link" style="display:none;"><i class="fa-solid fa-arrow-left"></i> Admin</a>
-      <button class="btn-campanita" onclick="toggleNotificaciones()">
+      <button class="btn-campanita" onclick="toggleNotificaciones()" aria-label="Notificaciones">
         <i class="fa-solid fa-bell"></i>
         <span id="contadorNotif" class="contador-notif" style="display:none;"></span>
       </button>
@@ -126,7 +126,7 @@
     </div>
   </div>
 
-  <div class="bottom-nav">
+  <nav class="bottom-nav" aria-label="Secciones">
     <button onclick="cambiarTab('tareas')" id="navbtn-tareas" class="activo">
       <i class="fa-solid fa-list-check"></i> Tareas
     </button>
@@ -142,7 +142,7 @@
     <button onclick="cambiarTab('contenido')" id="navbtn-contenido">
       <i class="fa-solid fa-wand-magic-sparkles"></i> Contenido IA
     </button>
-  </div>
+  </nav>
 
   <script type="module" src="js/colaborador.js"></script>
 </body>

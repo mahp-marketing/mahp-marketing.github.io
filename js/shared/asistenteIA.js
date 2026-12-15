@@ -34,6 +34,7 @@ const estado = {
   pendientes: [],    // por guardar: { kind:'enlace', label, url } o { kind, file }
   listaAbierta: false, // lista de información desplegada
   filtro: '',          // texto del buscador de la lista
+  filtroTipo: '', filtroEstado: '',
 };
 
 const MAX_ARCHIVO = 25 * 1024 * 1024; // límite de Meta y del bucket
@@ -52,8 +53,14 @@ export async function renderAsistenteIA(supabase, companyId, perfil, idCont) {
   if (!cont) return;
   if (!cont.dataset.enlazado) {
     cont.addEventListener('click', manejarClic);
-    cont.addEventListener('change', ev => { if (ev.target.id === 'asArchivos') agregarArchivos(ev.target); });
+    cont.addEventListener('change', ev => {
+      if (ev.target.id === 'asArchivos') agregarArchivos(ev.target);
+      if (ev.target.id === 'asFiltroTipo') { estado.filtroTipo = ev.target.value; filtrarEntradas(); }
+      if (ev.target.id === 'asFiltroEstado') { estado.filtroEstado = ev.target.value; filtrarEntradas(); }
+    });
+    document.addEventListener('click', ev => { if (!ev.target.closest('.as-item-a')) cerrarMenus(); });
     cont.addEventListener('keydown', ev => {
+      if (ev.key === 'Escape') { const b = ev.target.closest('.as-item-a')?.querySelector('.as-mas'); cerrarMenus(); b?.focus(); }
       if (ev.key === 'Enter' && ev.target.id === 'asPregunta') { ev.preventDefault(); probar(); }
     });
     cont.addEventListener('input', ev => {
@@ -420,51 +427,93 @@ async function borrarAdjunto(id) {
 // Texto sin acentos y en minúsculas para buscar coincidencias.
 const normalizar = t => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-// Filtra las filas ya pintadas (sin volver a pintar, para no perder
+// Filtra las tarjetas ya pintadas (sin volver a pintar, para no perder
 // el foco del buscador).
 function filtrarEntradas() {
   const q = normalizar(estado.filtro).trim();
-  const filas = document.querySelectorAll(`#${estado.idCont} tr[data-buscar]`);
+  const filas = document.querySelectorAll(`#${estado.idCont} .as-item`);
   let visibles = 0;
-  filas.forEach(tr => {
-    const ok = !q || tr.dataset.buscar.includes(q);
-    tr.style.display = ok ? '' : 'none';
+  filas.forEach(f => {
+    const ok = (!q || f.dataset.buscar.includes(q)) && (!estado.filtroTipo || f.dataset.tipo === estado.filtroTipo)
+      && (!estado.filtroEstado || f.dataset.estado === estado.filtroEstado);
+    f.hidden = !ok;
     if (ok) visibles++;
   });
   const aviso = document.getElementById('asSinCoincidencias');
-  if (aviso) aviso.style.display = q && !visibles ? '' : 'none';
+  if (aviso) aviso.hidden = visibles > 0;
   const cuenta = document.getElementById('asCuentaFiltro');
-  if (cuenta) cuenta.textContent = q ? `${visibles} de ${filas.length}` : '';
+  if (cuenta) cuenta.textContent = q || estado.filtroTipo || estado.filtroEstado ? `${visibles} de ${filas.length}` : '';
 }
+
+const ESTADOS_ENTRADA = {
+  publicado: ['Publicado', 'badge-green'], borrador: ['Borrador', 'badge-slate'], vencida: ['Vencida', 'badge-amber'], archivado: ['Archivado', 'badge-slate'],
+};
+const estadoDe = e => (e.status === 'publicado' && e.valid_until && Date.parse(e.valid_until) <= Date.now() ? 'vencida' : e.status);
 
 function listaEntradas() {
   if (!estado.entradas.length) return '<p class="mi-rango" style="margin-top:8px;">Todavía no hay información. Sin ella, la IA solo puede decir que en un momento le confirman al cliente.</p>';
-  const ahora = Date.now();
   const n = estado.entradas.length;
+  // Solo se ofrecen los temas y estados que existen en la lista.
+  const tipos = [...new Set(estado.entradas.map(e => e.kind))], estados = [...new Set(estado.entradas.map(estadoDe))];
+  if (!tipos.includes(estado.filtroTipo)) estado.filtroTipo = '';
+  if (!estados.includes(estado.filtroEstado)) estado.filtroEstado = '';
+  const op = (v, t, sel) => `<option value="${a(v)}" ${v === sel ? 'selected' : ''}>${s(t)}</option>`;
   return `<details class="as-lista" ${estado.listaAbierta ? 'open' : ''} style="margin-top:10px;">
-    <summary style="cursor:pointer; font-weight:600; padding:6px 0;">📚 Información guardada (${n} ${n === 1 ? 'entrada' : 'entradas'})</summary>
-    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px;">
-      <input type="search" id="asBuscar" value="${a(estado.filtro)}" placeholder="🔎 Buscar por título, texto o tipo…" aria-label="Buscar en la información guardada" style="flex:1; min-width:220px; margin:0;">
-      <span id="asCuentaFiltro" class="mi-sub"></span>
+    <summary style="font-weight:600;">📚 Información y respuestas guardadas (${n} ${n === 1 ? 'entrada' : 'entradas'})</summary>
+    <div class="as-filtros">
+      <input type="search" id="asBuscar" value="${a(estado.filtro)}" placeholder="🔎 Buscar por título, texto o tema…" aria-label="Buscar en la información guardada">
+      <select id="asFiltroTipo" aria-label="Tema">${op('', 'Todos los temas', estado.filtroTipo)}${tipos.map(k => op(k, TIPOS[k] ?? k, estado.filtroTipo)).join('')}</select>
+      <select id="asFiltroEstado" aria-label="Estado">${op('', 'Todos los estados', estado.filtroEstado)}${estados.map(k => op(k, ESTADOS_ENTRADA[k]?.[0] ?? k, estado.filtroEstado)).join('')}</select>
+      <span id="asCuentaFiltro" class="mi-sub" role="status"></span>
     </div>
-    <p id="asSinCoincidencias" class="mi-rango" style="display:none; margin-top:8px;">Nada coincide con tu búsqueda.</p>
-    <div style="overflow-x:auto; margin-top:8px;"><table class="tabla">
-    <thead><tr><th>Tipo</th><th>Título</th><th>Información</th><th>Estado</th><th></th></tr></thead>
-    <tbody>${estado.entradas.map(e => {
-      const vencida = e.valid_until && Date.parse(e.valid_until) <= ahora;
-      const badge = e.status !== 'publicado' ? `<span class="badge badge-slate">${e.status === 'archivado' ? 'Archivado' : 'Borrador'}</span>`
-        : vencida ? '<span class="badge badge-amber">Vencida</span>' : '<span class="badge badge-green">Publicado</span>';
-      return `<tr data-buscar="${a(normalizar(`${TIPOS[e.kind] ?? e.kind} ${e.title} ${e.body}`))}">
-        <td>${s(TIPOS[e.kind] ?? e.kind)}</td>
-        <td>${s(e.title)}${(() => { const n = estado.adjuntos.filter(x => x.entry_id === e.id).length; return n ? `<div class="mi-tile-nota">📎 ${n} adjunto${n > 1 ? 's' : ''}</div>` : ''; })()}</td>
-        <td style="max-width:320px; white-space:pre-wrap;">${s(e.body.length > 160 ? e.body.slice(0, 160) + '…' : e.body)}</td>
-        <td>${badge}${e.valid_until ? `<div class="mi-tile-nota">hasta ${s(new Date(e.valid_until).toLocaleDateString('es-MX'))}</div>` : ''}</td>
-        <td style="white-space:nowrap;">
-          <button class="btn-auto" data-accion="editar" data-id="${e.id}" style="width:auto; margin:0;">Editar</button>
-          <button class="btn-auto" data-accion="borrar" data-id="${e.id}" style="width:auto; margin:0; background:#e74c3c;">Borrar</button>
-        </td></tr>`;
-    }).join('')}</tbody></table></div>
+    <p id="asSinCoincidencias" class="mi-rango" hidden>Nada coincide con tu búsqueda o filtros.</p>
+    <div class="as-items">${estado.entradas.map(tarjetaEntrada).join('')}</div>
   </details>`;
+}
+
+function tarjetaEntrada(e) {
+  const est = estadoDe(e), [nombre, clase] = ESTADOS_ENTRADA[est] ?? [e.status, 'badge-slate'];
+  const adj = estado.adjuntos.filter(x => x.entry_id === e.id).length;
+  const largo = e.body.length > 140 || e.body.includes('\n');
+  return `<article class="as-item" data-tipo="${a(e.kind)}" data-estado="${a(est)}" data-buscar="${a(normalizar(`${TIPOS[e.kind] ?? e.kind} ${e.title} ${e.body}`))}">
+    <div class="as-item-c">
+      <div class="as-item-m"><span class="badge ${clase}">${s(nombre)}</span> <span>${s(TIPOS[e.kind] ?? e.kind)}</span>${
+        e.valid_until ? ` <span>· hasta ${s(new Date(e.valid_until).toLocaleDateString('es-MX'))}</span>` : ''}${adj ? ` <span>· 📎 ${adj} adjunto${adj > 1 ? 's' : ''}</span>` : ''}</div>
+      <h4>${s(e.title)}</h4>
+      ${largo ? `<p class="as-previa">${s(e.body.replace(/\s+/g, ' ').slice(0, 140))}…</p>
+        <p class="as-completo" id="asTexto-${e.id}" hidden>${s(e.body)}</p>
+        <button type="button" class="pred-link" data-accion="ver-texto" data-id="${e.id}" aria-expanded="false" aria-controls="asTexto-${e.id}">Ver texto completo ▾</button>`
+        : `<p class="as-completo">${s(e.body)}</p>`}
+    </div>
+    <div class="as-item-a">
+      <button type="button" class="btn-sm" data-accion="editar" data-id="${e.id}" aria-label="Editar ${a(e.title)}">Editar</button>
+      <button type="button" class="as-mas" data-accion="menu" data-id="${e.id}" aria-expanded="false" aria-controls="asMenu-${e.id}" aria-label="Más opciones de ${a(e.title)}">⋯</button>
+      <div class="as-menu" id="asMenu-${e.id}" hidden><button type="button" data-accion="borrar" data-id="${e.id}"><i class="fa-solid fa-trash" aria-hidden="true"></i> Borrar</button></div>
+    </div>
+  </article>`;
+}
+
+function cerrarMenus(excepto = null) {
+  document.querySelectorAll(`#${estado.idCont} .as-menu:not([hidden])`).forEach(m => {
+    if (m === excepto) return;
+    m.hidden = true;
+    m.previousElementSibling.setAttribute('aria-expanded', 'false');
+  });
+}
+
+function alternarMenu(btn) {
+  const m = document.getElementById(btn.getAttribute('aria-controls'));
+  cerrarMenus(m);
+  m.hidden = !m.hidden;
+  btn.setAttribute('aria-expanded', String(!m.hidden));
+}
+
+function alternarTexto(btn) {
+  const p = document.getElementById(btn.getAttribute('aria-controls')), abrir = p.hidden;
+  p.hidden = !abrir;
+  btn.closest('.as-item').querySelector('.as-previa').hidden = abrir;
+  btn.setAttribute('aria-expanded', String(abrir));
+  btn.textContent = abrir ? 'Ocultar texto ▴' : 'Ver texto completo ▾';
 }
 
 async function guardarEntrada() {
@@ -546,6 +595,8 @@ async function manejarClic(ev) {
   if (!btn) return;
   const { accion } = btn.dataset;
   const id = Number(btn.dataset.id);
+  if (accion === 'menu') { alternarMenu(btn); return; }
+  if (accion === 'ver-texto') { alternarTexto(btn); return; }
   btn.disabled = true;
   try {
     if (accion === 'guardar-modo') await guardarModo();

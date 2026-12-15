@@ -31,7 +31,7 @@
       <span class="titulo">Panel Super Admin</span>
     </div>
     <div class="topbar-actions">
-      <button class="btn-campanita" onclick="toggleNotificaciones()">
+      <button class="btn-campanita" onclick="toggleNotificaciones()" aria-label="Notificaciones">
         <i class="fa-solid fa-bell"></i>
         <span id="contadorNotif" class="contador-notif" style="display:none;"></span>
       </button>
@@ -133,7 +133,7 @@
     </div>
   </div>
 
-  <div class="bottom-nav">
+  <nav class="bottom-nav" aria-label="Secciones">
     <button onclick="cambiarTab('empresas')" id="navbtn-empresas" class="activo">
       <i class="fa-solid fa-building"></i> Empresas
     </button>
@@ -149,7 +149,7 @@
     <button onclick="cambiarTab('actividad')" id="navbtn-actividad">
       <i class="fa-solid fa-clock-rotate-left"></i> Actividad
     </button>
-  </div>
+  </nav>
 
   <script type="module" src="js/admin.js"></script>
 </body>

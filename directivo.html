@@ -33,7 +33,7 @@
     <div class="topbar-actions">
       <a id="enlaceVolverAdmin" href="admin.html" class="volver-link" style="display:none;"><i class="fa-solid fa-arrow-left"></i> Admin</a>
       <a id="enlaceVolverEmpresa" href="empresa.html" class="volver-link" style="display:none;"><i class="fa-solid fa-arrow-left"></i> Panel</a>
-      <button class="btn-campanita" onclick="toggleNotificaciones()">
+      <button class="btn-campanita" onclick="toggleNotificaciones()" aria-label="Notificaciones">
         <i class="fa-solid fa-bell"></i>
         <span id="contadorNotif" class="contador-notif" style="display:none;"></span>
       </button>
@@ -245,7 +245,7 @@
     </div>
   </div>
 
-  <div class="bottom-nav">
+  <nav class="bottom-nav" aria-label="Secciones">
     <button onclick="cambiarTab('resumen')" id="navbtn-resumen" class="activo">
       <i class="fa-solid fa-chart-pie"></i> Resumen
     </button>
@@ -267,7 +267,7 @@
     <button onclick="cambiarTab('social-hub')" id="navbtn-social-hub">
       <i class="fa-solid fa-comments"></i> Mensajes
     </button>
-  </div>
+  </nav>
 
   <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.8/index.global.min.js"></script>
   <script type="module" src="js/directivo.js"></script>

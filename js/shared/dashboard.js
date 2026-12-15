@@ -1,4 +1,4 @@
-export async function renderizarResumen(supabaseClient, companyId, idContenedor) {
+export async function renderizarResumen(supabaseClient, companyId, idContenedor, { sinCampanias = false } = {}) {
   if (!companyId) {
     console.error('[dashboard] renderizarResumen: companyId es undefined');
     return;
@@ -50,6 +50,7 @@ export async function renderizarResumen(supabaseClient, companyId, idContenedor)
     { numero: campaniasActivas.count || 0, etiqueta: '🔥 Campañas activas', clase: 'accent' },
     { numero: colaboradores.count || 0, etiqueta: '👥 Colaboradores' }
   ];
+  if (sinCampanias) tarjetas = tarjetas.filter(t => !t.etiqueta.includes('Campañas activas'));
   let pa = precisionIA && !precisionIA.error ? precisionIA.data : null;
   let retro = pa?.retroactivo?.origen === 'retroactivo' ? pa.retroactivo : null;
   if (pa && (pa.n > 0 || retro?.precision != null)) {

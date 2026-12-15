@@ -11,6 +11,8 @@
 // aquí solo se ocultan botones.
 import { sHtml as s, showToast, showConfirm } from '../ui.js';
 import { AJUSTES_POR_DEFECTO, calcularIndices, grupoDe, NOMBRES_METRICA, normalizarAjustes, valor } from './indiceContenido.js';
+import { crearContexto, fraseObservada, queProbar, resultadoDestacado } from './contextoMetricas.js';
+import { ayuda } from './ayuda.js';
 
 const SECCIONES = {
   historia: '📲 Historias destacadas',
@@ -34,9 +36,9 @@ const TIPO = { historia: 'Historia', reel: 'Reel', publicacion: 'Publicación' }
 
 const est = {
   supabase: null, companyId: null, cont: null, onVolver: null, rol: null,
-  seccion: 'historia', orden: 'indice', soloDestacados: false,
+  seccion: 'historia', orden: 'indice', soloDestacados: false, dias: 90, contexto: null,
   ajustes: AJUSTES_POR_DEFECTO, piezas: [], indices: new Map(), biblioteca: [], categorias: [],
-  filtro: { texto: '', categoria: '', tipo: '', estado: '' }, abiertos: new Set(), historial: {},
+  filtro: { texto: '', categoria: '', tipo: '', estado: '', campania: '' }, abiertos: new Set(), historial: {},
   notas: new Map(), uid: null, detalle: null,
 };
 
@@ -77,6 +79,7 @@ async function cargar() {
   est.piezas = piezas ?? [];
   await firmar(est.piezas.filter(p => p.archived_path), 'historias', 'archived_path', 'thumbnail_url');
   est.indices = calcularIndices(est.piezas, est.ajustes);
+  est.contexto = crearContexto(est.piezas);
   await cargarBiblioteca();
   pintar();
 }
@@ -144,7 +147,7 @@ function vistaDestacados(grupo) {
   const ordenes = ORDENES[grupo];
   if (!ordenes.includes(est.orden)) est.orden = 'indice';
   const guardados = new Set(est.biblioteca.map(b => `${b.channel}|${b.media_id}`));
-  const lista = est.piezas.filter(p => grupoDe(p) === grupo)
+  const lista = est.piezas.filter(p => grupoDe(p) === grupo && Date.now() - Date.parse(p.published_at) <= est.dias * 86400000)
     .filter(p => !est.soloDestacados || est.indices.get(p.media_id)?.destacado)
     .sort((a, b) => clave(b) - clave(a));
   const n = lista.length;
@@ -153,10 +156,35 @@ function vistaDestacados(grupo) {
       <label class="cm-control">Ordenar por
         <select id="cm-orden">${ordenes.map(o => `<option value="${o}" ${est.orden === o ? 'selected' : ''}>${nombreMetrica(o)}</option>`).join('')}</select>
       </label>
+      <label class="cm-control">Publicado
+        <select id="cm-dias">${[7, 30, 90].map(d => `<option value="${d}" ${est.dias === d ? 'selected' : ''}>últimos ${d} días</option>`).join('')}</select>
+      </label>
       <label class="cm-control"><input type="checkbox" id="cm-destacados" ${est.soloDestacados ? 'checked' : ''}> Solo destacados (índice ≥ ${est.ajustes.threshold})</label>
     </div>
+    ${lecturaRapida(lista)}
     ${n ? `<div class="cm-grid">${lista.map(p => tarjeta(p, grupo, guardados.has(`${p.channel}|${p.media_id}`))).join('')}</div>`
-      : `<p class="mi-rango">${est.soloDestacados ? 'Ninguna pieza supera el umbral todavía.' : 'Aún no hay contenido de este tipo en los últimos 90 días.'}${grupo === 'historia' ? ' Las historias se archivan desde el 29 nov 2026, cada 2 horas.' : ''}</p>`}`;
+      : `<p class="mi-rango">${est.soloDestacados ? 'Ninguna pieza supera el umbral todavía.' : `Aún no hay contenido de este tipo en los últimos ${est.dias} días.`}${grupo === 'historia' ? ' Las historias se archivan desde el 29 nov 2026, cada 2 horas.' : ''}</p>`}`;
+}
+
+/** Lo observado contra el promedio del negocio y, aparte, una idea para probar. */
+function contextoHtml(p) {
+  const r = est.contexto && resultadoDestacado(est.contexto, p);
+  if (!r) return '<p class="ctx-obs ctx-nd">Aún sin promedio para comparar: se necesitan 5 piezas del mismo formato con cifras estables.</p>';
+  return `<div class="ctx"><p class="ctx-obs ctx-${r.nivel}"><span class="origen">Observado</span> <strong>${s(fraseObservada(r))}</strong></p>
+    <p class="ctx-sug"><span class="origen origen-sug">Para probar</span> ${s(queProbar(r))}</p></div>`;
+}
+
+function lecturaRapida(lista) {
+  const xs = lista.map(p => ({ p, r: resultadoDestacado(est.contexto, p), i: est.indices.get(p.media_id)?.indice ?? -1 })).filter(x => x.r && x.i >= 0);
+  if (!xs.length) return '';
+  const { p, i } = xs.reduce((a, b) => (b.i > a.i ? b : a));
+  return `<section class="ctx-top" aria-label="Resultado más relevante">
+    <div class="mi-post-img ctx-top-img" data-src="${s(p.thumbnail_url ?? '')}"></div>
+    <div><h3>Resultado más relevante ${ayuda('Resultado más relevante', 'La pieza con mayor índice de rendimiento de esta lista. El promedio es el de tus otras piezas de la misma red y formato de los últimos 90 días (mínimo 5), sin contar las recién publicadas. «Para probar» es una regla de MAHP, no un texto de la IA ni un resultado garantizado.')}</h3>
+      <p class="mi-tile-nota">Índice ${i} · ${s(fecha(p.published_at))}${p.caption ? ` · ${s(p.caption.slice(0, 80))}` : ''}</p>
+      ${contextoHtml(p)}
+      <button class="mi-actualizar" data-accion="detalle" data-canal="${s(p.channel)}" data-media="${s(p.media_id)}">🔍 Ver detalles</button></div>
+  </section>`;
 }
 
 function clave(p) {
@@ -222,7 +250,7 @@ function tarjeta(p, grupo, guardado) {
         <div class="mi-tile-nota">${TIPO[grupo]} · ${s(fecha(p.published_at))}</div>
         ${p.caption ? `<div class="mi-post-texto">${s(p.caption.slice(0, 140))}</div>` : ''}
         ${sinSync ? '<p class="mi-tile-nota">Cifras todavía no sincronizadas.</p>'
-          : `<div class="cm-mets">${METRICAS_GRUPO[grupo].map(m => celdaMetrica(p, m)).join('')}${grupo !== 'historia' ? celdaMetrica(p, 'tasa') : ''}</div>`}
+          : `<div class="cm-mets">${METRICAS_GRUPO[grupo].map(m => celdaMetrica(p, m)).join('')}${grupo !== 'historia' ? celdaMetrica(p, 'tasa') : ''}</div>${contextoHtml(p)}`}
         ${grupo === 'historia' && p.metrics_final ? '<div class="mi-tile-nota">✔ Cifras finales de Meta</div>' : ''}
         ${acciones(p, guardado)}
       </div>
@@ -237,6 +265,7 @@ function itemsFiltrados() {
     (!f.categoria || String(b.category_id) === f.categoria) &&
     (!f.tipo || grupoDe(b) === f.tipo) &&
     (!f.estado || b.status === f.estado) &&
+    (!f.campania || b.campaign === f.campania) &&
     (!texto || [b.caption, b.campaign, ...(b.tags ?? []), ...(est.notas.get(b.id) ?? []).map(n => n.body)]
       .some(x => (x ?? '').toLowerCase().includes(texto))));
   return lista.length ? `<div style="display:grid; gap:10px;">${lista.map(itemBiblioteca).join('')}</div>`
@@ -250,14 +279,18 @@ function pintarItems() {
   cargarMiniaturas(div);
 }
 
+const attr = t => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
 function vistaBiblioteca() {
   const f = est.filtro;
+  const campanias = [...new Set(est.biblioteca.map(b => b.campaign).filter(Boolean))].sort();
   return `
     <div class="mi-filtros" style="margin-top:10px;">
       <input type="search" id="cm-buscar" placeholder="Buscar en texto, notas, etiquetas…" value="${s(f.texto)}" style="margin:0; width:auto; min-width:220px;">
       <select data-filtro="categoria" style="margin:0; width:auto;"><option value="">Todas las categorías</option>${est.categorias.map(c => `<option value="${c.id}" ${f.categoria === String(c.id) ? 'selected' : ''}>${s(c.name)}</option>`).join('')}</select>
       <select data-filtro="tipo" style="margin:0; width:auto;"><option value="">Todos los formatos</option>${Object.entries(TIPO).map(([k, t]) => `<option value="${k}" ${f.tipo === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <select data-filtro="estado" style="margin:0; width:auto;"><option value="">Todos los estados</option>${Object.entries(ESTADOS).map(([k, t]) => `<option value="${k}" ${f.estado === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      ${campanias.length ? `<select data-filtro="campania" aria-label="Campaña" style="margin:0; width:auto;"><option value="">Todas las campañas</option>${campanias.map(c => `<option value="${attr(c)}" ${f.campania === c ? 'selected' : ''}>${attr(c)}</option>`).join('')}</select>` : ''}
     </div>
     <div id="cm-lib-lista">${itemsFiltrados()}</div>
     ${puedeEditar() ? adminCategorias() : ''}`;
@@ -320,7 +353,7 @@ function vistaAnalisis(b) {
   const lista = (titulo, xs) => xs?.length ? `<div class="mi-tile-titulo" style="margin-top:8px;">${titulo}</div><ul class="cm-ul">${xs.map(x => `<li>${s(x)}</li>`).join('')}</ul>` : '';
   return `
     <div class="cm-analisis">
-      <div class="mi-tile-titulo">✨ Análisis de la IA de MAHP</div>
+      <div class="mi-tile-titulo">✨ Análisis de la IA de MAHP <span class="origen origen-ia">Sugerencia de IA</span></div>
       ${a.por_que ? `<p style="margin:4px 0 0;">${s(a.por_que)}</p>` : ''}
       ${lista('Conviene conservar', a.conservar)}
       ${lista('Se podría mejorar', a.mejorar)}
@@ -377,6 +410,7 @@ function vistaIndice() {
 function manejarCambio(e) {
   const t = e.target;
   if (t.id === 'cm-orden') { est.orden = t.value; pintarLista(); }
+  else if (t.id === 'cm-dias') { est.dias = Number(t.value); pintarLista(); }
   else if (t.id === 'cm-destacados') { est.soloDestacados = t.checked; pintarLista(); }
   else if (t.dataset.filtro) { est.filtro[t.dataset.filtro] = t.value; pintarLista(); }
 }
@@ -566,7 +600,7 @@ function pintarDetalle() {
         </div>
       </div>
       <h3 class="cm-h3">Comparado con su grupo</h3>
-      ${Object.keys(p.metrics ?? {}).length ? barrasComparacion(p) : '<p class="mi-tile-nota">Cifras todavía no sincronizadas.</p>'}
+      ${Object.keys(p.metrics ?? {}).length ? contextoHtml(p) + barrasComparacion(p) : '<p class="mi-tile-nota">Cifras todavía no sincronizadas.</p>'}
       <h3 class="cm-h3">Historial</h3>
       ${graficaHistorial(historial)}
       <h3 class="cm-h3">Notas</h3>

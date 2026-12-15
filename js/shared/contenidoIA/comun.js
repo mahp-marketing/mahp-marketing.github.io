@@ -20,7 +20,7 @@ const estado = {
   vista: 'biblioteca',
   // biblioteca
   carpeta: null,              // id, null = todo, 'papelera'
-  filtros: { texto: '', kind: '', tag: '', campaign_id: '', origin: '' },
+  filtros: { texto: '', kind: '', tag: '', campaign_id: '', origin: '', dias: '' },
   modo: localStorage.getItem('cx-modo') === 'lista' ? 'lista' : 'grid',
   orden: 'recientes',
   seleccion: null,            // id del activo abierto en el panel

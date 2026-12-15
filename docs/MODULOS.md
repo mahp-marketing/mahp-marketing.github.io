@@ -17,7 +17,7 @@
 | 3 | Sistema de invitaciones | `js/admin.js`, `js/empresa.js` | `super_admin`, `company_admin` | ✅ |
 | 4 | Revocación / restauración de acceso | `js/admin.js`, `js/empresa.js` | `super_admin`, `company_admin` | ✅ |
 | 5 | Auditoría de eventos | `js/admin.js` | `super_admin` | ✅ |
-| 6 | Dashboard / resumen ejecutivo | `js/shared/dashboard.js` | `company_admin`, `director` | ✅ |
+| 6 | Dashboard / resumen ejecutivo | `js/shared/dashboard.js`; tablero de `empresa.html`: `js/shared/tablero.js` + `tableroCalculo.js` | `company_admin`, `director` | ✅ |
 | 7 | Calendario de actividades (admin) | `js/empresa.js` | `company_admin`, `super_admin` (vía impersonación) | ✅ |
 | 8 | Calendario del colaborador | `js/colaborador.js` | `collaborator` | ✅ |
 | 9 | Calendario del director (solo lectura) | `js/directivo.js` | `director` | ✅ |

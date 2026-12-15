@@ -25,7 +25,7 @@ const PRESUPUESTOS = { bajo: 'Bajo (menos de $3,000/mes)', medio: 'Medio ($3,000
 
 const est = {
   sb: null, companyId: null, el: null,
-  ultima: null, lista: null, pidiendoInv: false, informeAbierto: false, sondeo: null,
+  ultima: null, lista: null, pidiendoInv: false, informeAbierto: false, secAbiertas: new Set(), sondeo: null,
   sugerencias: [], elegida: null, prompt: '', cargandoSug: false, cargandoPrompt: false, turno: 0,
   objetivo: '', objetivoTexto: '', presupuesto: '', motor: null,   // objetivo 'otro' = lo escribe el negocio
     // motor: null = aún no se sabe; false = el giro no es de alimentos
@@ -43,7 +43,10 @@ export async function renderCampaniasIA(supabase, companyId, contenedorId) {
       if (e.target.id === 'ciaObjetivoTexto') est.objetivoTexto = e.target.value;
     });
     // "toggle" no burbujea: se escucha en captura para recordar si el informe está abierto.
-    el.addEventListener('toggle', e => { if (e.target.id === 'ciaInforme') est.informeAbierto = e.target.open; }, true);
+    el.addEventListener('toggle', e => { if (e.target.id === 'ciaInforme') est.informeAbierto = e.target.open;
+      const n = e.target.dataset?.sec;
+      if (n != null) { e.target.open ? est.secAbiertas.add(n) : est.secAbiertas.delete(n); }
+    }, true);
     el.dataset.enlazado = '1';
   }
   pintar();
@@ -168,18 +171,85 @@ function informe(l, puedeRenovar, cuandoRenovar) {
       ${s(l.giro ?? '')}${l.ciudad ? ` · ${s(l.ciudad)}` : ''} · ${s(fecha(l.completed_at ?? l.created_at))} · ${fuentes.size} fuentes verificadas
       ${!puedeRenovar ? ` · se puede renovar el ${s(cuandoRenovar)}` : ''}
     </p>
+    ${resumenInforme(l, secciones)}
+    ${indiceInforme(secciones)}
     <details class="cia-informe" id="ciaInforme" ${est.informeAbierto ? 'open' : ''}>
       <summary>Ver informe completo</summary>
+      <p class="cia-leyenda"><span><a class="cia-muestra">Enlace ✓</a> dato con fuente verificada</span> <span><mark class="cia-estim">(estimación)</mark> sin fuente: tómalo como referencia</span>
+        <button type="button" class="pred-link" data-cia="abrir-todo">Abrir todo</button> <button type="button" class="pred-link" data-cia="cerrar-todo">Cerrar todo</button></p>
       ${traduciendo() ? '<p class="mi-rango" role="status">⏳ Traduciendo el informe al español…</p>'
         : sinRevisar(l) ? `<p class="mi-tile-nota hash-aviso">Este informe tiene fragmentos en inglés citados de sus fuentes.
           <button type="button" class="pred-link" data-cia="traducir">🌐 Traducir al español</button></p>` : ''}
       <p class="mi-tile-nota">Los términos en inglés sin traducción habitual se dejan igual y se ven <u>subrayados</u>.</p>
       ${quitadas ? `<p class="mi-tile-nota">${quitadas} dato(s) sin fuente verificable se marcaron como "(estimación)".</p>` : ''}
-      ${secciones.map(x => `<article class="cia-seccion">${mdAHtml(x.markdown)}
+      ${secciones.map((x, i) => `<details class="cia-seccion" id="cia-sec-${i}" data-sec="${i}" ${est.secAbiertas.has(String(i)) ? 'open' : ''}>
+        <summary><span class="cia-sec-t">${esc(tituloSeccion(x, i))}</span>${conteo(x)}</summary>
+        ${marcarEstimaciones(mdAHtml(sinTitulo(x.markdown)))}
         ${(x.fuentes ?? []).length ? `<details class="cia-fuentes"><summary>Fuentes (${x.fuentes.length})</summary><ol>${x.fuentes.map(f =>
           `<li>${enlace(f.url, f.title || f.url)}</li>`).join('')}</ol></details>` : ''}
-      </article>`).join('')}
+      </details>`).join('')}
     </details>`;
+}
+
+// ── Recorrido del informe (rediseño 2026-12-15) ──────────────────
+// Solo cambia cómo se muestra: el texto y las fuentes son los guardados.
+// El servidor quita los enlaces que la búsqueda no devolvió, así que un
+// enlace = fuente verificada; "(estimación)" = dato sin fuente.
+const RE_ESTIM = /\((?:estimaci[oó]n|estimaciones|estimad[oa]s?|fuente no verificada)[^()<>]{0,80}\)/gi;
+const RE_TITULO = /^\s*#{1,4}\s+(.+?)\s*(?:\n|$)/;
+
+const tituloSeccion = (x, i) => String(x.titulo || RE_TITULO.exec(x.markdown ?? '')?.[1] || `Sección ${i + 1}`).replace(/\*\*|\+\+/g, '');
+const sinTitulo = md => String(md ?? '').replace(/\r\n/g, '\n').replace(RE_TITULO, '');
+/** Resalta las estimaciones solo en el texto, nunca dentro de una etiqueta HTML. */
+const marcarEstimaciones = html => html.split(/(<[^>]+>)/).map((t, i) => (i % 2 ? t : t.replace(RE_ESTIM, '<mark class="cia-estim">$&</mark>'))).join('');
+
+function conteo(x) {
+  const f = (x.fuentes ?? []).length, e = (String(x.markdown ?? '').match(RE_ESTIM) ?? []).length;
+  return `<span class="cia-conteo">${f ? `<span class="badge badge-green">✓ ${f} ${f === 1 ? 'fuente' : 'fuentes'}</span>` : ''}${e ? `<span class="badge badge-amber">${e} ${e === 1 ? 'estimación' : 'estimaciones'}</span>` : ''}</span>`;
+}
+
+/** Puntos de la lista que sigue al título "Recomendaciones…" (texto literal del informe). */
+export function recomendacionesDe(secciones, max = 5) {
+  for (const x of [...secciones].reverse()) {
+    const lineas = String(x.markdown ?? '').replace(/\r\n/g, '\n').split('\n');
+    const ini = lineas.findIndex(l => /^\s*(#{2,6}\s|\*\*).*recomendaci/i.test(l));
+    if (ini < 0) continue;
+    const out = [];
+    for (const l of lineas.slice(ini + 1)) {
+      if (/^#{1,6}\s/.test(l)) { if (out.length) break; continue; }
+      const m = /^(?:[-*]|\d+[.)])\s+(.+)$/.exec(l);   // solo primer nivel
+      if (m) out.push(m[1]);
+      if (out.length === max) break;
+    }
+    if (out.length) return out;
+  }
+  return [];
+}
+
+function resumenInforme(l, secciones) {
+  const top = (Array.isArray(l.resumen) ? l.resumen : []).filter(c => c?.nombre)
+    .sort((a, b) => (a.efectividad_rank || 99) - (b.efectividad_rank || 99)).slice(0, 3);
+  const recs = recomendacionesDe(secciones);
+  if (!top.length && !recs.length) return '';
+  return `<div class="cia-resumen">
+    ${top.length ? `<div><h3>Hallazgos clave: lo que mejor funciona</h3><ol class="cia-top">${top.map(c => `<li>
+      <strong>${esc(c.nombre)}</strong>${c.canal ? ` <span class="badge">${esc(c.canal)}</span>` : ''}
+      <p>${esc(c.descripcion ?? '')}</p>
+      <small>${/^https?:/i.test(c.fuente_url ?? '') ? `<span class="cia-verif">✓ ${enlace(c.fuente_url, 'Fuente verificada')}</span>` : '<mark class="cia-estim">Sin fuente enlazada</mark>'}${c.roi_rank ? ` · ROI #${Number(c.roi_rank)}` : ''}</small></li>`).join('')}</ol></div>` : ''}
+    ${recs.length ? `<div><h3>Recomendaciones principales</h3><ul class="cia-recs">${recs.map(t => `<li>${marcarEstimaciones(enLinea(t))}</li>`).join('')}</ul></div>` : ''}
+  </div>`;
+}
+
+const indiceInforme = secciones => (secciones.length < 2 ? '' : `<nav class="cia-indice" aria-label="Secciones del informe"><span>Ir a:</span>${
+  secciones.map((x, i) => `<button type="button" data-cia="ir-seccion" data-n="${i}">${esc(tituloSeccion(x, i))}</button>`).join('')}</nav>`);
+
+function irASeccion(n) {
+  const informe = est.el.querySelector('#ciaInforme'), sec = est.el.querySelector(`#cia-sec-${n}`);
+  if (!sec) return;
+  informe.open = true;
+  sec.open = true;
+  sec.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  sec.querySelector('summary').focus({ preventScroll: true });
 }
 
 // ── Markdown mínimo y seguro (el texto se escapa antes de dar formato) ──
@@ -399,6 +469,10 @@ async function clic(e) {
   else if (b.dataset.cia === 'sugerir') await sugerir();
   else if (b.dataset.cia === 'regenerar') await generarPrompt();
   else if (b.dataset.cia === 'usar') await usarPrompt();
+  else if (b.dataset.cia === 'ir-seccion') irASeccion(Number(b.dataset.n));
+  else if (b.dataset.cia === 'abrir-todo' || b.dataset.cia === 'cerrar-todo') {
+    est.el.querySelectorAll('details[data-sec]').forEach(d => { d.open = b.dataset.cia === 'abrir-todo'; });
+  }
 }
 
 async function cambio(e) {
