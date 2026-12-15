@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-12-15 — Producto: elegir personas para la prueba y filtros por seguidores
+
+- Modo prueba: buscador por nombre, @usuario o etiqueta, con filtros de seguidores y de si nos siguen, para elegir hasta 20 personas. Si no se elige a nadie, va a todos los contactos de prueba.
+- Directorio: filtros «Nos siguen / No nos siguen / Sin dato», rango de seguidores y orden por seguidores o nombre. La búsqueda ignora acentos.
+- `promociones` acepta `identidades: [id]` solo con `prueba: true`; también sirve al programar (`promo_pendientes` recibe `p_ids`).
+
 ## 2026-12-15 — Producto: promociones programadas (v78)
 
 - «Enviar promoción» trae «⏰ Programar»: fecha y hora, con accesos rápidos (12 de la noche, 9 de la mañana, 7 de la tarde). Sirve con texto, archivos, filtros y modo prueba.

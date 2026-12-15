@@ -21,7 +21,7 @@ create table if not exists promo_schedules (
   company_id      bigint not null references companies(id) on delete cascade,
   created_by      uuid references profiles(id) on delete set null,
   message         text not null default '' check (char_length(message) <= 1000),
-  filters         jsonb not null default '{}',   -- {channel, tag, prueba, adjuntos:[{ruta,tipo}]}
+  filters         jsonb not null default '{}',   -- {channel, tag, prueba, identidades:[id], adjuntos:[{ruta,tipo}]}
   send_at         timestamptz not null,
   status          text not null default 'programada'
                   check (status in ('programada','enviando','terminada','cancelada','error')),
@@ -47,7 +47,8 @@ grant all on promo_schedules to service_role;
 create unique index if not exists promo_recipients_unico on promo_broadcast_recipients (broadcast_id, identity_id);
 
 create or replace function promo_pendientes(
-  p_company_id bigint, p_broadcast_id bigint, p_desde timestamptz, p_channel text, p_tag text, p_limite int
+  p_company_id bigint, p_broadcast_id bigint, p_desde timestamptz, p_channel text, p_tag text, p_limite int,
+  p_ids bigint[] default null   -- prueba a personas elegidas (customer_identities.id)
 ) returns table (id bigint, channel text, external_id text, total bigint)
 language sql stable security definer set search_path = public as $$
   select ci.id, ci.channel::text, ci.external_id::text, count(*) over () as total
@@ -58,6 +59,7 @@ language sql stable security definer set search_path = public as $$
     and not c.promo_opt_out
     and (p_channel is null or ci.channel = p_channel)
     and (p_tag is null or p_tag = any (c.tags))
+    and (p_ids is null or ci.id = any (p_ids))
     and not exists (select 1 from promo_broadcast_recipients r
                     where r.broadcast_id = p_broadcast_id and r.identity_id = ci.id)
   -- Primero a quien se le vence antes la ventana de 24 h.
@@ -78,9 +80,9 @@ language sql security definer set search_path = public as $$
   returning s.*;
 $$;
 
-revoke execute on function promo_pendientes(bigint, bigint, timestamptz, text, text, int) from public, anon, authenticated;
+revoke execute on function promo_pendientes(bigint, bigint, timestamptz, text, text, int, bigint[]) from public, anon, authenticated;
 revoke execute on function promo_programada_reclamar() from public, anon, authenticated;
-grant execute on function promo_pendientes(bigint, bigint, timestamptz, text, text, int) to service_role;
+grant execute on function promo_pendientes(bigint, bigint, timestamptz, text, text, int, bigint[]) to service_role;
 grant execute on function promo_programada_reclamar() to service_role;
 
 -- Cron cada minuto (mismo secreto que los demás).

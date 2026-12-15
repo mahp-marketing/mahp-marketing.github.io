@@ -21,16 +21,20 @@ const ICONO_TIPO = { image: '🖼️', video: '🎬', audio: '🎤', file: '📄
 // Contactos de prueba: los que tienen esta etiqueta. El modo prueba solo les envía a ellos.
 const ETIQUETA_PRUEBA = 'prueba';
 const esDePrueba = c => (c.customer?.tags ?? []).includes(ETIQUETA_PRUEBA);
+const MAX_ELEGIDOS = 20;   // personas elegidas por prueba (igual en el servidor)
+// Rangos de seguidores: [mínimo, máximo). Meta solo da el dato en Instagram.
+const SEGUIDORES = { a: ['Menos de 1,000', 0, 1000], b: ['1,000 a 10,000', 1000, 10000], c: ['10,000 a 100,000', 10000, 100000], d: ['100,000 o más', 100000, Infinity] };
+const SIGUE = { si: 'Nos siguen', no: 'No nos siguen', nd: 'Sin dato (Facebook)' };
 const tamanoLegible = b => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 
 const est = {
   supabase: null, companyId: null, cont: null, rol: null,
-  contactos: [], envios: [], programadas: [], filtro: { texto: '', red: '', tag: '', ventana: false, sigue: false }, mostrar: POR_PAGINA,
+  contactos: [], envios: [], programadas: [], filtro: { texto: '', red: '', tag: '', ventana: false, sigue: '', seguidores: '', orden: '' }, mostrar: POR_PAGINA,
   // La promoción en curso sobrevive a los repintados (filtros, etiquetas).
   promo: promoVacia(false),
 };
 // Función (no constante): se usa arriba, al crear `est`.
-function promoVacia(abierta) { return { abierta, mensaje: '', adjuntos: [], prueba: false, programar: false, cuando: '' }; }
+function promoVacia(abierta) { return { abierta, mensaje: '', adjuntos: [], prueba: false, elegidos: [], busca: { texto: '', sigue: '', seguidores: '' }, programar: false, cuando: '' }; }
 const puedePromover = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
 
 export async function renderContactos(supabase, companyId, idCont) {
@@ -42,6 +46,7 @@ export async function renderContactos(supabase, companyId, idCont) {
     est.cont.addEventListener('input', e => {
       if (e.target.id === 'ct-buscar') { est.filtro.texto = e.target.value; est.mostrar = POR_PAGINA; pintarLista(); }
       if (e.target.id === 'ct-mensaje') est.promo.mensaje = e.target.value;
+      if (e.target.id === 'ct-busca-prueba') { est.promo.busca.texto = e.target.value; pintarResultadosPrueba(); }
       if (e.target.id === 'ct-cuando') est.promo.cuando = e.target.value;
     });
     est.cont.addEventListener('toggle', e => { if (e.target.classList?.contains('ct-promo')) est.promo.abierta = e.target.open; }, true);
@@ -90,14 +95,31 @@ function hace(f) {
   return new Date(f).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+const normal = x => (x ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');   // sin acentos
+/** Busca por nombre, @usuario o etiqueta, rango de seguidores y si nos sigue. */
+function coincide(c, { texto, sigue, seguidores }) {
+  const t = normal(texto.trim()).replace(/^[@#]/, '');
+  const [, min, max] = SEGUIDORES[seguidores] ?? [];
+  const dato = c.channel === 'instagram' ? c.is_user_follow_business : null;
+  return (!t || [nombre(c), c.username, ...(c.customer?.tags ?? [])].some(x => normal(x).includes(t)))
+    && (!seguidores || (c.follower_count != null && c.follower_count >= min && c.follower_count < max))
+    && (!sigue || (sigue === 'si' ? dato === true : sigue === 'no' ? dato === false : dato == null));
+}
+
+const opciones = (pares, actual) => pares.map(([k, t]) => `<option value="${k}" ${actual === k ? 'selected' : ''}>${t}</option>`).join('');
+const selectSigue = (attr, v) => `<select ${attr} aria-label="Si nos siguen" style="margin:0; width:auto;"><option value="">Nos sigan o no</option>${opciones(Object.entries(SIGUE), v)}</select>`;
+const selectSeguidores = (attr, v) => `<select ${attr} aria-label="Seguidores que tienen" style="margin:0; width:auto;"><option value="">Cualquier número de seguidores</option>${opciones(Object.entries(SEGUIDORES).map(([k, [t]]) => [k, t]), v)}</select>`;
+
 function filtrados() {
-  const f = est.filtro, t = f.texto.trim().toLowerCase().replace(/^@/, '');
-  return est.contactos.filter(c =>
+  const f = est.filtro;
+  const lista = est.contactos.filter(c =>
     (!f.red || c.channel === f.red) &&
     (!f.tag || (c.customer?.tags ?? []).includes(f.tag)) &&
     (!f.ventana || (abierta(c) && !c.customer?.promo_opt_out)) &&
-    (!f.sigue || c.is_user_follow_business === true) &&
-    (!t || [nombre(c), c.username, ...(c.customer?.tags ?? [])].some(x => (x ?? '').toLowerCase().includes(t))));
+    coincide(c, f));
+  if (f.orden === 'seguidores') lista.sort((a, b) => (b.follower_count ?? -1) - (a.follower_count ?? -1));
+  if (f.orden === 'nombre') lista.sort((a, b) => nombre(a).localeCompare(nombre(b), 'es'));
+  return lista;
 }
 
 function pintar() {
@@ -117,16 +139,23 @@ function pintar() {
       <select data-filtro="red" style="margin:0; width:auto;"><option value="">Todas las redes</option>${Object.entries(RED).map(([k, [, t]]) => `<option value="${k}" ${f.red === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <select data-filtro="tag" style="margin:0; width:auto;"><option value="">Todas las etiquetas</option>${etiquetas().map(t => `<option value="${s(t)}" ${f.tag === t ? 'selected' : ''}>${s(t)}</option>`).join('')}</select>
       <label class="cm-control"><input type="checkbox" data-filtro="ventana" ${f.ventana ? 'checked' : ''}> Solo ventana abierta (24 h)</label>
-      <label class="cm-control"><input type="checkbox" data-filtro="sigue" ${f.sigue ? 'checked' : ''}> Solo quienes te siguen</label>
+      ${selectSigue('data-filtro="sigue"', f.sigue)}
+      ${selectSeguidores('data-filtro="seguidores"', f.seguidores)}
+      <select data-filtro="orden" aria-label="Orden" style="margin:0; width:auto;"><option value="">Más recientes primero</option>${opciones([['seguidores', 'Más seguidores primero'], ['nombre', 'Por nombre']], f.orden)}</select>
       <button class="mi-actualizar" data-accion="csv">⬇ Descargar CSV</button>
       ${puedePromover() && sinPerfil ? `<button class="mi-actualizar" data-accion="perfiles" title="Pide a Meta el usuario y los seguidores de quienes aún no los tienen">↻ Completar perfiles (${sinPerfil})</button>` : ''}
     </div>
+    ${puedePromover() && (f.sigue || f.seguidores || f.texto || f.ventana) ? AVISO_FILTROS : '<span id="ct-aviso-filtros"></span>'}
     <div id="ct-lista"></div>
     <p class="mi-tile-nota" style="margin-top:6px;">Meta solo dice si alguien te sigue en <strong>Instagram</strong>; en Facebook aparece "—". El perfil se actualiza cuando la persona escribe (máximo una vez por semana).</p>`;
   pintarLista();
 }
 
+const AVISO_FILTROS = '<p class="mi-tile-nota" id="ct-aviso-filtros" style="margin:6px 0 0;">La búsqueda y los filtros de seguidores solo cambian esta lista. «Enviar promoción» usa únicamente los de red y etiqueta.</p>';
+
 function pintarLista() {
+  const f = est.filtro, aviso = est.cont.querySelector('#ct-aviso-filtros');
+  if (aviso && puedePromover()) aviso.outerHTML = f.sigue || f.seguidores || f.texto || f.ventana ? AVISO_FILTROS : '<span id="ct-aviso-filtros"></span>';
   const div = est.cont.querySelector('#ct-lista');
   if (!div) return;
   const lista = filtrados();
@@ -171,16 +200,54 @@ function fila(c) {
   </tr>`;
 }
 
+// ── Elegir personas para la prueba ───────────────────────────────
+const elegidosPrueba = () => est.promo.elegidos.map(id => est.contactos.find(c => c.id === id)).filter(Boolean);
+const insigniaVentana = c => c.customer?.promo_opt_out ? '<span class="badge badge-slate" title="Está marcada como No enviar">no enviar</span>'
+  : abierta(c) ? '<span class="badge badge-green" title="Puede recibir la prueba ahora">24 h</span>' : '<span class="badge badge-slate" title="Debe escribirte primero">sin ventana</span>';
+
+function resultadosPrueba() {
+  const b = est.promo.busca;
+  if (!b.texto.trim() && !b.sigue && !b.seguidores) return '<p class="mi-tile-nota" style="margin:6px 0 0;">Escribe un nombre o @usuario, o usa los filtros.</p>';
+  const lista = est.contactos.filter(c => c.customer && coincide(c, b));
+  if (!lista.length) return '<p class="mi-tile-nota" style="margin:6px 0 0;">Nadie coincide.</p>';
+  // Primero quienes pueden recibirla ahora.
+  lista.sort((x, y) => Number(!!abierta(y)) - Number(!!abierta(x)));
+  return `<div class="ct-res">${lista.slice(0, 8).map(c => `<label class="ct-res-fila"><input type="checkbox" data-elegir="${c.id}" ${est.promo.elegidos.includes(c.id) ? 'checked' : ''}>
+      <span class="ct-res-nombre">${RED[c.channel]?.[0] ?? ''} ${s(nombre(c))}${c.username ? ` <span class="mi-tile-nota">@${s(c.username)}</span>` : ''}</span>
+      <span class="mi-tile-nota">${c.follower_count == null ? '' : `${Number(c.follower_count).toLocaleString('es-MX')} seguidores`}${c.channel === 'instagram' && c.is_user_follow_business != null ? ` · ${c.is_user_follow_business ? 'nos sigue' : 'no nos sigue'}` : ''}</span>
+      ${insigniaVentana(c)}</label>`).join('')}</div>
+    ${lista.length > 8 ? `<p class="mi-tile-nota" style="margin:4px 0 0;">Mostrando 8 de ${lista.length}. Escribe más para encontrarla.</p>` : ''}`;
+}
+function pintarResultadosPrueba() {
+  const div = est.cont.querySelector('#ct-res-prueba');
+  if (div) div.innerHTML = resultadosPrueba();
+}
+
+function buscadorPrueba() {
+  const el = elegidosPrueba(), b = est.promo.busca;
+  return `<div class="ct-elegir">
+    <div class="mi-tile-titulo">👤 Elegir a quién (opcional)</div>
+    <div class="ct-prog-hora">
+      <input type="search" id="ct-busca-prueba" aria-label="Buscar persona para la prueba" placeholder="Buscar nombre o @usuario…" value="${s(b.texto)}" style="min-width:220px;">
+      ${selectSigue('data-busca="sigue"', b.sigue)}${selectSeguidores('data-busca="seguidores"', b.seguidores)}
+    </div>
+    <div id="ct-res-prueba">${resultadosPrueba()}</div>
+    ${el.length ? `<div class="ct-prueba-lista"><strong style="font-size:12px;">Solo se enviará a:</strong>${el.map(c => `<span class="ct-adj">${RED[c.channel]?.[0] ?? ''} ${s(nombre(c))} ${insigniaVentana(c)}
+      <button type="button" class="cm-link" data-accion="quitar-elegido" data-id="${c.id}" aria-label="Quitar a ${s(nombre(c))}">✕</button></span>`).join('')}</div>` : ''}
+  </div>`;
+}
+
 function panelPrueba() {
   const pruebas = est.contactos.filter(esDePrueba);
   const listos = pruebas.filter(c => abierta(c) && !c.customer?.promo_opt_out).length;
   return `<div class="ct-prueba ${est.promo.prueba ? 'activa' : ''}">
     <label class="cm-control"><input type="checkbox" data-promo="prueba" ${est.promo.prueba ? 'checked' : ''}> <strong>🧪 Modo prueba:</strong> enviar solo a mis contactos de prueba</label>
-    ${est.promo.prueba ? `<div class="ct-prueba-lista">${pruebas.length
+    ${est.promo.prueba ? `${buscadorPrueba()}${est.promo.elegidos.length ? '' : `<div class="mi-tile-titulo" style="margin-top:8px;">Si no eliges a nadie, se envía a todos tus contactos de prueba:</div>
+      <div class="ct-prueba-lista">${pruebas.length
       ? pruebas.map(c => `<span class="ct-adj">${RED[c.channel]?.[0] ?? ''} ${s(nombre(c))} ${abierta(c) ? '<span class="badge badge-green" title="Puede recibir la prueba ahora">24 h</span>' : '<span class="badge badge-slate" title="Debe escribirte primero">sin ventana</span>'}
           <button type="button" class="cm-link" data-accion="quitar-prueba" data-cliente="${c.customer.id}" aria-label="Quitar de prueba">✕</button></span>`).join('')
-      : '<span class="mi-tile-nota">Aún no tienes contactos de prueba. Pulsa «🧪 Prueba» en la fila de un contacto de abajo.</span>'}</div>
-      <p class="mi-tile-nota" style="margin:4px 0 0;">${pruebas.length ? `${listos} de ${pruebas.length} pueden recibirla ahora. ` : ''}Por la regla de Meta, cada contacto de prueba debe escribirte primero (vale 24 h). Las pruebas no activan la espera de 10 minutos.</p>` : ''}
+      : '<span class="mi-tile-nota">Aún no tienes contactos de prueba. Pulsa «🧪 Prueba» en la fila de un contacto de abajo, o elige a alguien arriba.</span>'}</div>`}
+      <p class="mi-tile-nota" style="margin:4px 0 0;">${pruebas.length && !est.promo.elegidos.length ? `${listos} de ${pruebas.length} pueden recibirla ahora. ` : ''}Por la regla de Meta, cada persona debe escribirte primero (vale 24 h). Las pruebas no activan la espera de 10 minutos.</p>` : ''}
   </div>`;
 }
 
@@ -213,7 +280,7 @@ function listaProgramadas() {
   return `<div class="mi-tile-titulo" style="margin-top:10px;">⏰ Programadas</div>
     <div style="display:grid; gap:4px; margin-top:4px;">${est.programadas.map(p => {
       const f = p.filters ?? {}, n = f.adjuntos?.length ?? 0;
-      const a = [f.prueba && '🧪 Prueba', f.channel && RED[f.channel]?.[1], f.tag && !f.prueba && `#${f.tag}`].filter(Boolean).join(' · ') || 'Todos los disponibles';
+      const a = [f.prueba && `🧪 Prueba${f.identidades?.length ? ` (${f.identidades.length} elegida${f.identidades.length > 1 ? 's' : ''})` : ''}`, f.channel && RED[f.channel]?.[1], f.tag && !f.prueba && `#${f.tag}`].filter(Boolean).join(' · ') || 'Todos los disponibles';
       return `<div class="ct-envio ct-envio-prog"><span>${s(fechaLarga(p.send_at))}</span>
         <span>${p.status === 'enviando' ? '⏳ Enviando…' : p.detail ? `⚠️ ${s(p.detail)}` : s(a)}</span>
         <span class="mi-tile-nota">${s((p.message || '').slice(0, 80))}${n ? ` 📎 ${n}` : ''}</span>
@@ -239,7 +306,7 @@ function panelPromocion(abiertos) {
         ${panelProgramar()}
         <div class="mi-filtros" style="margin:0;">
           <button class="mi-actualizar" data-accion="contar">${est.promo.programar ? '¿A cuántos llegaría ahora?' : '¿A cuántos llegará?'}</button>
-          <span id="ct-conteo" class="mi-tile-nota">${est.promo.prueba ? `Solo contactos de prueba${f.red ? ` · ${s(RED[f.red][1])}` : ''}` : f.red || f.tag ? `Filtros: ${[f.red && RED[f.red][1], f.tag && `#${f.tag}`].filter(Boolean).map(s).join(' · ')}` : 'Sin filtros: todas las redes y etiquetas'}</span>
+          <span id="ct-conteo" class="mi-tile-nota">${est.promo.prueba ? est.promo.elegidos.length ? `Solo ${est.promo.elegidos.length} persona(s) elegida(s)` : `Solo contactos de prueba${f.red ? ` · ${s(RED[f.red][1])}` : ''}` : f.red || f.tag ? `Filtros: ${[f.red && RED[f.red][1], f.tag && `#${f.tag}`].filter(Boolean).map(s).join(' · ')}` : 'Sin filtros: todas las redes y etiquetas'}</span>
           <button class="btn-auto ${est.promo.prueba ? 'ct-btn-prueba' : ''}" style="width:auto; margin:0 0 0 auto;" data-accion="enviar">${est.promo.programar ? `⏰ Programar ${est.promo.prueba ? 'prueba' : 'promoción'}` : est.promo.prueba ? '🧪 Enviar prueba' : 'Enviar promoción'}</button>
         </div>
         ${listaProgramadas()}
@@ -254,6 +321,13 @@ function panelPromocion(abiertos) {
 async function manejarCambio(e) {
   const t = e.target;
   if (t.dataset.promo === 'prueba') { est.promo.prueba = t.checked; est.promo.abierta = true; pintar(); return; }
+  if (t.dataset.busca) { est.promo.busca[t.dataset.busca] = t.value; pintarResultadosPrueba(); return; }
+  if (t.dataset.elegir) {
+    const id = Number(t.dataset.elegir);
+    if (t.checked && est.promo.elegidos.length >= MAX_ELEGIDOS) { t.checked = false; showToast(`Máximo ${MAX_ELEGIDOS} personas por prueba`, 'error'); return; }
+    est.promo.elegidos = t.checked ? [...est.promo.elegidos, id] : est.promo.elegidos.filter(x => x !== id);
+    pintar(); return;
+  }
   if (t.dataset.promo === 'programar') {
     est.promo.programar = t.checked; est.promo.abierta = true;
     if (t.checked && !est.promo.cuando) est.promo.cuando = aCampoFecha(proximaHora(0));
@@ -283,6 +357,7 @@ async function manejarClic(e) {
   if (accion === 'csv') { descargarCsv(); return; }
   if (accion === 'adjuntar') { elegirAdjuntos(); return; }
   if (accion === 'marcar-prueba' || accion === 'quitar-prueba') { await marcarPrueba(Number(btn.dataset.cliente), accion === 'marcar-prueba'); return; }
+  if (accion === 'quitar-elegido') { est.promo.elegidos = est.promo.elegidos.filter(x => x !== Number(btn.dataset.id)); pintar(); return; }
   if (accion === 'hora') { est.promo.cuando = aCampoFecha(proximaHora(Number(btn.dataset.h))); pintar(); return; }
   if (accion === 'quitar-adj') { est.promo.adjuntos.splice(Number(btn.dataset.i), 1); pintar(); return; }
   btn.disabled = true;
@@ -337,7 +412,9 @@ async function invocar(body) {
   return data;
 }
 
-const filtrosEnvio = () => est.promo.prueba
+const filtrosEnvio = () => est.promo.prueba && est.promo.elegidos.length
+  ? { channel: null, tag: null, prueba: true, identidades: est.promo.elegidos }
+  : est.promo.prueba
   ? { channel: est.filtro.red || null, tag: null, prueba: true }
   : { channel: est.filtro.red || null, tag: est.filtro.tag || null };
 
@@ -378,6 +455,8 @@ async function contar() {
   return r;
 }
 
+const nombresElegidos = () => elegidosPrueba().map(nombre).join(', ').slice(0, 200);
+
 async function enviar() {
   const texto = (est.cont.querySelector('#ct-mensaje')?.value ?? '').trim();
   const n = est.promo.adjuntos.length;
@@ -385,7 +464,9 @@ async function enviar() {
   const r = await contar();
   if (!r) return;
   if (!r.total) {
-    showToast(est.promo.prueba
+    showToast(est.promo.prueba && est.promo.elegidos.length
+      ? 'Las personas elegidas no te han escrito en las últimas 24 horas (o están en «No enviar»). Pídeles que te manden un mensaje.'
+      : est.promo.prueba
       ? 'Ningún contacto de prueba te ha escrito en las últimas 24 horas. Pídeles que manden un mensaje a tu página o cuenta.'
       : 'Nadie ha escrito en las últimas 24 horas con esos filtros.', 'error');
     return;
@@ -393,7 +474,7 @@ async function enviar() {
   if (r.excede) { showToast(`Son más de ${r.limite} contactos${n ? ' para un envío con archivos' : ''}. Usa un filtro (red o etiqueta)${n ? ' o manda menos archivos' : ''}.`, 'error'); return; }
   const que = [texto && 'el mensaje', n && `${n} archivo(s)`].filter(Boolean).join(' y ');
   if (!(await showConfirm(est.promo.prueba
-    ? `🧪 PRUEBA: se enviará ${que} solo a ${r.total} contacto(s) de prueba. ¿Enviar?`
+    ? `🧪 PRUEBA: se enviará ${que} solo a ${est.promo.elegidos.length ? `${r.total} de ${est.promo.elegidos.length} persona(s) elegida(s): ${nombresElegidos()}` : `${r.total} contacto(s) de prueba`}. ¿Enviar?`
     : `Se enviará ${que} a ${r.total} contacto(s) que escribieron en las últimas 24 horas. ¿Enviar?`))) return;
   let adjuntos = [];
   try {
@@ -421,7 +502,8 @@ async function programar() {
   if (Number.isNaN(cuando.getTime())) { showToast('Elige la fecha y la hora del envío', 'error'); return; }
   if (cuando.getTime() < Date.now() + 2 * 60_000) { showToast('La hora debe ser al menos 2 minutos después de ahora', 'error'); return; }
   const filtros = filtrosEnvio();
-  const quienes = filtros.prueba ? 'tus contactos de prueba'
+  const quienes = filtros.identidades ? `estas personas: ${nombresElegidos()}, siempre`
+    : filtros.prueba ? 'tus contactos de prueba'
     : filtros.channel || filtros.tag ? `los contactos de ${[filtros.channel && RED[filtros.channel][1], filtros.tag && `#${filtros.tag}`].filter(Boolean).join(' · ')}` : 'todos los contactos';
   if (!(await showConfirm(`⏰ Se enviará sola el ${fechaLarga(cuando)} a ${quienes} que hayan escrito en las 24 horas anteriores. ¿Programar?`))) return;
   let adjuntos = [];

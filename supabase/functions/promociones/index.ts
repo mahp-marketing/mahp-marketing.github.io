@@ -19,7 +19,8 @@
 //   - 'perfiles' → completa usuario/seguidores de contactos que aún no
 //                tienen perfil (hasta 60 por llamada).
 // Modo prueba ({ prueba: true }, en contar y enviar): solo a contactos con la
-// etiqueta "prueba"; no cuenta para la espera de 10 minutos entre envíos.
+// etiqueta "prueba", o solo a las personas elegidas si llega identidades: [id]
+// (customer_identities.id, máx. 20); no cuenta para la espera de 10 minutos entre envíos.
 // pg_cron + x-cron-secret: { modo: 'programadas' } → envía las programadas cuya
 // hora llegó, por tandas (sin tope de 200: sigue en el minuto siguiente).
 // Reglas: se excluye a quien pidió no recibir promociones (promo_opt_out),
@@ -76,6 +77,13 @@ const pausa = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const ETIQUETA_PRUEBA = 'prueba';
 const esPrueba = (body: any) => body?.prueba === true;
+const MAX_ELEGIDOS = 20;
+/** Personas elegidas para una prueba; null si no se eligió a nadie (o no es prueba). */
+function elegidos(body: any): number[] | null {
+  if (!esPrueba(body) || !Array.isArray(body.identidades)) return null;
+  const ids = [...new Set<number>(body.identidades.map(Number).filter((n: number) => Number.isSafeInteger(n) && n > 0))].slice(0, MAX_ELEGIDOS);
+  return ids.length ? ids : null;
+}
 
 async function elegibles(svc: SupabaseClient, companyId: number, body: any) {
   const desde = new Date(Date.now() - VENTANA_MS).toISOString();
@@ -84,7 +92,9 @@ async function elegibles(svc: SupabaseClient, companyId: number, body: any) {
     .eq('company_id', companyId).gte('last_inbound_at', desde).eq('customer.promo_opt_out', false)
     .order('last_inbound_at', { ascending: false }).limit(MAX_DESTINATARIOS + 1);
   if (['facebook', 'instagram'].includes(body.channel)) q = q.eq('channel', body.channel);
-  if (esPrueba(body)) q = q.contains('customer.tags', [ETIQUETA_PRUEBA]);
+  const ids = elegidos(body);
+  if (ids) q = q.in('id', ids);
+  else if (esPrueba(body)) q = q.contains('customer.tags', [ETIQUETA_PRUEBA]);
   else if (typeof body.tag === 'string' && body.tag.trim()) q = q.contains('customer.tags', [body.tag.trim()]);
   const { data, error } = await q;
   if (error) throw new Error(error.message);
@@ -122,7 +132,8 @@ async function tokens(svc: SupabaseClient, companyId: number): Promise<Record<st
 const textoEnvio = (mensaje: string, adjuntos: unknown[]) => mensaje || `📎 ${adjuntos.length} archivo(s)`;
 const filtrosDe = (body: any, adjuntos: { ruta: string; tipo: string }[]) => ({
   channel: ['facebook', 'instagram'].includes(body.channel) ? body.channel : null,
-  tag: esPrueba(body) ? ETIQUETA_PRUEBA : (typeof body.tag === 'string' && body.tag.trim()) || null,
+  identidades: elegidos(body),
+  tag: elegidos(body) ? null : esPrueba(body) ? ETIQUETA_PRUEBA : (typeof body.tag === 'string' && body.tag.trim()) || null,
   prueba: esPrueba(body), adjuntos: adjuntos.map((a) => ({ ruta: a.ruta, tipo: a.tipo })),
 });
 
@@ -187,7 +198,9 @@ async function enviar(svc: SupabaseClient, companyId: number, userId: string, bo
   }
   const lista = await elegibles(svc, companyId, body);
   if (!lista.length) {
-    return json({ error: esPrueba(body)
+    return json({ error: elegidos(body)
+      ? 'Las personas elegidas no te han escrito en las últimas 24 horas. Pídeles que manden un mensaje a tu página o cuenta y vuelve a intentar.'
+      : esPrueba(body)
       ? 'Ningún contacto de prueba te ha escrito en las últimas 24 horas. Pídeles que manden un mensaje a tu página o cuenta y vuelve a intentar.'
       : 'Nadie ha escrito en las últimas 24 horas con esos filtros.' }, 409);
   }
@@ -280,7 +293,7 @@ async function enviarTanda(svc: SupabaseClient, p: any, limite: number) {
   const pendientes = async () => {
     const { data, error } = await svc.rpc('promo_pendientes', {
       p_company_id: p.company_id, p_broadcast_id: p.broadcast_id, p_desde: new Date(Date.now() - VENTANA_MS).toISOString(),
-      p_channel: f.channel ?? null, p_tag: f.tag ?? null, p_limite: MAX_DESTINATARIOS,
+      p_channel: f.channel ?? null, p_tag: f.tag ?? null, p_limite: MAX_DESTINATARIOS, p_ids: f.identidades ?? null,
     });
     if (error) throw new Error(error.message);
     return (data ?? []) as any[];
