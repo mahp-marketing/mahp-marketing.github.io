@@ -34,7 +34,7 @@ const est = {
   promo: promoVacia(false),
 };
 // Función (no constante): se usa arriba, al crear `est`.
-function promoVacia(abierta) { return { abierta, mensaje: '', adjuntos: [], prueba: false, elegidos: [], busca: { texto: '', sigue: '', seguidores: '' }, programar: false, cuando: '' }; }
+function promoVacia(abierta) { return { abierta, mensaje: '', adjuntos: [], prueba: false, elegidos: [], busca: { texto: '', sigue: '', seguidores: '' }, programar: false, cuando: '', diaria: false, hasta: '' }; }
 const puedePromover = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
 
 export async function renderContactos(supabase, companyId, idCont) {
@@ -47,6 +47,7 @@ export async function renderContactos(supabase, companyId, idCont) {
       if (e.target.id === 'ct-buscar') { est.filtro.texto = e.target.value; est.mostrar = POR_PAGINA; pintarLista(); }
       if (e.target.id === 'ct-mensaje') est.promo.mensaje = e.target.value;
       if (e.target.id === 'ct-busca-prueba') { est.promo.busca.texto = e.target.value; pintarResultadosPrueba(); }
+      if (e.target.id === 'ct-hasta') est.promo.hasta = e.target.value;
       if (e.target.id === 'ct-cuando') est.promo.cuando = e.target.value;
     });
     est.cont.addEventListener('toggle', e => { if (e.target.classList?.contains('ct-promo')) est.promo.abierta = e.target.open; }, true);
@@ -71,7 +72,7 @@ async function cargar() {
       sb.from('promo_broadcasts').select('id, message, total, sent, failed, status, created_at, filters')
         .eq('company_id', est.companyId).order('created_at', { ascending: false }).limit(10),
       // Pendientes, y las que no se enviaron en los últimos 7 días (para decir por qué).
-      sb.from('promo_schedules').select('id, message, filters, send_at, status, detail')
+      sb.from('promo_schedules').select('*')
         .eq('company_id', est.companyId).neq('status', 'cancelada')
         .or(`status.in.(programada,enviando),and(detail.not.is.null,send_at.gte.${new Date(Date.now() - 7 * 86_400_000).toISOString()})`)
         .order('send_at').limit(40),
@@ -267,11 +268,16 @@ function panelProgramar() {
   const p = est.promo;
   return `<div class="ct-programar ${p.programar ? 'activa' : ''}">
     <label class="cm-control"><input type="checkbox" data-promo="programar" ${p.programar ? 'checked' : ''}> <strong>⏰ Programar:</strong> que se envíe sola a la hora que elijas</label>
-    ${p.programar ? `<div class="ct-prog-hora">
+    ${p.programar ? `<div class="ct-prog-hora" role="group" aria-label="Frecuencia">
+        ${[[false, '1️⃣ Una sola vez'], [true, '🔁 Todos los días']].map(([v, t]) => `<button type="button" class="ct-hora ${p.diaria === v ? 'elegida' : ''}" data-accion="frecuencia" data-v="${v ? 1 : 0}" aria-pressed="${p.diaria === v}">${t}</button>`).join('')}
+      </div>
+      <div class="ct-prog-hora">
+        ${p.diaria ? '<span class="mi-tile-nota">Primer envío:</span>' : ''}
         <input type="datetime-local" id="ct-cuando" aria-label="Fecha y hora del envío" value="${s(p.cuando)}" min="${aCampoFecha(new Date())}">
         ${[[0, '🌙 12 de la noche'], [9, '☀️ 9 de la mañana'], [19, '🌆 7 de la tarde']].map(([h, t]) => `<button type="button" class="ct-hora" data-accion="hora" data-h="${h}">${t}</button>`).join('')}
       </div>
-      <p class="mi-tile-nota" style="margin:6px 0 0;">Le llegará a todos los que te hayan escrito en las 24 horas <strong>antes de esa hora</strong> (regla de Meta), aunque sean más de 200. La lista se arma en ese momento. No necesitas dejar MAHP abierto.</p>` : ''}
+      ${p.diaria ? `<label class="ct-prog-hora ct-hasta"><span class="mi-tile-nota">Último día (opcional):</span><input type="date" id="ct-hasta" value="${s(p.hasta)}" min="${s(p.cuando.slice(0, 10))}"></label>
+      <p class="mi-tile-nota" style="margin:6px 0 0;">Cada día a esa hora le llegará a quienes te hayan escrito en las últimas 24 horas y <strong>aún no la hayan recibido</strong>. El primer día va a todos los disponibles y después solo a los que se vayan sumando: nadie la recibe dos veces. La puedes pausar cuando quieras. Meta no permite escribir a un seguidor nuevo que todavía no te ha mandado mensaje.</p>` : `<p class="mi-tile-nota" style="margin:6px 0 0;">Le llegará a todos los que te hayan escrito en las 24 horas <strong>antes de esa hora</strong> (regla de Meta), aunque sean más de 200. La lista se arma en ese momento. No necesitas dejar MAHP abierto.</p>`}` : ''}
   </div>`;
 }
 
@@ -281,10 +287,17 @@ function listaProgramadas() {
     <div style="display:grid; gap:4px; margin-top:4px;">${est.programadas.map(p => {
       const f = p.filters ?? {}, n = f.adjuntos?.length ?? 0;
       const a = [f.prueba && `🧪 Prueba${f.identidades?.length ? ` (${f.identidades.length} elegida${f.identidades.length > 1 ? 's' : ''})` : ''}`, f.channel && RED[f.channel]?.[1], f.tag && !f.prueba && `#${f.tag}`].filter(Boolean).join(' · ') || 'Todos los disponibles';
-      return `<div class="ct-envio ct-envio-prog"><span>${s(fechaLarga(p.send_at))}</span>
-        <span>${p.status === 'enviando' ? '⏳ Enviando…' : p.detail ? `⚠️ ${s(p.detail)}` : s(a)}</span>
+      const viva = p.status === 'programada' || p.status === 'enviando', pausada = viva && p.paused_at;
+      const hora = new Date(p.send_at).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit', hour12: true });
+      const cuando = p.repeat_daily && viva
+        ? `<strong>🔁 Diaria, ${s(hora)}</strong><br><span class="mi-tile-nota">${pausada ? '' : `Próxima: ${s(fechaLarga(p.send_at))}<br>`}${Number(p.sent_total ?? 0).toLocaleString('es-MX')} enviadas${p.ends_at ? ` · hasta el ${s(new Date(p.ends_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }))}` : ''}</span>`
+        : s(fechaLarga(p.send_at));
+      const boton = (accion, texto, clase) => `<button type="button" class="${clase}" data-accion="${accion}" data-id="${p.id}">${texto}</button>`;
+      return `<div class="ct-envio ct-envio-prog ${pausada ? 'pausada' : ''}"><span>${cuando}</span>
+        <span>${pausada ? '⏸️ En pausa' : p.status === 'enviando' ? '⏳ Enviando…' : p.detail ? `⚠️ ${s(p.detail)}` : s(a)}</span>
         <span class="mi-tile-nota">${s((p.message || '').slice(0, 80))}${n ? ` 📎 ${n}` : ''}</span>
-        ${p.status === 'programada' ? `<button type="button" class="ct-cancelar" data-accion="cancelar-prog" data-id="${p.id}">Cancelar</button>` : '<span></span>'}</div>`;
+        <span class="ct-prog-acc">${!viva ? '' : pausada ? boton('reanudar-prog', '▶️ Reanudar', 'ct-hora') : boton('pausar-prog', '⏸️ Pausar', 'ct-hora')}
+          ${viva && (pausada || p.status === 'programada') ? boton('cancelar-prog', 'Cancelar', 'ct-cancelar') : ''}</span></div>`;
     }).join('')}</div>`;
 }
 
@@ -312,7 +325,7 @@ function panelPromocion(abiertos) {
         ${listaProgramadas()}
         ${est.envios.length ? `<div class="mi-tile-titulo" style="margin-top:10px;">Envíos recientes</div>
           <div style="display:grid; gap:4px; margin-top:4px;">${est.envios.map(e => `<div class="ct-envio"><span>${s(new Date(e.created_at).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span>
-            <span>${e.filters?.programada ? '⏰ ' : ''}${e.filters?.prueba ? '🧪 Prueba · ' : ''}${e.sent}/${e.total} enviados${e.failed ? ` · ${e.failed} fallidos` : ''}</span><span class="mi-tile-nota" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${s(e.message.slice(0, 80))}</span></div>`).join('')}</div>` : ''}
+            <span>${e.filters?.diaria ? '🔁 ' : e.filters?.programada ? '⏰ ' : ''}${e.filters?.prueba ? '🧪 Prueba · ' : ''}${e.sent}/${e.total} enviados${e.failed ? ` · ${e.failed} fallidos` : ''}</span><span class="mi-tile-nota" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${s(e.message.slice(0, 80))}</span></div>`).join('')}</div>` : ''}
       </div>
     </details>`;
 }
@@ -358,6 +371,7 @@ async function manejarClic(e) {
   if (accion === 'adjuntar') { elegirAdjuntos(); return; }
   if (accion === 'marcar-prueba' || accion === 'quitar-prueba') { await marcarPrueba(Number(btn.dataset.cliente), accion === 'marcar-prueba'); return; }
   if (accion === 'quitar-elegido') { est.promo.elegidos = est.promo.elegidos.filter(x => x !== Number(btn.dataset.id)); pintar(); return; }
+  if (accion === 'frecuencia') { est.promo.diaria = btn.dataset.v === '1'; pintar(); return; }
   if (accion === 'hora') { est.promo.cuando = aCampoFecha(proximaHora(Number(btn.dataset.h))); pintar(); return; }
   if (accion === 'quitar-adj') { est.promo.adjuntos.splice(Number(btn.dataset.i), 1); pintar(); return; }
   btn.disabled = true;
@@ -366,6 +380,8 @@ async function manejarClic(e) {
     else if (accion === 'quitar-tag') await cambiarTags(Number(btn.dataset.cliente), btn.dataset.tag);
     else if (accion === 'contar') await contar();
     else if (accion === 'enviar') await (est.promo.programar ? programar() : enviar());
+    else if (accion === 'pausar-prog') await pausarProgramada(Number(btn.dataset.id));
+    else if (accion === 'reanudar-prog') await reanudarProgramada(Number(btn.dataset.id));
     else if (accion === 'cancelar-prog') await cancelarProgramada(Number(btn.dataset.id));
     else if (accion === 'perfiles') await completarPerfiles(btn);
   } finally {
@@ -501,24 +517,40 @@ async function programar() {
   const cuando = new Date(est.promo.cuando);   // hora local de este equipo
   if (Number.isNaN(cuando.getTime())) { showToast('Elige la fecha y la hora del envío', 'error'); return; }
   if (cuando.getTime() < Date.now() + 2 * 60_000) { showToast('La hora debe ser al menos 2 minutos después de ahora', 'error'); return; }
+  const { diaria, hasta } = est.promo;
+  const fin = diaria && hasta ? new Date(`${hasta}T23:59:59`) : null;
+  if (fin && fin < cuando) { showToast('El último día debe ser igual o posterior al primer envío', 'error'); return; }
   const filtros = filtrosEnvio();
   const quienes = filtros.identidades ? `estas personas: ${nombresElegidos()}, siempre`
     : filtros.prueba ? 'tus contactos de prueba'
     : filtros.channel || filtros.tag ? `los contactos de ${[filtros.channel && RED[filtros.channel][1], filtros.tag && `#${filtros.tag}`].filter(Boolean).join(' · ')}` : 'todos los contactos';
-  if (!(await showConfirm(`⏰ Se enviará sola el ${fechaLarga(cuando)} a ${quienes} que hayan escrito en las 24 horas anteriores. ¿Programar?`))) return;
+  if (!(await showConfirm(diaria
+    ? `🔁 Se enviará todos los días desde el ${fechaLarga(cuando)}${fin ? ` hasta el ${fin.toLocaleDateString('es-MX', { day: 'numeric', month: 'long' })}` : ', hasta que la pauses o la canceles'}, a ${quienes} que hayan escrito en las últimas 24 horas y aún no la hayan recibido. ¿Programar?`
+    : `⏰ Se enviará sola el ${fechaLarga(cuando)} a ${quienes} que hayan escrito en las 24 horas anteriores. ¿Programar?`))) return;
   let adjuntos = [];
   try {
     if (n) { showToast('Subiendo archivos…'); adjuntos = await subirAdjuntos(); }
   } catch (err) { showToast(err.message, 'error'); return; }
-  const res = await invocar({ action: 'programar', send_at: cuando.toISOString(), message: texto, adjuntos, ...filtros });
+  const res = await invocar({ action: 'programar', send_at: cuando.toISOString(), diaria, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, ends_at: fin?.toISOString() ?? null, message: texto, adjuntos, ...filtros });
   if (!res) return;
-  showToast(`⏰ Programada para el ${fechaLarga(cuando)}`);
+  showToast(`${diaria ? '🔁 Promoción diaria: empieza' : '⏰ Programada para'} el ${fechaLarga(cuando)}`);
   est.promo = promoVacia(true);
   await cargar();
 }
 
+async function pausarProgramada(id) {
+  if (await invocar({ action: 'pausar', id })) showToast('⏸️ Promoción en pausa: no se enviará hasta que la reanudes');
+  await cargar();
+}
+
+async function reanudarProgramada(id) {
+  const r = await invocar({ action: 'reanudar', id });
+  if (r) showToast(r.status === 'enviando' ? '▶️ Reanudada: sigue con quienes faltaban' : `▶️ Reanudada. Próximo envío: ${fechaLarga(r.send_at)}`);
+  await cargar();
+}
+
 async function cancelarProgramada(id) {
-  if (!(await showConfirm('¿Cancelar esta promoción programada? No se enviará.'))) return;
+  if (!(await showConfirm('¿Cancelar esta promoción? Ya no se enviará y no se puede recuperar. Si solo quieres detenerla un tiempo, usa «Pausar».'))) return;
   if (await invocar({ action: 'cancelar', id })) showToast('Promoción cancelada');
   await cargar();
 }

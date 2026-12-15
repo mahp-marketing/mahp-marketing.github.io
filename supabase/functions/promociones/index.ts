@@ -15,7 +15,10 @@
 //   - 'programar' { send_at, message?, adjuntos?, channel?, tag?, prueba? } →
 //                guarda la promoción (v78, promo_schedules) para enviarla a esa
 //                hora a quien la pueda recibir EN ESE MOMENTO.
-//   - 'cancelar' { id } → cancela una programada que aún no empieza.
+//                Con diaria: true, timezone y ends_at? (v79) se repite cada día a
+//                esa hora, solo para quien aún no la recibió.
+//   - 'pausar' / 'reanudar' { id } → detiene o sigue, también a medio envío.
+//   - 'cancelar' { id } → cancela una programada que no se está enviando.
 //   - 'perfiles' → completa usuario/seguidores de contactos que aún no
 //                tienen perfil (hasta 60 por llamada).
 // Modo prueba ({ prueba: true }, en contar y enviar): solo a contactos con la
@@ -41,6 +44,8 @@ const ESPERA_ENVIO_MS = 10 * 60_000;
 const MIN_ANTICIPO_MS = 2 * 60_000;
 const MAX_ANTICIPO_MS = 60 * 86_400_000;
 const MAX_ATRASO_MS = 60 * 60_000;
+// Diaria: casi 24 h completas, para no saltarse a quien escribió justo después del envío de ayer.
+const VENTANA_DIARIA_MS = (23 * 60 + 58) * 60_000;
 const MAX_PROGRAMADAS = 20;
 const PRESUPUESTO_TANDA_MS = 90_000;   // la función tiene un tiempo límite; el resto va en la tanda siguiente
 const BUCKET_MEDIA = 'social-media';
@@ -239,6 +244,11 @@ async function programar(svc: SupabaseClient, companyId: number, userId: string,
   if (!Number.isFinite(cuando)) return json({ error: 'Elige la fecha y la hora del envío.' }, 400);
   if (cuando < Date.now() + MIN_ANTICIPO_MS) return json({ error: 'La hora debe ser al menos 2 minutos después de ahora.' }, 400);
   if (cuando > Date.now() + MAX_ANTICIPO_MS) return json({ error: 'Solo se puede programar hasta 60 días adelante.' }, 400);
+  const diaria = body.diaria === true;
+  const zona = typeof body.timezone === 'string' ? body.timezone : 'America/Mexico_City';
+  try { new Intl.DateTimeFormat('es-MX', { timeZone: zona }); } catch { return json({ error: 'Zona horaria no válida.' }, 400); }
+  const fin = diaria && body.ends_at ? Date.parse(String(body.ends_at)) : null;
+  if (fin !== null && !(fin >= cuando)) return json({ error: 'La fecha final debe ser posterior al primer envío.' }, 400);
   const listo = await contenido(svc, companyId, body);
   if ('error' in listo) return json({ error: listo.error }, listo.codigo);
   const { data: otras, error: errOtras } = await svc.from('promo_schedules').select('send_at, filters')
@@ -251,40 +261,92 @@ async function programar(svc: SupabaseClient, companyId: number, userId: string,
   const { data, error } = await svc.from('promo_schedules').insert({
     company_id: companyId, created_by: userId, message: listo.mensaje,
     filters: filtrosDe(body, listo.adjuntos), send_at: new Date(cuando).toISOString(),
+    repeat_daily: diaria, timezone: zona, ends_at: fin === null ? null : new Date(fin).toISOString(),
   }).select('id, send_at').single();
   if (error) return json({ error: 'No se pudo programar. Intenta de nuevo.' }, 500);
   await svc.from('audit_log').insert({
     actor_id: userId, company_id: companyId, action: 'promocion_programada', target_type: 'promo_schedule',
-    target_id: String(data.id), details: { send_at: data.send_at, archivos: listo.adjuntos.length, prueba: esPrueba(body) },
+    target_id: String(data.id), details: { send_at: data.send_at, diaria, archivos: listo.adjuntos.length, prueba: esPrueba(body) },
   });
   return json({ ok: true, ...data });
 }
 
+const auditarProgramada = (svc: SupabaseClient, companyId: number, userId: string, id: number, action: string) =>
+  svc.from('audit_log').insert({ actor_id: userId, company_id: companyId, action, target_type: 'promo_schedule', target_id: String(id), details: {} });
+
+async function pausar(svc: SupabaseClient, companyId: number, userId: string, body: any) {
+  const { data, error } = await svc.from('promo_schedules').update({ paused_at: new Date().toISOString() })
+    .eq('id', Number(body.id) || 0).eq('company_id', companyId).in('status', ['programada', 'enviando']).is('paused_at', null).select('id');
+  if (error) return json({ error: 'No se pudo pausar. Intenta de nuevo.' }, 500);
+  if (!data?.length) return json({ error: 'Esa promoción ya terminó o ya estaba en pausa.' }, 409);
+  await auditarProgramada(svc, companyId, userId, data[0].id, 'promocion_programada_pausada');
+  return json({ ok: true });
+}
+
+async function reanudar(svc: SupabaseClient, companyId: number, userId: string, body: any) {
+  const { data: p, error } = await svc.from('promo_schedules').select('id, status, send_at, repeat_daily')
+    .eq('id', Number(body.id) || 0).eq('company_id', companyId).in('status', ['programada', 'enviando']).not('paused_at', 'is', null).maybeSingle();
+  if (error) return json({ error: 'No se pudo reanudar. Intenta de nuevo.' }, 500);
+  if (!p) return json({ error: 'Esa promoción ya no está en pausa.' }, 409);
+  const cambios: Record<string, unknown> = { paused_at: null };
+  if (p.status === 'programada' && Date.parse(p.send_at) <= Date.now()) {
+    if (!p.repeat_daily) return json({ error: 'La hora de envío pasó mientras estaba en pausa. Cancélala y prográmala de nuevo.' }, 409);
+    // Nunca se envía de golpe al reanudar: espera a su hora del día siguiente.
+    const { data: estado, error: e } = await svc.rpc('promo_programada_siguiente', { p_id: p.id, p_enviados: 0, p_corrio: false });
+    if (e) return json({ error: 'No se pudo reanudar. Intenta de nuevo.' }, 500);
+    if (estado === 'terminada') return json({ error: 'Su fecha final ya pasó, así que quedó terminada.' }, 409);
+  } else if (p.status === 'enviando' && !p.repeat_daily) cambios.send_at = new Date().toISOString();   // sigue con quienes faltaban
+  const { data, error: e2 } = await svc.from('promo_schedules').update(cambios).eq('id', p.id).not('paused_at', 'is', null).select('send_at, status');
+  if (e2 || !data?.length) return json({ error: 'No se pudo reanudar. Intenta de nuevo.' }, 500);
+  await auditarProgramada(svc, companyId, userId, p.id, 'promocion_programada_reanudada');
+  return json({ ok: true, ...data[0] });
+}
+
 async function cancelar(svc: SupabaseClient, companyId: number, userId: string, body: any) {
   const { data, error } = await svc.from('promo_schedules').update({ status: 'cancelada', finished_at: new Date().toISOString() })
-    .eq('id', Number(body.id) || 0).eq('company_id', companyId).eq('status', 'programada').select('id');
+    .eq('id', Number(body.id) || 0).eq('company_id', companyId).or('status.eq.programada,and(status.eq.enviando,paused_at.not.is.null)').select('id, broadcast_id');
   if (error) return json({ error: 'No se pudo cancelar. Intenta de nuevo.' }, 500);
-  if (!data?.length) return json({ error: 'Esa promoción ya empezó a enviarse o ya no existe.' }, 409);
-  await svc.from('audit_log').insert({
-    actor_id: userId, company_id: companyId, action: 'promocion_programada_cancelada', target_type: 'promo_schedule', target_id: String(data[0].id), details: {},
-  });
+  if (!data?.length) return json({ error: 'Esa promoción se está enviando. Páusala primero y luego cancélala.' }, 409);
+  if (data[0].broadcast_id) {
+    await svc.from('promo_broadcasts').update({ status: 'terminado', finished_at: new Date().toISOString() }).eq('id', data[0].broadcast_id).eq('status', 'enviando');
+  }
+  await auditarProgramada(svc, companyId, userId, data[0].id, 'promocion_programada_cancelada');
   return json({ ok: true });
 }
 
 /** Envía una tanda de la programada p hasta `limite` (ms). Si falta gente, la retoma el cron del minuto siguiente. */
 async function enviarTanda(svc: SupabaseClient, p: any, limite: number) {
   const guardar = async (id: number, cambios: Record<string, unknown>) => {
-    const { error } = await svc.from('promo_schedules').update(cambios).eq('id', id);
+    const { error } = await svc.from('promo_schedules').update(cambios).eq('id', id).eq('status', 'enviando');   // no pisa una cancelada
     if (error) throw new Error(error.message);
   };
   const cerrar = (status: string, detail: string | null = null) =>
     guardar(p.id, { status, detail, locked_until: null, finished_at: new Date().toISOString() });
 
+  // Cierra el día: la diaria queda lista para mañana; la de una vez, terminada.
+  const terminarDia = async (enviados: number, detail: string | null = null) => {
+    if (!p.repeat_daily) return cerrar('terminada', detail);
+    const { error } = await svc.rpc('promo_programada_siguiente', { p_id: p.id, p_enviados: enviados });
+    if (error) throw new Error(error.message);
+  };
+  const enPausa = async () => {
+    const { data } = await svc.from('promo_schedules').select('status, paused_at').eq('id', p.id).maybeSingle();
+    return !data || data.status !== 'enviando' || !!data.paused_at;
+  };
+  const contar = async (status: string) => {
+    const { count, error } = await svc.from('promo_broadcast_recipients').select('id', { count: 'exact', head: true })
+      .eq('broadcast_id', p.broadcast_id).eq('status', status);
+    if (error) throw new Error(error.message);
+    return count ?? 0;
+  };
+
   if (!p.broadcast_id && Date.now() - Date.parse(p.send_at) > MAX_ATRASO_MS) {
+    if (p.repeat_daily) return terminarDia(0);
     return cerrar('error', 'No se envió: el servidor se atrasó más de una hora.');
   }
   if (p.broadcast_id && Date.now() - Date.parse(p.send_at) > 3 * MAX_ATRASO_MS) {
     await svc.from('promo_broadcasts').update({ status: 'error', finished_at: new Date().toISOString() }).eq('id', p.broadcast_id);
+    if (p.repeat_daily) return terminarDia(await contar('enviado'));
     return cerrar('error', 'El envío se interrumpió: no llegó a todos.');
   }
   const f = p.filters ?? {};
@@ -292,8 +354,8 @@ async function enviarTanda(svc: SupabaseClient, p: any, limite: number) {
   if ('error' in listo) return cerrar('error', listo.error);
   const pendientes = async () => {
     const { data, error } = await svc.rpc('promo_pendientes', {
-      p_company_id: p.company_id, p_broadcast_id: p.broadcast_id, p_desde: new Date(Date.now() - VENTANA_MS).toISOString(),
-      p_channel: f.channel ?? null, p_tag: f.tag ?? null, p_limite: MAX_DESTINATARIOS, p_ids: f.identidades ?? null,
+      p_company_id: p.company_id, p_broadcast_id: p.broadcast_id, p_desde: new Date(Date.now() - (p.repeat_daily ? VENTANA_DIARIA_MS : VENTANA_MS)).toISOString(),
+      p_channel: f.channel ?? null, p_tag: f.tag ?? null, p_limite: MAX_DESTINATARIOS, p_ids: f.identidades ?? null, p_schedule_id: p.repeat_daily ? p.id : null,
     });
     if (error) throw new Error(error.message);
     return (data ?? []) as any[];
@@ -301,10 +363,10 @@ async function enviarTanda(svc: SupabaseClient, p: any, limite: number) {
 
   let lista = await pendientes();
   if (!p.broadcast_id) {
-    if (!lista.length) return cerrar('terminada', 'Nadie había escrito en las 24 horas anteriores.');
+    if (!lista.length) return terminarDia(0, 'Nadie había escrito en las 24 horas anteriores.');
     const { data: envio, error } = await svc.from('promo_broadcasts').insert({
       company_id: p.company_id, created_by: p.created_by, total: Number(lista[0].total),
-      message: textoEnvio(listo.mensaje, listo.adjuntos), filters: { ...f, programada: p.id },
+      message: textoEnvio(listo.mensaje, listo.adjuntos), filters: { ...f, programada: p.id, diaria: p.repeat_daily === true }, schedule_id: p.id,
     }).select('id').single();
     if (error) throw new Error(error.message);
     await guardar(p.id, { broadcast_id: envio.id });
@@ -312,10 +374,11 @@ async function enviarTanda(svc: SupabaseClient, p: any, limite: number) {
   }
 
   const token = await tokens(svc, p.company_id);
-  let aTiempo = true;
+  let aTiempo = true, n = 0;
   while (lista.length && aTiempo) {
     for (const c of lista) {
-      if (Date.now() > limite) { aTiempo = false; break; }
+      // La pausa se nota en pocos segundos, también a medio envío.
+      if (Date.now() > limite || (n++ % 5 === 0 && await enPausa())) { aTiempo = false; break; }
       await enviarAPersona(svc, {
         companyId: p.company_id, userId: p.created_by, broadcastId: p.broadcast_id, token: token[c.channel], mensaje: listo.mensaje, adjuntos: listo.adjuntos,
       }, c);
@@ -323,12 +386,6 @@ async function enviarTanda(svc: SupabaseClient, p: any, limite: number) {
     if (aTiempo) lista = await pendientes();
   }
 
-  const contar = async (status: string) => {
-    const { count, error } = await svc.from('promo_broadcast_recipients').select('id', { count: 'exact', head: true })
-      .eq('broadcast_id', p.broadcast_id).eq('status', status);
-    if (error) throw new Error(error.message);
-    return count ?? 0;
-  };
   const [enviados, fallidos] = await Promise.all([contar('enviado'), contar('fallido')]);
   const faltan = aTiempo ? 0 : (await pendientes())[0]?.total ?? 0;
   const total = enviados + fallidos + Number(faltan);
@@ -336,7 +393,7 @@ async function enviarTanda(svc: SupabaseClient, p: any, limite: number) {
     sent: enviados, failed: fallidos, total, ...(faltan ? {} : { status: 'terminado', finished_at: new Date().toISOString() }),
   }).eq('id', p.broadcast_id);
   if (faltan) return guardar(p.id, { locked_until: null });
-  await cerrar('terminada');
+  await terminarDia(enviados);
   await svc.from('audit_log').insert({
     actor_id: p.created_by, company_id: p.company_id, action: f.prueba ? 'promocion_prueba' : 'promocion_enviada', target_type: 'promo_broadcast',
     target_id: String(p.broadcast_id), details: { programada: p.id, total, enviados, fallidos, archivos: listo.adjuntos.length, filtros: { channel: f.channel ?? null, tag: f.tag ?? null } },
@@ -411,6 +468,8 @@ Deno.serve(async (req) => {
     if (body.action === 'subir') return await subir(svc, companyId, body);
     if (body.action === 'enviar') return await enviar(svc, companyId, user.id, body);
     if (body.action === 'programar') return await programar(svc, companyId, user.id, body);
+    if (body.action === 'pausar') return await pausar(svc, companyId, user.id, body);
+    if (body.action === 'reanudar') return await reanudar(svc, companyId, user.id, body);
     if (body.action === 'cancelar') return await cancelar(svc, companyId, user.id, body);
     if (body.action === 'perfiles') return await perfiles(svc, companyId);
   } catch (e) {

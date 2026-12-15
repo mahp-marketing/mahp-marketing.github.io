@@ -4213,6 +4213,13 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 .cx-tag.hash-verde { background: #DCFCE7; color: #14532D; }
 .hash-verde-ley { display: block; flex-basis: 100%; margin-top: 4px; font-size: 11px; color: var(--slate-500); }
 .hash-verdes { margin: 0 0 8px; font-size: 13px; overflow-wrap: anywhere; }
+/* Promociones diarias y pausa (v79) */
+.ct-hora.elegida, .ct-hora.elegida:hover { background: var(--indigo, #7C3AED); border-color: var(--indigo, #7C3AED); color: #fff; }
+.ct-hasta { margin: 8px 0 0; }
+#ct-hasta { min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-primary); font: inherit; font-size: 13px; }
+.ct-prog-acc { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.ct-envio-prog.pausada > span:first-child { opacity: .6; }
+@media (max-width: 700px) { .ct-prog-acc { justify-content: flex-start; } }
 /* Metas de seguidores logradas: se sigue viendo el avance y el % de más */
 .seg-meta-logro, .meta-logro { margin-top: 4px; font-size: 11px; font-weight: 600; color: #166534; }
 .seg-meta-mini.logrado .seg-meta-mini-cab span:last-child { color: #166534; font-weight: 600; }
