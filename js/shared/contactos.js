@@ -25,10 +25,12 @@ const tamanoLegible = b => b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${
 
 const est = {
   supabase: null, companyId: null, cont: null, rol: null,
-  contactos: [], envios: [], filtro: { texto: '', red: '', tag: '', ventana: false, sigue: false }, mostrar: POR_PAGINA,
+  contactos: [], envios: [], programadas: [], filtro: { texto: '', red: '', tag: '', ventana: false, sigue: false }, mostrar: POR_PAGINA,
   // La promoción en curso sobrevive a los repintados (filtros, etiquetas).
-  promo: { abierta: false, mensaje: '', adjuntos: [], prueba: false },
+  promo: promoVacia(false),
 };
+// Función (no constante): se usa arriba, al crear `est`.
+function promoVacia(abierta) { return { abierta, mensaje: '', adjuntos: [], prueba: false, programar: false, cuando: '' }; }
 const puedePromover = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
 
 export async function renderContactos(supabase, companyId, idCont) {
@@ -40,6 +42,7 @@ export async function renderContactos(supabase, companyId, idCont) {
     est.cont.addEventListener('input', e => {
       if (e.target.id === 'ct-buscar') { est.filtro.texto = e.target.value; est.mostrar = POR_PAGINA; pintarLista(); }
       if (e.target.id === 'ct-mensaje') est.promo.mensaje = e.target.value;
+      if (e.target.id === 'ct-cuando') est.promo.cuando = e.target.value;
     });
     est.cont.addEventListener('toggle', e => { if (e.target.classList?.contains('ct-promo')) est.promo.abierta = e.target.open; }, true);
     est.cont.dataset.enlazado = '1';
@@ -59,9 +62,17 @@ async function cargar() {
   est.rol = rol;
   est.contactos = data ?? [];
   if (puedePromover()) {
-    const { data: envios } = await sb.from('promo_broadcasts').select('id, message, total, sent, failed, status, created_at, filters')
-      .eq('company_id', est.companyId).order('created_at', { ascending: false }).limit(10);
+    const [{ data: envios }, { data: programadas }] = await Promise.all([
+      sb.from('promo_broadcasts').select('id, message, total, sent, failed, status, created_at, filters')
+        .eq('company_id', est.companyId).order('created_at', { ascending: false }).limit(10),
+      // Pendientes, y las que no se enviaron en los últimos 7 días (para decir por qué).
+      sb.from('promo_schedules').select('id, message, filters, send_at, status, detail')
+        .eq('company_id', est.companyId).neq('status', 'cancelada')
+        .or(`status.in.(programada,enviando),and(detail.not.is.null,send_at.gte.${new Date(Date.now() - 7 * 86_400_000).toISOString()})`)
+        .order('send_at').limit(40),
+    ]);
     est.envios = envios ?? [];
+    est.programadas = programadas ?? [];
   }
   pintar();
 }
@@ -173,6 +184,43 @@ function panelPrueba() {
   </div>`;
 }
 
+// ── Programar ────────────────────────────────────────────────────
+const aCampoFecha = d => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);   // hora local para datetime-local
+const fechaLarga = f => new Date(f).toLocaleString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', hour12: true });
+
+/** Próxima vez que el reloj marque esa hora (0 = las 12 de la noche que viene). */
+function proximaHora(h) {
+  const d = new Date();
+  d.setHours(h, 0, 0, 0);
+  if (d.getTime() < Date.now() + 3 * 60_000) d.setDate(d.getDate() + 1);
+  return d;
+}
+
+function panelProgramar() {
+  const p = est.promo;
+  return `<div class="ct-programar ${p.programar ? 'activa' : ''}">
+    <label class="cm-control"><input type="checkbox" data-promo="programar" ${p.programar ? 'checked' : ''}> <strong>⏰ Programar:</strong> que se envíe sola a la hora que elijas</label>
+    ${p.programar ? `<div class="ct-prog-hora">
+        <input type="datetime-local" id="ct-cuando" aria-label="Fecha y hora del envío" value="${s(p.cuando)}" min="${aCampoFecha(new Date())}">
+        ${[[0, '🌙 12 de la noche'], [9, '☀️ 9 de la mañana'], [19, '🌆 7 de la tarde']].map(([h, t]) => `<button type="button" class="ct-hora" data-accion="hora" data-h="${h}">${t}</button>`).join('')}
+      </div>
+      <p class="mi-tile-nota" style="margin:6px 0 0;">Le llegará a todos los que te hayan escrito en las 24 horas <strong>antes de esa hora</strong> (regla de Meta), aunque sean más de 200. La lista se arma en ese momento. No necesitas dejar MAHP abierto.</p>` : ''}
+  </div>`;
+}
+
+function listaProgramadas() {
+  if (!est.programadas.length) return '';
+  return `<div class="mi-tile-titulo" style="margin-top:10px;">⏰ Programadas</div>
+    <div style="display:grid; gap:4px; margin-top:4px;">${est.programadas.map(p => {
+      const f = p.filters ?? {}, n = f.adjuntos?.length ?? 0;
+      const a = [f.prueba && '🧪 Prueba', f.channel && RED[f.channel]?.[1], f.tag && !f.prueba && `#${f.tag}`].filter(Boolean).join(' · ') || 'Todos los disponibles';
+      return `<div class="ct-envio ct-envio-prog"><span>${s(fechaLarga(p.send_at))}</span>
+        <span>${p.status === 'enviando' ? '⏳ Enviando…' : p.detail ? `⚠️ ${s(p.detail)}` : s(a)}</span>
+        <span class="mi-tile-nota">${s((p.message || '').slice(0, 80))}${n ? ` 📎 ${n}` : ''}</span>
+        ${p.status === 'programada' ? `<button type="button" class="ct-cancelar" data-accion="cancelar-prog" data-id="${p.id}">Cancelar</button>` : '<span></span>'}</div>`;
+    }).join('')}</div>`;
+}
+
 function panelPromocion(abiertos) {
   const f = est.filtro;
   return `
@@ -188,14 +236,16 @@ function panelPromocion(abiertos) {
           <div class="ct-adj-lista">${est.promo.adjuntos.map((f, i) => `<span class="ct-adj">${ICONO_TIPO[tipoDeArchivo(f)]} <span class="ct-adj-nombre" title="${s(f.name)}">${s(f.name)}</span> <span class="mi-tile-nota">${tamanoLegible(f.size)}</span>
             <button type="button" class="cm-link" data-accion="quitar-adj" data-i="${i}" aria-label="Quitar ${s(f.name)}">✕</button></span>`).join('')}</div>
         </div>
+        ${panelProgramar()}
         <div class="mi-filtros" style="margin:0;">
-          <button class="mi-actualizar" data-accion="contar">¿A cuántos llegará?</button>
+          <button class="mi-actualizar" data-accion="contar">${est.promo.programar ? '¿A cuántos llegaría ahora?' : '¿A cuántos llegará?'}</button>
           <span id="ct-conteo" class="mi-tile-nota">${est.promo.prueba ? `Solo contactos de prueba${f.red ? ` · ${s(RED[f.red][1])}` : ''}` : f.red || f.tag ? `Filtros: ${[f.red && RED[f.red][1], f.tag && `#${f.tag}`].filter(Boolean).map(s).join(' · ')}` : 'Sin filtros: todas las redes y etiquetas'}</span>
-          <button class="btn-auto ${est.promo.prueba ? 'ct-btn-prueba' : ''}" style="width:auto; margin:0 0 0 auto;" data-accion="enviar">${est.promo.prueba ? '🧪 Enviar prueba' : 'Enviar promoción'}</button>
+          <button class="btn-auto ${est.promo.prueba ? 'ct-btn-prueba' : ''}" style="width:auto; margin:0 0 0 auto;" data-accion="enviar">${est.promo.programar ? `⏰ Programar ${est.promo.prueba ? 'prueba' : 'promoción'}` : est.promo.prueba ? '🧪 Enviar prueba' : 'Enviar promoción'}</button>
         </div>
+        ${listaProgramadas()}
         ${est.envios.length ? `<div class="mi-tile-titulo" style="margin-top:10px;">Envíos recientes</div>
           <div style="display:grid; gap:4px; margin-top:4px;">${est.envios.map(e => `<div class="ct-envio"><span>${s(new Date(e.created_at).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span>
-            <span>${e.filters?.prueba ? '🧪 Prueba · ' : ''}${e.sent}/${e.total} enviados${e.failed ? ` · ${e.failed} fallidos` : ''}</span><span class="mi-tile-nota" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${s(e.message.slice(0, 80))}</span></div>`).join('')}</div>` : ''}
+            <span>${e.filters?.programada ? '⏰ ' : ''}${e.filters?.prueba ? '🧪 Prueba · ' : ''}${e.sent}/${e.total} enviados${e.failed ? ` · ${e.failed} fallidos` : ''}</span><span class="mi-tile-nota" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${s(e.message.slice(0, 80))}</span></div>`).join('')}</div>` : ''}
       </div>
     </details>`;
 }
@@ -204,6 +254,11 @@ function panelPromocion(abiertos) {
 async function manejarCambio(e) {
   const t = e.target;
   if (t.dataset.promo === 'prueba') { est.promo.prueba = t.checked; est.promo.abierta = true; pintar(); return; }
+  if (t.dataset.promo === 'programar') {
+    est.promo.programar = t.checked; est.promo.abierta = true;
+    if (t.checked && !est.promo.cuando) est.promo.cuando = aCampoFecha(proximaHora(0));
+    pintar(); return;
+  }
   if (t.dataset.filtro) {
     est.filtro[t.dataset.filtro] = t.type === 'checkbox' ? t.checked : t.value;
     est.mostrar = POR_PAGINA;
@@ -228,13 +283,15 @@ async function manejarClic(e) {
   if (accion === 'csv') { descargarCsv(); return; }
   if (accion === 'adjuntar') { elegirAdjuntos(); return; }
   if (accion === 'marcar-prueba' || accion === 'quitar-prueba') { await marcarPrueba(Number(btn.dataset.cliente), accion === 'marcar-prueba'); return; }
+  if (accion === 'hora') { est.promo.cuando = aCampoFecha(proximaHora(Number(btn.dataset.h))); pintar(); return; }
   if (accion === 'quitar-adj') { est.promo.adjuntos.splice(Number(btn.dataset.i), 1); pintar(); return; }
   btn.disabled = true;
   try {
     if (accion === 'agregar-tag') await cambiarTags(Number(btn.dataset.cliente), null);
     else if (accion === 'quitar-tag') await cambiarTags(Number(btn.dataset.cliente), btn.dataset.tag);
     else if (accion === 'contar') await contar();
-    else if (accion === 'enviar') await enviar();
+    else if (accion === 'enviar') await (est.promo.programar ? programar() : enviar());
+    else if (accion === 'cancelar-prog') await cancelarProgramada(Number(btn.dataset.id));
     else if (accion === 'perfiles') await completarPerfiles(btn);
   } finally {
     if (btn.isConnected) btn.disabled = false;
@@ -352,7 +409,35 @@ async function enviar() {
   if (prueba) {
     est.promo.prueba = false;
     showToast('Revisa cómo llegó. El modo prueba se desactivó y el texto y los archivos siguen listos: si te gusta, pulsa «Enviar promoción» para mandarla a todos.');
-  } else est.promo = { abierta: true, mensaje: '', adjuntos: [], prueba: false };
+  } else est.promo = promoVacia(true);
+  await cargar();
+}
+
+async function programar() {
+  const texto = (est.cont.querySelector('#ct-mensaje')?.value ?? '').trim();
+  const n = est.promo.adjuntos.length;
+  if (texto.length < 2 && !n) { showToast('Escribe el mensaje o adjunta un archivo', 'error'); return; }
+  const cuando = new Date(est.promo.cuando);   // hora local de este equipo
+  if (Number.isNaN(cuando.getTime())) { showToast('Elige la fecha y la hora del envío', 'error'); return; }
+  if (cuando.getTime() < Date.now() + 2 * 60_000) { showToast('La hora debe ser al menos 2 minutos después de ahora', 'error'); return; }
+  const filtros = filtrosEnvio();
+  const quienes = filtros.prueba ? 'tus contactos de prueba'
+    : filtros.channel || filtros.tag ? `los contactos de ${[filtros.channel && RED[filtros.channel][1], filtros.tag && `#${filtros.tag}`].filter(Boolean).join(' · ')}` : 'todos los contactos';
+  if (!(await showConfirm(`⏰ Se enviará sola el ${fechaLarga(cuando)} a ${quienes} que hayan escrito en las 24 horas anteriores. ¿Programar?`))) return;
+  let adjuntos = [];
+  try {
+    if (n) { showToast('Subiendo archivos…'); adjuntos = await subirAdjuntos(); }
+  } catch (err) { showToast(err.message, 'error'); return; }
+  const res = await invocar({ action: 'programar', send_at: cuando.toISOString(), message: texto, adjuntos, ...filtros });
+  if (!res) return;
+  showToast(`⏰ Programada para el ${fechaLarga(cuando)}`);
+  est.promo = promoVacia(true);
+  await cargar();
+}
+
+async function cancelarProgramada(id) {
+  if (!(await showConfirm('¿Cancelar esta promoción programada? No se enviará.'))) return;
+  if (await invocar({ action: 'cancelar', id })) showToast('Promoción cancelada');
   await cargar();
 }
 

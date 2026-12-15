@@ -12,12 +12,18 @@
 //                (permitido por Meta dentro de la ventana estándar). Nunca
 //                con etiqueta (HUMAN_AGENT no es para promociones).
 //                Admin, director o super_admin. Queda en audit_log.
+//   - 'programar' { send_at, message?, adjuntos?, channel?, tag?, prueba? } →
+//                guarda la promoción (v78, promo_schedules) para enviarla a esa
+//                hora a quien la pueda recibir EN ESE MOMENTO.
+//   - 'cancelar' { id } → cancela una programada que aún no empieza.
 //   - 'perfiles' → completa usuario/seguidores de contactos que aún no
 //                tienen perfil (hasta 60 por llamada).
 // Modo prueba ({ prueba: true }, en contar y enviar): solo a contactos con la
 // etiqueta "prueba"; no cuenta para la espera de 10 minutos entre envíos.
+// pg_cron + x-cron-secret: { modo: 'programadas' } → envía las programadas cuya
+// hora llegó, por tandas (sin tope de 200: sigue en el minuto siguiente).
 // Reglas: se excluye a quien pidió no recibir promociones (promo_opt_out),
-// máximo 200 destinatarios por envío y un envío cada 10 minutos.
+// máximo 200 destinatarios por envío inmediato y un envío cada 10 minutos.
 // deno-lint-ignore-file no-explicit-any
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { enviarAdjuntoAutomatico, enviarRespuestaAutomatica } from '../_shared/meta.ts';
@@ -30,6 +36,12 @@ const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const VENTANA_MS = (23 * 60 + 45) * 60_000;
 const MAX_DESTINATARIOS = 200;
 const ESPERA_ENVIO_MS = 10 * 60_000;
+// Programadas: entre 2 minutos y 60 días; si el servidor se atrasa más de 1 hora ya no se envía.
+const MIN_ANTICIPO_MS = 2 * 60_000;
+const MAX_ANTICIPO_MS = 60 * 86_400_000;
+const MAX_ATRASO_MS = 60 * 60_000;
+const MAX_PROGRAMADAS = 20;
+const PRESUPUESTO_TANDA_MS = 90_000;   // la función tiene un tiempo límite; el resto va en la tanda siguiente
 const BUCKET_MEDIA = 'social-media';
 const MAX_ADJUNTOS = 5;
 const MAX_BYTES_ADJUNTO = 25 * 1024 * 1024;   // límite de Messenger (y del bucket)
@@ -79,22 +91,93 @@ async function elegibles(svc: SupabaseClient, companyId: number, body: any) {
   return data ?? [];
 }
 
-async function enviar(svc: SupabaseClient, companyId: number, userId: string, body: any) {
+type Adjunto = { ruta: string; tipo: string; url: string };
+
+/** Valida texto y adjuntos (solo rutas de la carpeta de promociones de ESTA empresa) y firma las URL. */
+async function contenido(svc: SupabaseClient, companyId: number, body: any): Promise<{ mensaje: string; adjuntos: Adjunto[] } | { error: string; codigo: number }> {
   const mensaje = String(body.message ?? '').trim();
-  // Adjuntos: solo rutas de la carpeta de promociones de ESTA empresa.
   const prefijo = `${companyId}/promociones/`;
   const crudos = Array.isArray(body.adjuntos) ? body.adjuntos.slice(0, MAX_ADJUNTOS) : [];
-  const adjuntos: { ruta: string; tipo: string; url: string }[] = [];
+  const adjuntos: Adjunto[] = [];
   for (const a of crudos) {
     const ruta = typeof a?.ruta === 'string' ? a.ruta : '';
-    if (!TIPO_ADJUNTO[a?.tipo] || !ruta.startsWith(prefijo) || ruta.includes('..')) return json({ error: 'Uno de los archivos no es válido.' }, 400);
+    if (!TIPO_ADJUNTO[a?.tipo] || !ruta.startsWith(prefijo) || ruta.includes('..')) return { error: 'Uno de los archivos no es válido.', codigo: 400 };
     // Firmada por 2 h: el envío a 200 personas puede tardar varios minutos.
     const { data: firmada } = await svc.storage.from(BUCKET_MEDIA).createSignedUrl(ruta, 7200);
-    if (!firmada?.signedUrl) return json({ error: 'No se encontró uno de los archivos subidos.' }, 404);
+    if (!firmada?.signedUrl) return { error: 'No se encontró uno de los archivos subidos.', codigo: 404 };
     adjuntos.push({ ruta, tipo: a.tipo, url: firmada.signedUrl });
   }
-  if (!adjuntos.length && mensaje.length < 2) return json({ error: 'Escribe el mensaje o adjunta al menos un archivo.' }, 400);
-  if (mensaje.length > 1000) return json({ error: 'El mensaje debe tener máximo 1000 caracteres.' }, 400);
+  if (!adjuntos.length && mensaje.length < 2) return { error: 'Escribe el mensaje o adjunta al menos un archivo.', codigo: 400 };
+  if (mensaje.length > 1000) return { error: 'El mensaje debe tener máximo 1000 caracteres.', codigo: 400 };
+  return { mensaje, adjuntos };
+}
+
+async function tokens(svc: SupabaseClient, companyId: number): Promise<Record<string, string>> {
+  const { data, error } = await svc.from('company_meta_pages').select('channel, page_access_token')
+    .eq('company_id', companyId).eq('active', true);
+  if (error) throw new Error(error.message);
+  return Object.fromEntries((data ?? []).map((p: any) => [p.channel, p.page_access_token]));
+}
+
+const textoEnvio = (mensaje: string, adjuntos: unknown[]) => mensaje || `📎 ${adjuntos.length} archivo(s)`;
+const filtrosDe = (body: any, adjuntos: { ruta: string; tipo: string }[]) => ({
+  channel: ['facebook', 'instagram'].includes(body.channel) ? body.channel : null,
+  tag: esPrueba(body) ? ETIQUETA_PRUEBA : (typeof body.tag === 'string' && body.tag.trim()) || null,
+  prueba: esPrueba(body), adjuntos: adjuntos.map((a) => ({ ruta: a.ruta, tipo: a.tipo })),
+});
+
+/** Envía la promoción a UNA persona, la registra y la guarda en la bandeja. null = ya la tenía registrada. */
+async function enviarAPersona(
+  svc: SupabaseClient, x: { companyId: number; userId: string | null; broadcastId: number; token: string | undefined; mensaje: string; adjuntos: Adjunto[] },
+  c: { id: number; external_id: string },
+): Promise<{ ok: boolean; archivosFallidos: number } | null> {
+  // Se registra ANTES de enviar: si el proceso se corta, nadie la recibe dos veces.
+  const { data: reg, error: errReg } = await svc.from('promo_broadcast_recipients').insert({
+    broadcast_id: x.broadcastId, company_id: x.companyId, identity_id: c.id, status: 'fallido', error: 'envío interrumpido',
+  }).select('id').single();
+  if (errReg?.code === '23505') return null;
+  if (errReg || !reg) throw new Error(errReg?.message ?? 'sin registro de destinatario');
+
+  // Partes: primero el texto (si hay) y luego cada archivo. El contacto cuenta como
+  // enviado si le llegó al menos una parte.
+  const partes: { tipo: string | null; ruta: string | null; r: { ok: boolean; messageId: string | null; error: string | null } }[] = [];
+  if (!x.token) partes.push({ tipo: null, ruta: null, r: { ok: false, messageId: null, error: 'red sin conexión activa' } });
+  else {
+    if (x.mensaje) partes.push({ tipo: null, ruta: null, r: await enviarRespuestaAutomatica(x.token, c.external_id, x.mensaje) });
+    for (const a of x.adjuntos) {
+      // Si el texto ya falló por la ventana de 24 h, no se intenta el resto.
+      if (partes.length && !partes[0].r.ok && /2018278|outside of allowed window/i.test(partes[0].r.error ?? '')) break;
+      partes.push({ tipo: a.tipo, ruta: a.ruta, r: await enviarAdjuntoAutomatico(x.token, c.external_id, TIPO_ADJUNTO[a.tipo], a.url) });
+      await pausa(100);
+    }
+  }
+  const ok = partes.some((p) => p.r.ok);
+  const error = partes.find((p) => !p.r.ok)?.r.error ?? null;
+  await svc.from('promo_broadcast_recipients').update({ status: ok ? 'enviado' : 'fallido', error: error?.slice(0, 300) ?? null }).eq('id', reg.id);
+  if (ok) {
+    // Que se vea en la bandeja como mensajes del equipo (texto y archivos).
+    const { data: conv } = await svc.from('conversations').select('id')
+      .eq('company_id', x.companyId).eq('meta_thread_id', c.external_id).maybeSingle();
+    if (conv) {
+      for (const p of partes.filter((y) => y.r.ok)) {
+        const { error: e } = await svc.from('messages').insert({
+          conversation_id: conv.id, company_id: x.companyId, direction: 'outbound', sender_type: 'agente', sender_id: x.userId,
+          content: p.tipo ? '' : x.mensaje, meta_message_id: p.r.messageId,
+          ...(p.tipo ? { message_type: p.tipo, media_url: p.ruta } : {}),
+        });
+        if (e && e.code !== '23505') console.error('[promociones] guardar mensaje', e.message);
+      }
+      await svc.from('conversations').update({ last_message_at: new Date().toISOString() }).eq('id', conv.id);
+    }
+  }
+  await pausa(100);   // no saturar a Meta
+  return { ok, archivosFallidos: partes.filter((p) => p.tipo && !p.r.ok).length };
+}
+
+async function enviar(svc: SupabaseClient, companyId: number, userId: string, body: any) {
+  const listo = await contenido(svc, companyId, body);
+  if ('error' in listo) return json({ error: listo.error }, listo.codigo);
+  const { mensaje, adjuntos } = listo;
   // La espera de 10 minutos solo aplica entre envíos reales (las pruebas no cuentan ni esperan).
   const { data: recientes } = await svc.from('promo_broadcasts').select('created_at, filters')
     .eq('company_id', companyId).order('created_at', { ascending: false }).limit(20);
@@ -113,58 +196,19 @@ async function enviar(svc: SupabaseClient, companyId: number, userId: string, bo
     return json({ error: `Son más de ${limite} contactos${adjuntos.length ? ` para un envío con ${adjuntos.length} archivo(s)` : ''}. Usa un filtro (red o etiqueta)${adjuntos.length ? ' o manda menos archivos' : ''}.` }, 400);
   }
 
-  const { data: paginas } = await svc.from('company_meta_pages').select('channel, page_access_token')
-    .eq('company_id', companyId).eq('active', true);
-  const token: Record<string, string> = Object.fromEntries((paginas ?? []).map((p: any) => [p.channel, p.page_access_token]));
-
+  const token = await tokens(svc, companyId);
   const { data: envio, error: errEnvio } = await svc.from('promo_broadcasts').insert({
     company_id: companyId, created_by: userId, total: lista.length,
-    message: mensaje || `📎 ${adjuntos.length} archivo(s)`,
-    filters: { channel: body.channel ?? null, tag: esPrueba(body) ? ETIQUETA_PRUEBA : body.tag ?? null, prueba: esPrueba(body), adjuntos: adjuntos.map((a) => ({ ruta: a.ruta, tipo: a.tipo })) },
+    message: textoEnvio(mensaje, adjuntos), filters: filtrosDe(body, adjuntos),
   }).select('id').single();
   if (errEnvio) return json({ error: `No se pudo registrar el envío: ${errEnvio.message}` }, 500);
 
   let enviados = 0, fallidos = 0, archivosFallidos = 0;
   for (const c of lista as any[]) {
-    const t = token[c.channel];
-    // Partes: primero el texto (si hay) y luego cada archivo. El contacto cuenta como
-    // enviado si le llegó al menos una parte.
-    const partes: { tipo: string | null; ruta: string | null; r: { ok: boolean; messageId: string | null; error: string | null } }[] = [];
-    if (!t) partes.push({ tipo: null, ruta: null, r: { ok: false, messageId: null, error: 'red sin conexión activa' } });
-    else {
-      if (mensaje) partes.push({ tipo: null, ruta: null, r: await enviarRespuestaAutomatica(t, c.external_id, mensaje) });
-      for (const a of adjuntos) {
-        // Si el texto ya falló por la ventana de 24 h, no se intenta el resto.
-        if (partes.length && !partes[0].r.ok && /2018278|outside of allowed window/i.test(partes[0].r.error ?? '')) break;
-        partes.push({ tipo: a.tipo, ruta: a.ruta, r: await enviarAdjuntoAutomatico(t, c.external_id, TIPO_ADJUNTO[a.tipo], a.url) });
-        await pausa(100);
-      }
-    }
-    const ok = partes.some((p) => p.r.ok);
-    archivosFallidos += partes.filter((p) => p.tipo && !p.r.ok).length;
-    const error = partes.find((p) => !p.r.ok)?.r.error ?? null;
-    await svc.from('promo_broadcast_recipients').insert({
-      broadcast_id: envio.id, company_id: companyId, identity_id: c.id,
-      status: ok ? 'enviado' : 'fallido', error: error?.slice(0, 300) ?? null,
-    });
-    if (ok) {
-      enviados++;
-      // Que se vea en la bandeja como mensajes del equipo (texto y archivos).
-      const { data: conv } = await svc.from('conversations').select('id')
-        .eq('company_id', companyId).eq('meta_thread_id', c.external_id).maybeSingle();
-      if (conv) {
-        for (const p of partes.filter((x) => x.r.ok)) {
-          const { error: e } = await svc.from('messages').insert({
-            conversation_id: conv.id, company_id: companyId, direction: 'outbound', sender_type: 'agente', sender_id: userId,
-            content: p.tipo ? '' : mensaje, meta_message_id: p.r.messageId,
-            ...(p.tipo ? { message_type: p.tipo, media_url: p.ruta } : {}),
-          });
-          if (e && e.code !== '23505') console.error('[promociones] guardar mensaje', e.message);
-        }
-        await svc.from('conversations').update({ last_message_at: new Date().toISOString() }).eq('id', conv.id);
-      }
-    } else fallidos++;
-    await pausa(100);   // no saturar a Meta
+    const r = await enviarAPersona(svc, { companyId, userId, broadcastId: envio.id, token: token[c.channel], mensaje, adjuntos }, c);
+    if (!r) continue;
+    if (r.ok) enviados++; else fallidos++;
+    archivosFallidos += r.archivosFallidos;
   }
   await svc.from('promo_broadcasts').update({
     sent: enviados, failed: fallidos, status: 'terminado', finished_at: new Date().toISOString(),
@@ -174,6 +218,129 @@ async function enviar(svc: SupabaseClient, companyId: number, userId: string, bo
     target_id: String(envio.id), details: { total: lista.length, enviados, fallidos, archivos: adjuntos.length, archivos_fallidos: archivosFallidos, filtros: { channel: body.channel ?? null, tag: body.tag ?? null } },
   });
   return json({ ok: true, total: lista.length, enviados, fallidos, archivos_fallidos: archivosFallidos });
+}
+
+// ── Programadas (v78) ────────────────────────────────────────────
+async function programar(svc: SupabaseClient, companyId: number, userId: string, body: any) {
+  const cuando = Date.parse(String(body.send_at ?? ''));
+  if (!Number.isFinite(cuando)) return json({ error: 'Elige la fecha y la hora del envío.' }, 400);
+  if (cuando < Date.now() + MIN_ANTICIPO_MS) return json({ error: 'La hora debe ser al menos 2 minutos después de ahora.' }, 400);
+  if (cuando > Date.now() + MAX_ANTICIPO_MS) return json({ error: 'Solo se puede programar hasta 60 días adelante.' }, 400);
+  const listo = await contenido(svc, companyId, body);
+  if ('error' in listo) return json({ error: listo.error }, listo.codigo);
+  const { data: otras, error: errOtras } = await svc.from('promo_schedules').select('send_at, filters')
+    .eq('company_id', companyId).eq('status', 'programada');
+  if (errOtras) return json({ error: 'No se pudo programar. Intenta de nuevo.' }, 500);
+  if ((otras ?? []).length >= MAX_PROGRAMADAS) return json({ error: `Ya tienes ${MAX_PROGRAMADAS} promociones programadas. Cancela alguna.` }, 409);
+  if (!esPrueba(body) && (otras ?? []).some((o: any) => !o.filters?.prueba && Math.abs(Date.parse(o.send_at) - cuando) < ESPERA_ENVIO_MS)) {
+    return json({ error: 'Ya hay otra promoción programada a menos de 10 minutos de esa hora.' }, 409);
+  }
+  const { data, error } = await svc.from('promo_schedules').insert({
+    company_id: companyId, created_by: userId, message: listo.mensaje,
+    filters: filtrosDe(body, listo.adjuntos), send_at: new Date(cuando).toISOString(),
+  }).select('id, send_at').single();
+  if (error) return json({ error: 'No se pudo programar. Intenta de nuevo.' }, 500);
+  await svc.from('audit_log').insert({
+    actor_id: userId, company_id: companyId, action: 'promocion_programada', target_type: 'promo_schedule',
+    target_id: String(data.id), details: { send_at: data.send_at, archivos: listo.adjuntos.length, prueba: esPrueba(body) },
+  });
+  return json({ ok: true, ...data });
+}
+
+async function cancelar(svc: SupabaseClient, companyId: number, userId: string, body: any) {
+  const { data, error } = await svc.from('promo_schedules').update({ status: 'cancelada', finished_at: new Date().toISOString() })
+    .eq('id', Number(body.id) || 0).eq('company_id', companyId).eq('status', 'programada').select('id');
+  if (error) return json({ error: 'No se pudo cancelar. Intenta de nuevo.' }, 500);
+  if (!data?.length) return json({ error: 'Esa promoción ya empezó a enviarse o ya no existe.' }, 409);
+  await svc.from('audit_log').insert({
+    actor_id: userId, company_id: companyId, action: 'promocion_programada_cancelada', target_type: 'promo_schedule', target_id: String(data[0].id), details: {},
+  });
+  return json({ ok: true });
+}
+
+/** Envía una tanda de la programada p hasta `limite` (ms). Si falta gente, la retoma el cron del minuto siguiente. */
+async function enviarTanda(svc: SupabaseClient, p: any, limite: number) {
+  const guardar = async (id: number, cambios: Record<string, unknown>) => {
+    const { error } = await svc.from('promo_schedules').update(cambios).eq('id', id);
+    if (error) throw new Error(error.message);
+  };
+  const cerrar = (status: string, detail: string | null = null) =>
+    guardar(p.id, { status, detail, locked_until: null, finished_at: new Date().toISOString() });
+
+  if (!p.broadcast_id && Date.now() - Date.parse(p.send_at) > MAX_ATRASO_MS) {
+    return cerrar('error', 'No se envió: el servidor se atrasó más de una hora.');
+  }
+  if (p.broadcast_id && Date.now() - Date.parse(p.send_at) > 3 * MAX_ATRASO_MS) {
+    await svc.from('promo_broadcasts').update({ status: 'error', finished_at: new Date().toISOString() }).eq('id', p.broadcast_id);
+    return cerrar('error', 'El envío se interrumpió: no llegó a todos.');
+  }
+  const f = p.filters ?? {};
+  const listo = await contenido(svc, p.company_id, { message: p.message, adjuntos: f.adjuntos });
+  if ('error' in listo) return cerrar('error', listo.error);
+  const pendientes = async () => {
+    const { data, error } = await svc.rpc('promo_pendientes', {
+      p_company_id: p.company_id, p_broadcast_id: p.broadcast_id, p_desde: new Date(Date.now() - VENTANA_MS).toISOString(),
+      p_channel: f.channel ?? null, p_tag: f.tag ?? null, p_limite: MAX_DESTINATARIOS,
+    });
+    if (error) throw new Error(error.message);
+    return (data ?? []) as any[];
+  };
+
+  let lista = await pendientes();
+  if (!p.broadcast_id) {
+    if (!lista.length) return cerrar('terminada', 'Nadie había escrito en las 24 horas anteriores.');
+    const { data: envio, error } = await svc.from('promo_broadcasts').insert({
+      company_id: p.company_id, created_by: p.created_by, total: Number(lista[0].total),
+      message: textoEnvio(listo.mensaje, listo.adjuntos), filters: { ...f, programada: p.id },
+    }).select('id').single();
+    if (error) throw new Error(error.message);
+    await guardar(p.id, { broadcast_id: envio.id });
+    p.broadcast_id = envio.id;
+  }
+
+  const token = await tokens(svc, p.company_id);
+  let aTiempo = true;
+  while (lista.length && aTiempo) {
+    for (const c of lista) {
+      if (Date.now() > limite) { aTiempo = false; break; }
+      await enviarAPersona(svc, {
+        companyId: p.company_id, userId: p.created_by, broadcastId: p.broadcast_id, token: token[c.channel], mensaje: listo.mensaje, adjuntos: listo.adjuntos,
+      }, c);
+    }
+    if (aTiempo) lista = await pendientes();
+  }
+
+  const contar = async (status: string) => {
+    const { count, error } = await svc.from('promo_broadcast_recipients').select('id', { count: 'exact', head: true })
+      .eq('broadcast_id', p.broadcast_id).eq('status', status);
+    if (error) throw new Error(error.message);
+    return count ?? 0;
+  };
+  const [enviados, fallidos] = await Promise.all([contar('enviado'), contar('fallido')]);
+  const faltan = aTiempo ? 0 : (await pendientes())[0]?.total ?? 0;
+  const total = enviados + fallidos + Number(faltan);
+  await svc.from('promo_broadcasts').update({
+    sent: enviados, failed: fallidos, total, ...(faltan ? {} : { status: 'terminado', finished_at: new Date().toISOString() }),
+  }).eq('id', p.broadcast_id);
+  if (faltan) return guardar(p.id, { locked_until: null });
+  await cerrar('terminada');
+  await svc.from('audit_log').insert({
+    actor_id: p.created_by, company_id: p.company_id, action: f.prueba ? 'promocion_prueba' : 'promocion_enviada', target_type: 'promo_broadcast',
+    target_id: String(p.broadcast_id), details: { programada: p.id, total, enviados, fallidos, archivos: listo.adjuntos.length, filtros: { channel: f.channel ?? null, tag: f.tag ?? null } },
+  });
+}
+
+async function programadas(svc: SupabaseClient) {
+  const limite = Date.now() + PRESUPUESTO_TANDA_MS;
+  while (Date.now() < limite) {
+    const { data, error } = await svc.rpc('promo_programada_reclamar');
+    if (error) { console.error('[promociones] reclamar', error.message); return; }
+    const p = (data as any[])?.[0];
+    if (!p) return;
+    try { await enviarTanda(svc, p, limite); }
+    // Queda en 'enviando': al vencer locked_until (5 min) el cron la reintenta, sin repetir a nadie.
+    catch (e) { console.error('[promociones] programada', p.id, (e as Error).message); }
+  }
 }
 
 async function perfiles(svc: SupabaseClient, companyId: number) {
@@ -198,6 +365,16 @@ async function perfiles(svc: SupabaseClient, companyId: number) {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Method Not Allowed' }, 405);
+  const secreto = req.headers.get('x-cron-secret');
+  if (secreto) {
+    const svc = createClient(SUPABASE_URL, SERVICE_ROLE);
+    const { data: ok } = await svc.rpc('cron_secret_ok', { p_secret: secreto });
+    if (ok !== true) return json({ error: 'No autorizado' }, 401);
+    const { modo } = await req.json().catch(() => ({}));
+    if (modo !== 'programadas') return json({ error: 'Modo no válido' }, 400);
+    await programadas(svc);
+    return json({ ok: true });
+  }
   const authHeader = req.headers.get('Authorization');
   if (!authHeader) return json({ error: 'No autorizado' }, 401);
   const supaUser = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authHeader } } });
@@ -220,6 +397,8 @@ Deno.serve(async (req) => {
     }
     if (body.action === 'subir') return await subir(svc, companyId, body);
     if (body.action === 'enviar') return await enviar(svc, companyId, user.id, body);
+    if (body.action === 'programar') return await programar(svc, companyId, user.id, body);
+    if (body.action === 'cancelar') return await cancelar(svc, companyId, user.id, body);
     if (body.action === 'perfiles') return await perfiles(svc, companyId);
   } catch (e) {
     console.error('[promociones]', (e as Error).message);

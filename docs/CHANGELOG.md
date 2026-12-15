@@ -10,6 +10,13 @@
 
 ---
 
+## 2026-12-15 — Producto: promociones programadas (v78)
+
+- «Enviar promoción» trae «⏰ Programar»: fecha y hora, con accesos rápidos (12 de la noche, 9 de la mañana, 7 de la tarde). Sirve con texto, archivos, filtros y modo prueba.
+- Los destinatarios se calculan a la hora del envío: quien escribió en las 24 h anteriores (regla de Meta) y no pidió «No enviar». Se envía por tandas, sin el tope de 200 y sin repetir a nadie.
+- Lista «⏰ Programadas» con Cancelar, y el motivo cuando una no se envió. Si el servidor se atrasa más de 1 hora, no se envía.
+- `promo_schedules`, `promo_pendientes()`, `promo_programada_reclamar()` y cron `promociones-programadas` (cada minuto). `promociones` suma `programar`, `cancelar` y `{ modo: 'programadas' }`.
+
 ## 2026-12-13 — Producto: 🧠 Inteligencia, RFC-006 fases 2 a 8 (v77)
 
 - PO: «continúa con todas las fases». Pestaña nueva **🧠 Inteligencia** (solo administrador y director) con 🎯 Asesor, 📊 Qué funciona, ✨ Marca, 🧠 Auditoría y 🚀 Competencia.

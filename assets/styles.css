@@ -4173,4 +4173,13 @@ button.cx-hist-it:hover { background: var(--indigo-light); }
 .ct-prueba-lista { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .ct-btn-prueba, .ct-btn-prueba:hover { background: #D97706 !important; }
 .ct-marcar-prueba { color: #B45309 !important; }
-
+/* Promociones programadas (v78) */
+.ct-programar { margin: 0 0 8px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 10px; }
+.ct-programar.activa { border: 1px solid var(--indigo, #7C3AED); background: var(--indigo-light, #F5F3FF); }
+.ct-prog-hora { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.ct-prog-hora input { width: auto; margin: 0; }
+.ct-hora, .ct-hora:hover { width: auto; margin: 0; padding: 7px 12px; border-radius: 999px; border: 1px solid #DDD6FE; background: var(--surface); color: var(--indigo-dark, #6D28D9); font-size: 12px; font-weight: 600; cursor: pointer; }
+.ct-hora:hover { border-color: var(--indigo, #7C3AED); }
+.ct-envio-prog { grid-template-columns: 210px 190px minmax(0, 1fr) auto; align-items: center; }
+.ct-cancelar, .ct-cancelar:hover { width: auto; margin: 0; padding: 4px 10px; border-radius: 999px; border: 1px solid #FECACA; background: var(--surface); color: #B91C1C; font-size: 12px; cursor: pointer; }
+@media (max-width: 700px) { .ct-envio-prog { grid-template-columns: 1fr; } .ct-cancelar { justify-self: start; } }
