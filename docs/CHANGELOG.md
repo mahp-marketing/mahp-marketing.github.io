@@ -10,6 +10,11 @@
 
 ---
 
+## 2026-12-16 — Producto: botón «📅 Agregar al calendario» en el calendario predictivo
+
+- Cada publicación propuesta trae su botón «📅 Agregar al calendario» (administrador y director), con el responsable elegido. Los botones del pie ahora dicen «Agregar seleccionadas» y «Agregar todas». En Contenido Predictivo, «Lo publico» pasa a llamarse igual. Agrega la actividad al calendario de MAHP; no publica en Instagram ni Facebook.
+- **Corrección:** el panel se quedaba en «Cargando calendario predictivo…» desde el 2026-12-15 (faltaba importar `cargarVerdes`).
+
 ## 2026-12-15 — Producto: elegir personas para la prueba y filtros por seguidores
 
 - Modo prueba: buscador por nombre, @usuario o etiqueta, con filtros de seguidores y de si nos siguen, para elegir hasta 20 personas. Si no se elige a nadie, va a todos los contactos de prueba.

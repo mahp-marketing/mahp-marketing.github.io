@@ -319,7 +319,7 @@ function acciones(i, conFecha) {
   const cargando = est.ocupado.has(`pub-${i.id}`);
   return `<div class="pred-acciones">
     ${conFecha ? `<input type="date" id="pred-fecha-${i.id}" value="${a(est.run?.summary?.fecha_objetivo || mananaMx())}" min="${a(hoyMx())}" aria-label="Fecha de publicación">` : ''}
-    <button type="button" class="cs-btn-pri" data-pa="publicar" data-id="${i.id}" ${cargando ? 'disabled' : ''}>${cargando ? '⏳…' : '📅 Lo publico'}</button>
+    <button type="button" class="cs-btn-pri" data-pa="publicar" data-id="${i.id}" ${cargando ? 'disabled' : ''}>${cargando ? '⏳…' : '📅 Agregar al calendario'}</button>
     <button type="button" class="cs-btn-sec" data-pa="descartar" data-id="${i.id}">Descartar</button>
   </div>`;
 }

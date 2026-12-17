@@ -8,6 +8,7 @@
 // ============================================================
 import { sHtml as s, showToast, showConfirm } from '../ui.js';
 import { nivel, detalle } from './predictivo.js';
+import { cargarVerdes } from './hashtagsVerdes.js';
 
 const est = {
   sb: null, companyId: null, el: null, rol: null, onAceptar: null,
@@ -139,8 +140,8 @@ function cuerpo() {
     </ol>
     ${decide() && nuevas.length ? `<div class="cal-pred-pie">
       <span class="mi-tile-nota">${est.seleccion.size} de ${nuevas.length} seleccionadas</span>
-      <button type="button" class="btn-auto cal-pred-sec" data-accion="aceptar-sel" ${est.seleccion.size && !est.ocupado ? '' : 'disabled'}>Aceptar seleccionadas</button>
-      <button type="button" class="btn-auto" data-accion="aceptar-todo" ${est.ocupado ? 'disabled' : ''}>Aceptar todo (${nuevas.length})</button>
+      <button type="button" class="btn-auto cal-pred-sec" data-accion="aceptar-sel" ${est.seleccion.size && !est.ocupado ? '' : 'disabled'}>📅 Agregar seleccionadas</button>
+      <button type="button" class="btn-auto" data-accion="aceptar-todo" ${est.ocupado ? 'disabled' : ''}>📅 Agregar todas (${nuevas.length})</button>
     </div>` : ''}`;
 }
 
@@ -173,7 +174,8 @@ function pieza(i) {
     ${i.resumen ? `<p class="mi-tile-nota">${s(i.resumen)}</p>` : ''}
     <div class="pred-acciones">
       <button type="button" class="pred-link" data-accion="ver" data-id="${i.id}" aria-expanded="${abierta}">${abierta ? 'Ocultar' : 'Ver guion y por qué'}</button>
-      ${editable ? `<button type="button" class="pred-link" data-accion="otra" data-id="${i.id}">↻ Otra idea</button>
+      ${editable ? `<button type="button" class="cs-btn-pri" data-accion="aceptar-una" data-id="${i.id}">📅 Agregar al calendario</button>
+        <button type="button" class="pred-link" data-accion="otra" data-id="${i.id}">↻ Otra idea</button>
         <button type="button" class="pred-link" data-accion="descartar" data-id="${i.id}">Descartar</button>
         <label class="cal-pred-asignar">Responsable
           <select data-asignar="${i.id}"><option value="">Sin asignar</option>${est.equipo.map(c => `<option value="${s(c.id)}"${est.asignacion[i.id] === c.id ? ' selected' : ''}>${s(c.full_name || 'Colaborador')}</option>`).join('')}</select>
@@ -236,7 +238,7 @@ async function clic(e) {
   try {
     if (accion === 'generar') {
       if (est.run?.status === 'lista' && est.ideas.some(i => i.status === 'nueva')
-        && !(await showConfirm('El calendario actual tiene piezas sin aceptar. Si generas otro, este dejará de mostrarse. ¿Continuar?'))) return;
+        && !(await showConfirm('El calendario actual tiene publicaciones sin agregar. Si generas otro, este dejará de mostrarse. ¿Continuar?'))) return;
       await invocar({ action: 'calendario', horizon_days: est.horizonte, start_date: est.inicio });
       showToast('Generando el calendario. Te avisamos aquí cuando esté listo.', 'success');
       est.abiertas.clear(); est.asignacion = {};
@@ -245,12 +247,12 @@ async function clic(e) {
       est.abiertas.delete(id);
     } else if (accion === 'descartar') {
       await invocar({ action: 'descartar', idea_id: id });
-    } else if (accion === 'aceptar-sel' || accion === 'aceptar-todo') {
-      const ids = accion === 'aceptar-todo' ? est.ideas.filter(i => i.status === 'nueva').map(i => i.id) : [...est.seleccion];
+    } else if (['aceptar-una', 'aceptar-sel', 'aceptar-todo'].includes(accion)) {
+      const ids = accion === 'aceptar-una' ? [id] : accion === 'aceptar-todo' ? est.ideas.filter(i => i.status === 'nueva').map(i => i.id) : [...est.seleccion];
       if (!ids.length) return;
       const asignaciones = Object.fromEntries(ids.filter(x => est.asignacion[x]).map(x => [x, est.asignacion[x]]));
       const r = await invocar({ action: 'aceptar', idea_ids: ids, asignaciones });
-      showToast(`${r.creadas} publicaciones agregadas al calendario.`, 'success');
+      showToast(r.creadas === 1 ? 'Publicación agregada al calendario.' : `${r.creadas} publicaciones agregadas al calendario.`, 'success');
       await est.onAceptar?.();
     }
   } catch (err) {
