@@ -10,6 +10,11 @@
 
 ---
 
+## 2026-12-18 — Producto: metas de seguidores logradas
+
+- Al llegar a una meta («Llegar a» o «Ganancia») se sigue viendo el avance: la barra se pone verde, el porcentaje sigue subiendo (p. ej. 135%) y aparece «✅ Meta lograda · +35% de más (70 seguidores)».
+- Aplica en la tarjeta de Seguidores actuales, la lista de metas y el panel de metas en curso. El porcentaje real se calcula en el navegador con `total_actual` y `gain_actual`; la vista `follower_goals_progress` (con tope de 100%) no cambia. Sin cambios de base de datos.
+
 ## 2026-12-16 — Producto: botón «📅 Agregar al calendario» en el calendario predictivo
 
 - Cada publicación propuesta trae su botón «📅 Agregar al calendario» (administrador y director), con el responsable elegido. Los botones del pie ahora dicen «Agregar seleccionadas» y «Agregar todas». En Contenido Predictivo, «Lo publico» pasa a llamarse igual. Agrega la actividad al calendario de MAHP; no publica en Instagram ni Facebook.

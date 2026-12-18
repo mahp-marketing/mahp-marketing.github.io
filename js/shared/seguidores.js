@@ -1,5 +1,5 @@
 import { sHtml as s } from '../ui.js';
-import { metasActivasPorCanal } from './metasSeguidores.js';
+import { metasActivasPorCanal, avance, textoLogrado } from './metasSeguidores.js';
 
 // ── Totales por canal ─────────────────────────────────────────
 export async function cargarTotalesSeguidores(supabase, companyId, campaignId = null) {
@@ -57,17 +57,20 @@ function metaEnTarjeta(m) {
   const fin = m.end_date
     ? new Date(`${m.end_date}T12:00:00Z`).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', timeZone: 'UTC' })
     : null;
-  const fila = (etq, pct, texto) => pct == null ? '' : `
-    <div class="seg-meta-mini">
-      <div class="seg-meta-mini-cab"><span>${etq}</span><span>${pct}%</span></div>
-      <div class="seg-pbar"><div class="seg-pbar-fill ${pct >= 90 ? 'fill-green' : pct >= 60 ? 'fill-blue' : 'fill-amber'}" style="width:${pct}%"></div></div>
+  // Sigue mostrando el avance después de lograrla, con el % de más (sin el tope de 100 de la vista).
+  const fila = (etq, a, texto, unidad) => !a ? '' : `
+    <div class="seg-meta-mini ${a.logrado ? 'logrado' : ''}">
+      <div class="seg-meta-mini-cab"><span>${etq}</span><span>${a.logrado ? '✅ ' : ''}${a.pct}%</span></div>
+      <div class="seg-pbar"><div class="seg-pbar-fill ${a.logrado || a.pct >= 90 ? 'fill-green' : a.pct >= 60 ? 'fill-blue' : 'fill-amber'}" style="width:${a.ancho}%"></div></div>
       <div class="seg-meta-mini-txt">${texto}</div>
+      ${a.logrado ? `<div class="seg-meta-logro">${textoLogrado(a, unidad)}</div>` : ''}
     </div>`;
+  const aT = avance(m.total_actual, m.goal_total), aG = avance(m.gain_actual, m.goal_gain);
   return `
     <div class="seg-meta-en-tarjeta">
       <div class="seg-meta-titulo">🎯 ${m.name ? s(m.name) : 'Meta'}${fin ? ` · hasta ${fin}` : ''}</div>
-      ${fila('Llegar a', m.pct_total, m.goal_total ? `${fmt(m.total_actual)} de ${fmt(m.goal_total)} · faltan ${fmt(Math.max(0, m.goal_total - m.total_actual))}` : '')}
-      ${fila('Ganancia', m.pct_gain, m.goal_gain ? `${m.gain_actual >= 0 ? '+' : ''}${fmt(m.gain_actual)} de +${fmt(m.goal_gain)}` : '')}
+      ${fila('Llegar a', aT, aT ? `${fmt(m.total_actual)} de ${fmt(m.goal_total)}${aT.logrado ? '' : ` · faltan ${fmt(aT.falta)}`}` : '', 'seguidores')}
+      ${fila('Ganancia', aG, aG ? `${m.gain_actual >= 0 ? '+' : ''}${fmt(m.gain_actual)} de +${fmt(m.goal_gain)}${aG.logrado ? '' : ` · faltan +${fmt(aG.falta)}`}` : '', 'nuevos')}
     </div>`;
 }
 

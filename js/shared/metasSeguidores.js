@@ -14,6 +14,24 @@ function colorPorPct(pct) {
 
 const fmt = n => Number(n ?? 0).toLocaleString('es-MX');
 
+/**
+ * Avance real de una meta, sin el tope de 100% de la vista (pct_total/pct_gain).
+ * null si no hay meta. `ancho` es para la barra (máx. 100); `extra`, cuánto se pasó.
+ */
+export function avance(actual, meta) {
+  if (!(Number(meta) > 0)) return null;
+  const valor = Math.max(0, Number(actual ?? 0));
+  const pct = Math.round(valor * 100 / Number(meta));
+  const logrado = valor >= Number(meta);
+  return { pct, ancho: Math.min(100, pct), logrado, extra: logrado ? pct - 100 : 0, sobra: logrado ? valor - Number(meta) : 0, falta: logrado ? 0 : Number(meta) - valor };
+}
+
+/** "✅ Meta lograda · +35% de más (70 seguidores)" o null si aún no se logra. */
+export function textoLogrado(a, unidad = 'seguidores') {
+  if (!a?.logrado) return null;
+  return a.extra > 0 ? `✅ Meta lograda · +${a.extra}% de más (${fmt(a.sobra)} ${unidad})` : '✅ Meta lograda';
+}
+
 function hoyLocal() {
   return new Date(Date.now() - 6 * 3600e3).toISOString().slice(0, 10);
 }
@@ -219,31 +237,34 @@ export async function renderFormMetas(supabase, companyId, userId, showToast, pu
 }
 
 // ── Lista de metas (admin/director) ─────────────────────────────
-function barra(etiqueta, pct, color, detalle) {
-  if (pct == null) return '';
+function barra(etiqueta, a, color, detalle) {
+  if (!a) return '';
+  const logro = textoLogrado(a, etiqueta.startsWith('Ganancia') ? 'nuevos' : 'seguidores');
   return `
     <div class="meta-sublabel">${etiqueta} <span class="meta-detalle">${detalle}</span></div>
-    <div class="meta-pbar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${etiqueta}">
-      <div class="meta-pbar-fill ${color}" style="width:${pct}%"></div>
-    </div>`;
+    <div class="meta-pbar" role="progressbar" aria-valuenow="${a.pct}" aria-valuemin="0" aria-valuemax="${Math.max(100, a.pct)}" aria-label="${etiqueta}">
+      <div class="meta-pbar-fill ${a.logrado ? 'fill-green' : color}" style="width:${a.ancho}%"></div>
+    </div>
+    ${logro ? `<div class="meta-logro">${logro}</div>` : ''}`;
 }
 
 function metaItemHtml(m, { conEliminar }) {
-  const colorTotal = colorPorPct(m.pct_total ?? 0);
+  const aT = avance(m.total_actual, m.goal_total), aG = avance(m.gain_actual, m.goal_gain);
+  const colorTotal = colorPorPct(aT?.pct ?? 0);
   return `
     <div class="meta-item">
       <div class="meta-icon">${s(m.channel_icon ?? '📱')}</div>
       <div class="meta-info">
         <div class="meta-nombre">${s(m.channel_name)}${m.name ? ` · ${s(m.name)}` : ''} ${estadoChip(m.estado)}</div>
         <div class="meta-vals">${textoPeriodo(m)} · Actual: <strong>${fmt(m.total_actual)}</strong></div>
-        ${barra('Meta total', m.pct_total, colorTotal.fill, m.goal_total ? `${fmt(m.total_actual)} de ${fmt(m.goal_total)}` : '')}
-        ${barra('Ganancia en el periodo', m.pct_gain, 'fill-blue', m.goal_gain ? `${m.gain_actual >= 0 ? '+' : ''}${fmt(m.gain_actual)} de +${fmt(m.goal_gain)}` : '')}
+        ${barra('Meta total', aT, colorTotal.fill, m.goal_total ? `${fmt(m.total_actual)} de ${fmt(m.goal_total)}` : '')}
+        ${barra('Ganancia en el periodo', aG, 'fill-blue', m.goal_gain ? `${m.gain_actual >= 0 ? '+' : ''}${fmt(m.gain_actual)} de +${fmt(m.goal_gain)}` : '')}
         ${ritmoHtml(m)}
         ${fuenteNota(m)}
       </div>
       <div class="meta-badges">
-        ${m.pct_total != null ? `<span class="meta-pct-badge ${colorTotal.pct}">${m.pct_total}% total</span>` : ''}
-        ${m.pct_gain != null ? `<span class="meta-pct-badge pct-blue">${m.pct_gain}% ganancia</span>` : ''}
+        ${aT ? `<span class="meta-pct-badge ${aT.logrado ? 'pct-green' : colorTotal.pct}">${aT.logrado ? '✅ ' : ''}${aT.pct}% total</span>` : ''}
+        ${aG ? `<span class="meta-pct-badge ${aG.logrado ? 'pct-green' : 'pct-blue'}">${aG.logrado ? '✅ ' : ''}${aG.pct}% ganancia</span>` : ''}
       </div>
       ${conEliminar ? `<button onclick="window.eliminarMeta(${Number(m.goal_id)})" class="btn-eliminar-meta" aria-label="Eliminar meta">✕</button>` : ''}
     </div>`;
@@ -322,9 +343,10 @@ export async function renderAvanceSeguidoresColaborador(supabase, companyId, act
   }
 
   contenedor.innerHTML = data.map(m => {
-    const colorTotal = colorPorPct(m.pct_total ?? 0);
-    const faltanTotal = Math.max(0, (m.goal_total ?? 0) - m.total_actual);
-    const faltanGain  = Math.max(0, (m.goal_gain ?? 0) - m.gain_actual);
+    const aT = avance(m.total_actual, m.goal_total), aG = avance(m.gain_actual, m.goal_gain);
+    const colorTotal = colorPorPct(aT?.pct ?? 0);
+    const pie = (a, faltan) => `<span class="seg-meta-resta ${a.logrado ? 'seg-meta-logro' : ''}">${a.logrado ? textoLogrado(a, faltan === 'más' ? 'nuevos' : 'seguidores') : `Faltan ${faltan === 'más' ? '+' : ''}${fmt(a.falta)} ${faltan}`}</span>
+            <span class="seg-meta-chip ${a.logrado ? 'pct-green' : faltan === 'más' ? 'pct-blue' : colorTotal.pct}">${a.logrado ? '✅ ' : ''}${a.pct}%</span>`;
     return `
       <div class="seg-meta-row">
         <div class="seg-meta-canal">
@@ -333,7 +355,7 @@ export async function renderAvanceSeguidoresColaborador(supabase, companyId, act
           <span class="meta-periodo-mini">${textoPeriodo(m)}</span>
         </div>
 
-        ${m.goal_total ? `
+        ${aT ? `
         <div class="seg-meta-bloque">
           <div class="seg-meta-bloque-label">Meta total del equipo</div>
           <div class="seg-meta-nums">
@@ -342,15 +364,12 @@ export async function renderAvanceSeguidoresColaborador(supabase, companyId, act
             <span class="seg-meta-objetivo">${fmt(m.goal_total)} seguidores</span>
           </div>
           <div class="seg-pbar">
-            <div class="seg-pbar-fill ${colorTotal.fill}" style="width:${m.pct_total ?? 0}%"></div>
+            <div class="seg-pbar-fill ${aT.logrado ? 'fill-green' : colorTotal.fill}" style="width:${aT.ancho}%"></div>
           </div>
-          <div class="seg-meta-footer">
-            <span class="seg-meta-resta">Faltan ${fmt(faltanTotal)} seguidores</span>
-            <span class="seg-meta-chip ${colorTotal.pct}">${m.pct_total ?? 0}%</span>
-          </div>
+          <div class="seg-meta-footer">${pie(aT, 'seguidores')}</div>
         </div>` : ''}
 
-        ${m.goal_gain ? `
+        ${aG ? `
         <div class="seg-meta-bloque">
           <div class="seg-meta-bloque-label">Ganancia en el periodo</div>
           <div class="seg-meta-nums">
@@ -359,12 +378,9 @@ export async function renderAvanceSeguidoresColaborador(supabase, companyId, act
             <span class="seg-meta-objetivo">+${fmt(m.goal_gain)} nuevos</span>
           </div>
           <div class="seg-pbar">
-            <div class="seg-pbar-fill fill-blue" style="width:${m.pct_gain ?? 0}%"></div>
+            <div class="seg-pbar-fill ${aG.logrado ? 'fill-green' : 'fill-blue'}" style="width:${aG.ancho}%"></div>
           </div>
-          <div class="seg-meta-footer">
-            <span class="seg-meta-resta">Faltan +${fmt(faltanGain)} más</span>
-            <span class="seg-meta-chip pct-blue">${m.pct_gain ?? 0}%</span>
-          </div>
+          <div class="seg-meta-footer">${pie(aG, 'más')}</div>
         </div>` : ''}
         ${ritmoHtml(m)}
       </div>`;
