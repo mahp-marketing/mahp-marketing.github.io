@@ -10,6 +10,13 @@
 
 ---
 
+## 2026-12-21 — Producto: transferencias en «No contestados» y barra de pestañas
+
+Sin cambios de base de datos ni funciones. Solo `js/shared/socialHub.js` y `assets/styles.css`.
+
+- **Transferencias en «⏳ No contestados».** Cuando la IA contesta con el mensaje de transferencia, la conversación queda pausada para una persona (`ai_paused`). Ahora aparece en «No contestados» con la etiqueta naranja «🙋 Transferida» mientras ninguna persona haya escrito después. Sale de la lista cuando alguien del equipo contesta o cuando se marca como resuelta, porque el trigger de v31 limpia la pausa. El contador de la pestaña usa la misma regla.
+- **Barra para deslizar las pestañas.** Cuando Facebook, Instagram y No contestados no caben en la columna, aparece una barra delgada para deslizarlas. La pestaña elegida se desplaza hasta quedar visible.
+
 ## 2026-12-21 — Producto: rediseño de experiencia
 
 Sin cambios de base de datos, rutas ni permisos. Cálculos con pruebas en `tests/unit/rediseno.test.mjs`.

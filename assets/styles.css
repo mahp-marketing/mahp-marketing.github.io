@@ -2198,9 +2198,23 @@ a.volver-link:hover { color: #fff; background: rgba(255,255,255,.08); }
 .hub-tabs {
   display: flex;
   border-bottom: 0.5px solid var(--border);
+  /* Las tres pestañas no caben en la columna: barra para deslizarlas. */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: #C4B5FD transparent;
+  scroll-snap-type: x proximity;
+  padding-bottom: 2px;
 }
+.hub-tabs::-webkit-scrollbar { height: 6px; }
+.hub-tabs::-webkit-scrollbar-thumb { background: #C4B5FD; border-radius: 6px; }
+.hub-tabs::-webkit-scrollbar-thumb:hover { background: #7C3AED; }
+.hub-tabs::-webkit-scrollbar-track { background: transparent; }
 .hub-tab {
-  flex: 1;
+  flex: 1 0 auto;
+  width: auto;
+  white-space: nowrap;
+  scroll-snap-align: start;
   padding: .5rem;
   text-align: center;
   font-size: 11px;
@@ -2298,6 +2312,7 @@ a.volver-link:hover { color: #fff; background: rgba(255,255,255,.08); }
 .badge-resuelto { background: #dcfce7; color: #166534; }
 .badge-oport    { background: #F5F3FF; color: #5B21B6; }
 .badge-urgente  { background: #fee2e2; color: #dc2626; }
+.badge-transferida { background: #FFEDD5; color: #C2410C; font-weight: 600; }
 
 .conv-unread {
   width: 18px; height: 18px;

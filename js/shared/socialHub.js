@@ -143,6 +143,7 @@ function conversacionCardHtml(conv, companyId) {
         <div class="conv-ultimo ${claseUltimo(conv, ultimo)}">${ultimo ? s(truncar(textoVistaPrevia(ultimo), 60)) : 'Sin mensajes'}</div>
         <div class="conv-badges">
           <span class="conv-badge badge-${claseEstado}">${textoEstado}</span>
+          ${esperaPersona(conv, ultimo) ? '<span class="conv-badge badge-transferida" title="La IA envió el mensaje de transferencia: falta que conteste una persona">🙋 Transferida</span>' : ''}
           ${conv.ia_urgencia === 'alta' ? '<span class="conv-badge badge-urgente">Urgente</span>' : ''}
           ${conv.ia_oportunidad != null ? `<span class="conv-badge badge-oport">⭐ ${conv.ia_oportunidad}</span>` : ''}
         </div>
@@ -376,12 +377,21 @@ function recargarListaPronto(supabase, companyId) {
 
 // «No contestados» (Facebook + Instagram): el último mensaje es del cliente,
 // aunque la conversación esté marcada como resuelta (PO 2026-12-13). Si
-// respondió la IA o el equipo, ya cuenta como contestada.
+// respondió el equipo, ya cuenta como contestada. Si la IA contestó con el
+// mensaje de transferencia (ai_paused) y ninguna persona ha escrito
+// después, también sigue aquí, marcada como «Transferida» (PO 2026-12-21).
 const NO_CONTESTADOS = 'no_contestados';
-function sinContestar(conv) {
+function ultimoMensaje(conv) {
   let ultimo = null;
   for (const m of conv.messages ?? []) if (!ultimo || Date.parse(m.sent_at) > Date.parse(ultimo.sent_at)) ultimo = m;
-  return ultimo?.direction === 'inbound';
+  return ultimo;
+}
+function esperaPersona(conv, ultimo = ultimoMensaje(conv)) {
+  return !!conv.ai_paused && ultimo?.direction === 'outbound' && ultimo?.sender_type === 'ia';
+}
+function sinContestar(conv) {
+  const ultimo = ultimoMensaje(conv);
+  return ultimo?.direction === 'inbound' || esperaPersona(conv, ultimo);
 }
 
 // ── Lista de conversaciones ───────────────────────────────────────
@@ -418,7 +428,7 @@ async function cargarConversaciones(supabase, companyId, canal) {
   lista.innerHTML = (convs.length
     ? convs.map(c => conversacionCardHtml(c, companyId)).join('')
     : todas
-      ? `<div class="hub-empty"><div style="font-size:28px;">✅</div><p>¡Todo contestado!</p><span class="empty-ayuda">Aquí aparecen las conversaciones de Facebook e Instagram cuyo último mensaje es del cliente y nadie ha respondido${_verAntiguas ? '' : ` (últimos ${DIAS_VISIBLES} días)`}.</span></div>`
+      ? `<div class="hub-empty"><div style="font-size:28px;">✅</div><p>¡Todo contestado!</p><span class="empty-ayuda">Aquí aparecen las conversaciones de Facebook e Instagram cuyo último mensaje es del cliente, o en las que la IA mandó el mensaje de transferencia, y ninguna persona ha respondido${_verAntiguas ? '' : ` (últimos ${DIAS_VISIBLES} días)`}.</span></div>`
       : `<div class="hub-empty"><p>${ocultas && !_verAntiguas ? `Sin conversaciones en los últimos ${DIAS_VISIBLES} días.` : 'No hay conversaciones todavía.'}</p><span class="empty-ayuda">Cuando alguien escriba a tu página de Facebook o a tu cuenta de Instagram, la conversación aparecerá aquí con una respuesta sugerida por la IA.</span></div>`)
     + botonAntiguas;
 
@@ -455,7 +465,7 @@ async function actualizarBadgeNoContestados(supabase, companyId, yaContado = nul
   let n = yaContado;
   if (n === null || _verAntiguas) {
     const { data } = await supabase.from('conversations')
-      .select('id, status, messages(direction, sent_at)')
+      .select('id, status, ai_paused, messages(direction, sent_at, sender_type)')
       .eq('company_id', companyId)
       .gte('last_message_at', limiteAntiguas());
     n = (data ?? []).filter(sinContestar).length;
@@ -692,7 +702,10 @@ window.filtrarConversaciones = function (texto) {
 window.cambiarCanalHub = function (canal, companyId) {
   document.querySelectorAll('.hub-tab').forEach(btn => btn.classList.remove('activo'));
   const btn = [...document.querySelectorAll('.hub-tab')].find(b => b.getAttribute('onclick')?.includes(`'${canal}'`));
-  if (btn) btn.classList.add('activo');
+  if (btn) {
+    btn.classList.add('activo');
+    btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+  }
   cargarConversaciones(window._supabaseHub, companyId, canal);
 };
 
@@ -1083,7 +1096,7 @@ export async function renderSocialHub(supabase, companyId, perfil, idContenedor)
             📸 Instagram
             <span id="badge-ig-${companyId}" class="hub-badge">0</span>
           </button>
-          <button class="hub-tab" onclick="window.cambiarCanalHub('no_contestados','${companyId}')" title="Facebook e Instagram: el último mensaje es del cliente y nadie ha respondido">
+          <button class="hub-tab" onclick="window.cambiarCanalHub('no_contestados','${companyId}')" title="Facebook e Instagram: el último mensaje es del cliente, o la IA mandó el mensaje de transferencia, y ninguna persona ha respondido">
             ⏳ No contestados
             <span id="badge-nc-${companyId}" class="hub-badge">0</span>
           </button>
