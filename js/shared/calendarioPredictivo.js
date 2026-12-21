@@ -16,6 +16,8 @@ const est = {
   horizonte: null, inicio: null, sondeo: null, ocupado: false,
 };
 const decide = () => ['company_admin', 'director', 'super_admin'].includes(est.rol);
+// Agregar al calendario: también el colaborador (PO 2026-12-20); generar, cambiar, descartar y asignar siguen siendo de admin y director.
+const agrega = () => decide() || est.rol === 'collaborator';
 const HORIZONTES = [[7, 'Semana'], [15, 'Quincena'], [30, 'Mes']];
 const CONF_ICONO = { muy_alta: '🟢 Muy alta', alta: '🟡 Alta', media: '🟠 Media', experimental: '🔴 Experimental' };
 const OBJETIVO = {
@@ -90,7 +92,7 @@ function pintar() {
   est.el.innerHTML = `
     <div class="cal-pred">
       <p class="mi-tile-nota">Un plan de publicaciones con fechas, horario, objetivo y guion. Cada semana incluye un pequeño experimento para aprender qué le funciona a tu audiencia.</p>
-      ${decide() ? controles() : '<p class="mi-tile-nota">Solo el administrador o el director pueden generar el calendario.</p>'}
+      ${decide() ? controles() : '<p class="mi-tile-nota">El administrador o el director generan el calendario. Tú puedes agregar las publicaciones que vayas a hacer: quedan a tu nombre.</p>'}
       ${cuerpo()}
     </div>`;
 }
@@ -138,7 +140,8 @@ function cuerpo() {
     <ol class="cal-pred-dias">
       ${[...porFecha.entries()].map(([f, xs]) => `<li class="cal-pred-dia"><div class="cal-pred-fecha">${fechaLarga(f)}</div><div class="cal-pred-piezas">${xs.map(pieza).join('')}</div></li>`).join('')}
     </ol>
-    ${decide() && nuevas.length ? `<div class="cal-pred-pie">
+    ${agrega() && nuevas.length ? `<div class="cal-pred-pie">
+      <label class="cal-pred-sel-todas"><input type="checkbox" data-sel-todas${est.seleccion.size === nuevas.length ? ' checked' : ''}> Seleccionar todas</label>
       <span class="mi-tile-nota">${est.seleccion.size} de ${nuevas.length} seleccionadas</span>
       <button type="button" class="btn-auto cal-pred-sec" data-accion="aceptar-sel" ${est.seleccion.size && !est.ocupado ? '' : 'disabled'}>📅 Agregar seleccionadas</button>
       <button type="button" class="btn-auto" data-accion="aceptar-todo" ${est.ocupado ? 'disabled' : ''}>📅 Agregar todas (${nuevas.length})</button>
@@ -156,9 +159,10 @@ function pieza(i) {
   const estado = i.status === 'publicar' ? '<span class="badge badge-green">✓ En el calendario</span>'
     : i.status === 'descartada' ? '<span class="badge">Descartada</span>' : '';
   const editable = decide() && i.status === 'nueva';
+  const agregable = agrega() && i.status === 'nueva';
   return `<article class="cal-pred-pieza${i.status !== 'nueva' ? ' decidida' : ''}" data-id="${i.id}">
     <div class="cal-pred-pieza-cab">
-      ${editable ? `<input type="checkbox" data-sel="${i.id}" aria-label="Seleccionar ${s(i.title)}"${est.seleccion.has(i.id) ? ' checked' : ''}>` : ''}
+      ${agregable ? `<label class="cal-pred-sel${est.seleccion.has(i.id) ? ' marcada' : ''}" title="Seleccionar para agregar varias a la vez"><input type="checkbox" data-sel="${i.id}" aria-label="Seleccionar ${s(i.title)}"${est.seleccion.has(i.id) ? ' checked' : ''}><span>Seleccionar</span></label>` : ''}
       <div class="pred-fila-titulo">
         <strong>${i.exploracion ? '🧪 ' : ''}${s(i.title)}</strong>
         <span class="pred-etiquetas">
@@ -174,8 +178,8 @@ function pieza(i) {
     ${i.resumen ? `<p class="mi-tile-nota">${s(i.resumen)}</p>` : ''}
     <div class="pred-acciones">
       <button type="button" class="pred-link" data-accion="ver" data-id="${i.id}" aria-expanded="${abierta}">${abierta ? 'Ocultar' : 'Ver guion y por qué'}</button>
-      ${editable ? `<button type="button" class="cs-btn-pri" data-accion="aceptar-una" data-id="${i.id}">📅 Agregar al calendario</button>
-        <button type="button" class="pred-link" data-accion="otra" data-id="${i.id}">↻ Otra idea</button>
+      ${agregable ? `<button type="button" class="cs-btn-pri" data-accion="aceptar-una" data-id="${i.id}">📅 Agregar al calendario</button>` : ''}
+      ${editable ? `<button type="button" class="pred-link" data-accion="otra" data-id="${i.id}">↻ Otra idea</button>
         <button type="button" class="pred-link" data-accion="descartar" data-id="${i.id}">Descartar</button>
         <label class="cal-pred-asignar">Responsable
           <select data-asignar="${i.id}"><option value="">Sin asignar</option>${est.equipo.map(c => `<option value="${s(c.id)}"${est.asignacion[i.id] === c.id ? ' selected' : ''}>${s(c.full_name || 'Colaborador')}</option>`).join('')}</select>
@@ -210,7 +214,11 @@ async function guardarAjuste(campo, valor) {
 
 async function cambio(e) {
   const t = e.target;
-  if (t.dataset.sel) {
+  if (t.hasAttribute('data-sel-todas')) {
+    const nuevas = est.ideas.filter(i => i.status === 'nueva').map(i => i.id);
+    est.seleccion = t.checked ? new Set(nuevas) : new Set();
+    pintar();
+  } else if (t.dataset.sel) {
     const id = Number(t.dataset.sel);
     t.checked ? est.seleccion.add(id) : est.seleccion.delete(id);
     pintar();

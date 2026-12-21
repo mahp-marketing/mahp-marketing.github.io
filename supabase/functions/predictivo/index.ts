@@ -27,7 +27,8 @@
 //                     guardadas sin revisar (una sola vez; v66).
 //       - 'calendario' { horizon_days: 7|15|30, start_date? } → encola un
 //                     calendario predictivo (admin o director; v54).
-//       - 'aceptar'   { idea_ids[], asignaciones? } → actividades en lote.
+//       - 'aceptar'   { idea_ids[], asignaciones? } → actividades en lote. También el
+//         colaborador (PO 2026-12-20): lo que agrega queda asignado a él.
 //       - 'regenerar_dia' { idea_id } → otra idea para ese día (sin IA).
 //       - 'confirmar_publicacion' { idea_id, media_id | null } → la persona
 //                     confirma qué publicación cumplió la idea, o que no se
@@ -1153,7 +1154,9 @@ Deno.serve(async (req) => {
       return json({ ok: true, run_id: runId });
     }
     if (body.action === 'aceptar') {
-      if (!decide) return json({ error: 'Solo el administrador o el director pueden aceptar piezas.' }, 403);
+      // Colaborador (PO 2026-12-20): puede agregar; queda como responsable y no asigna a otros.
+      const colaborador = rol === 'collaborator';
+      if (!decide && !colaborador) return json({ error: 'No tienes permiso para agregar publicaciones al calendario.' }, 403);
       const ids = (Array.isArray(body.idea_ids) ? body.idea_ids : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, 62);
       if (!ids.length) return json({ error: 'No elegiste piezas.' }, 400);
       const asign: Record<string, string> = body.asignaciones && typeof body.asignaciones === 'object' ? body.asignaciones : {};
@@ -1164,7 +1167,7 @@ Deno.serve(async (req) => {
       const creadas: number[] = [];
       for (const idea of ideas ?? []) {
         const quien = asign[String(idea.id)];
-        creadas.push(await crearActividad(svc, companyId, idea, idea.fecha, quien && permitidas.has(quien) ? quien : null, user.id));
+        creadas.push(await crearActividad(svc, companyId, idea, idea.fecha, colaborador ? user.id : quien && permitidas.has(quien) ? quien : null, user.id));
       }
       return json({ ok: true, creadas: creadas.length });
     }

@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-12-20 — Producto: calendario predictivo para colaboradores y cuadro «Seleccionar»
+
+- Los colaboradores ven el 🔮 Calendario predictivo en su pestaña Calendario y pueden «📅 Agregar al calendario» (una, las seleccionadas o todas). Lo que agregan queda asignado a ellos. Generar, «Otra idea», «Descartar» y elegir responsable siguen siendo del administrador y el director.
+- Cada publicación trae un cuadro «Seleccionar» visible y el pie suma «Seleccionar todas».
+- `predictivo`, acción `aceptar`: acepta el rol `collaborator` y fuerza `assigned_to` a ese usuario. Sin cambios de base de datos.
+
 ## 2026-12-18 — Producto: metas de seguidores logradas
 
 - Al llegar a una meta («Llegar a» o «Ganancia») se sigue viendo el avance: la barra se pone verde, el porcentaje sigue subiendo (p. ej. 135%) y aparece «✅ Meta lograda · +35% de más (70 seguidores)».

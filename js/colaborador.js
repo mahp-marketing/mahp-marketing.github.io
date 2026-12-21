@@ -9,6 +9,7 @@
     import { renderSeguimientoRespuestas } from './shared/respuestas.js';
     import { renderAsistenteIA } from './shared/asistenteIA.js';
     import { renderInspiracion } from './shared/inspiracion.js';
+    import { renderCalendarioPredictivo } from './shared/calendarioPredictivo.js';
     import { montarGuiasSecciones } from './shared/guiaSecciones.js';
 
     window.cerrarSesion = logout;
@@ -275,6 +276,8 @@
         }
       });
       calendar.render();
+      // Calendario predictivo (PO 2026-12-20): el colaborador agrega publicaciones; quedan a su nombre.
+      if (miPerfil.company_id) renderCalendarioPredictivo(supabaseClient, miPerfil.company_id, 'calendarioPredictivo', cargarTareas);
 
       // Social Hub: carga conversaciones + Realtime, así que se
       // inicializa solo la primera vez que se abre la pestaña.
