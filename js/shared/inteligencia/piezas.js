@@ -1,5 +1,5 @@
 // Piezas visuales de 🧠 Inteligencia (RFC-006, v77): insignias de evidencia,
-// barras, tarjeta de puntuación, sparkline y mapa de posicionamiento (SVG).
+// barras, tarjeta de puntuación, sparkline y mapa de posicionamiento (HTML).
 import { esc, fechaHora } from '../contenidoIA/comun.js';
 
 export const PREGUNTAS = [
@@ -60,19 +60,65 @@ export function sparkline(hist) {
     <small class="cx-mute">${pts.length} días: ${pts[0].score} → ${pts.at(-1).score}</small>`;
 }
 
-/** Mapa de posicionamiento (cualitativo) en SVG. */
-export function mapaSvg(mapa, propio = null) {
-  const W = 320, H = 260, m = 34;
-  const x = v => m + (v / 100) * (W - 2 * m), y = v => H - m - (v / 100) * (H - 2 * m);
-  const puntos = mapa.puntos.map(p => `
-    <circle cx="${x(p.x)}" cy="${y(p.y)}" r="${p.usuario === propio ? 7 : 5}" class="${p.usuario === propio ? 'propio' : ''}"></circle>
-    <text x="${x(p.x) + 8}" y="${y(p.y) + 4}">@${esc(p.usuario)}</text>`).join('');
-  return `<svg class="ig-mapa" viewBox="0 0 ${W} ${H}" role="img" aria-label="Mapa de posicionamiento">
-    <line x1="${m}" y1="${H / 2}" x2="${W - m}" y2="${H / 2}"/><line x1="${W / 2}" y1="${m}" x2="${W / 2}" y2="${H - m}"/>
-    <text x="${m}" y="${H - 8}" class="eje">${esc(mapa.eje_x.bajo || '')}</text>
-    <text x="${W - m}" y="${H - 8}" class="eje" text-anchor="end">${esc(mapa.eje_x.alto || '')}</text>
-    <text x="${W / 2}" y="${H - 8}" class="eje" text-anchor="middle">${esc(mapa.eje_x.nombre)}</text>
-    <text x="8" y="${m - 12}" class="eje">${esc(mapa.eje_y.nombre)}: ${esc(mapa.eje_y.alto || '')} ↑</text>
-    <text x="8" y="${H - m + 16}" class="eje">↓ ${esc(mapa.eje_y.bajo || '')}</text>
-    ${puntos}</svg>`;
+/** Dónde cae un valor 0–100 en un eje, en palabras: «Hacia Premium (fuerte)», «Al centro». */
+function enPalabras(v, eje) {
+  const lado = v >= 50 ? (eje.alto || 'Alto') : (eje.bajo || 'Bajo');
+  const d = Math.abs(v - 50);
+  if (d < 8) return 'Al centro';
+  return `Hacia ${lado} (${d >= 30 ? 'fuerte' : d >= 15 ? 'moderado' : 'ligero'})`;
+}
+
+/**
+ * Mapa de posicionamiento (cualitativo) en HTML: cuatro cuadrantes con nombre,
+ * ejes con sus extremos fuera del plano (no se enciman), etiquetas que se voltean
+ * cerca del borde derecho y se separan si dos cuentas quedan juntas, leyenda y
+ * una lectura en palabras de dónde quedó cada cuenta.
+ */
+export function mapaPosicionamiento(mapa, propio = null) {
+  const ex = mapa.eje_x ?? {}, ey = mapa.eje_y ?? {};
+  const pts = mapa.puntos.map(p => ({ ...p, x: Math.min(96, Math.max(4, p.x)), y: Math.min(94, Math.max(6, p.y)), dy: 0, mio: p.usuario === propio }));
+  // Separa etiquetas que quedarían encimadas (mismo lado y alturas parecidas).
+  const orden = [...pts].sort((a, b) => b.y - a.y);
+  orden.forEach((p, i) => {
+    for (const q of orden.slice(0, i)) {
+      const mismoLado = (p.x > 62) === (q.x > 62);
+      if (mismoLado && Math.abs(p.x - q.x) < 35 && Math.abs((p.y - p.dy) - (q.y - q.dy)) < 9) p.dy = p.y - (q.y - q.dy) + 9;
+    }
+  });
+  const yN = esc(ey.nombre || 'Eje vertical'), xN = esc(ex.nombre || 'Eje horizontal');
+  const yA = esc(ey.alto || 'Alto'), yB = esc(ey.bajo || 'Bajo'), xA = esc(ex.alto || 'Alto'), xB = esc(ex.bajo || 'Bajo');
+  // Cada cuadrante combina un extremo de cada eje, con el color de su eje.
+  const cuad = (cls, y, x) => `<div class="ig-mq ${cls}"><span><b class="ig-ey">${y}</b> + <b class="ig-ex">${x}</b></span></div>`;
+  const puntos = pts.map(p => `
+    <i class="ig-mp${p.mio ? ' mio' : ''}" style="left:${p.x}%;bottom:${p.y}%"></i>
+    <span class="ig-ml${p.mio ? ' mio' : ''}${p.x > 62 ? ' izq' : ''}" style="left:${p.x}%;bottom:${Math.max(2, p.y - p.dy)}%" title="@${esc(p.usuario)}">@${esc(p.usuario)}${p.mio ? ' (tú)' : ''}</span>`).join('');
+  const lectura = [...pts].sort((a, b) => b.mio - a.mio).map(p => `
+    <li${p.mio ? ' class="mio"' : ''}><i></i><b>@${esc(p.usuario)}</b>
+      <span><em class="ig-ey">${yN}:</em> ${esc(enPalabras(p.y, ey))}</span>
+      <span><em class="ig-ex">${xN}:</em> ${esc(enPalabras(p.x, ex))}</span></li>`).join('');
+  return `<div class="ig-mapa-que">
+      <p class="ig-mapa-que-t">¿Qué se evalúa?</p>
+      <div class="ig-ey"><span class="ig-eje-ico">↕</span><div><b>Eje vertical: ${yN}</b><small>Abajo = ${yB} · Arriba = ${yA}</small></div></div>
+      <div class="ig-ex"><span class="ig-eje-ico">↔</span><div><b>Eje horizontal: ${xN}</b><small>Izquierda = ${xB} · Derecha = ${xA}</small></div></div>
+    </div>
+    <div class="ig-mapa" role="img" aria-label="Mapa de posicionamiento: ${yN} (vertical) contra ${xN} (horizontal)">
+      <div class="ig-eje-v">
+        <span class="fin"><i>▲</i><span>${yA}</span></span>
+        <span class="tit">${yN}</span>
+        <span class="fin"><span>${yB}</span><i>▼</i></span>
+      </div>
+      <div class="ig-mapa-plano">
+        ${cuad('q1', yA, xB)}${cuad('q2', yA, xA)}${cuad('q3', yB, xB)}${cuad('q4', yB, xA)}
+        ${puntos}
+      </div>
+      <div></div>
+      <div class="ig-eje-h">
+        <span class="tit">${xN}</span>
+        <span class="fin">◀ ${xB}</span>
+        <span class="fin">${xA} ▶</span>
+      </div>
+    </div>
+    <div class="ig-mapa-ley"><span class="mio"><i></i>Tu negocio</span><span><i></i>Competencia</span></div>
+    <h4 class="ig-mapa-h">Cómo leerlo</h4>
+    <ul class="ig-mapa-lect">${lectura}</ul>`;
 }

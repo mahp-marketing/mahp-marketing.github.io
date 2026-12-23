@@ -6,7 +6,7 @@
 // Recibe el cliente de Supabase de la página (patrón de js/shared/).
 import { showToast } from '../../ui.js';
 import { ctx as cxCtx, esc, fechaHora, mdSeguro } from '../contenidoIA/comun.js';
-import { PREGUNTAS, SECCION, evidencia, barra, tarjetaScore, sparkline, mapaSvg } from './piezas.js';
+import { PREGUNTAS, SECCION, evidencia, barra, tarjetaScore, sparkline, mapaPosicionamiento } from './piezas.js';
 
 let sb = null, companyId = null, perfil = null, raiz = null, vista = 'asesor', tipoPlan = 'semanal', sondeo = null;
 
@@ -322,7 +322,7 @@ async function competencia(el) {
       </div>` : ''}
     ${inf ? `
       <div class="ig-grid2">
-        <div class="ig-card"><h3>🗺️ Mapa de posicionamiento</h3>${inf.mapa ? mapaSvg(inf.mapa, met.find(m => m.tipo === 'propia')?.usuario) + '<p class="cx-mute">Mapa cualitativo: Claude ubica cada cuenta según lo que comunica. No es una medición.</p>' : '<p class="cx-mute">Sin mapa.</p>'}</div>
+        <div class="ig-card"><h3>🗺️ Mapa de posicionamiento</h3>${inf.mapa ? mapaPosicionamiento(inf.mapa, met.find(m => m.tipo === 'propia')?.usuario) + '<p class="cx-mute">Mapa cualitativo: Claude ubica cada cuenta según lo que comunica. No es una medición.</p>' : '<p class="cx-mute">Sin mapa.</p>'}</div>
         <div class="ig-card"><h3>Resumen</h3><p>${esc(inf.resumen)}</p><p><b>Diferenciación:</b> ${esc(inf.diferenciacion)}</p><p><b>Posicionamiento comparativo:</b> ${esc(inf.posicionamiento)}</p></div>
       </div>
       <div class="ig-grid3">
