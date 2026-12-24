@@ -22,6 +22,18 @@
 - **Periodo de los mensajes** (Seguimiento de respuestas, v84). Los botones 7/30/90 días se cambian por la misma fila de periodo del contenido: hoy, ayer, 7/30/90 días, esta semana, este mes, mes pasado o fechas con hora, sin «todo el historial» porque el máximo es de 180 días. `message_response_timeseries` recibe ahora `p_desde` y `p_hasta`; se borra la firma de 4 parámetros. El periodo anterior es el de igual duración. Mientras v84 no esté aplicada, el panel calcula por días y lo avisa. La lógica de periodos se comparte en `js/shared/periodos.js`.
 - **Contenido de Instagram y Mejor contenido**: filtro de periodo (hoy, ayer, 7/30/90 días, semana, mes, mes pasado, todo, o fechas con hora), filtros combinables y ranking numerado #1, #2… al ordenar por reproducciones, alcance o interacciones.
 
+## 2026-12-23 — Producto: Fase 0 del Performance Intelligence Engine (preparada, sin aplicar)
+
+Aislamiento por empresa de las piezas de Meta y de sus etiquetas. Detalle, orden de aplicación y pruebas en `docs/RFC-008-PERFORMANCE-INTELLIGENCE-ENGINE.md`.
+
+- `supabase_schema_v82.sql` (paso A): agrega `UNIQUE (company_id, channel, media_id)` en `meta_content_insights` y `UNIQUE (company_id, source, channel, media_id)` en `content_features`, y conserva las claves globales. Antes verifica que no haya repetidos.
+- `supabase_schema_v83.sql` (paso B, después del despliegue): quita las claves globales y deja índices no únicos.
+- `supabase_schema_v82_revertir.sql` y `supabase_schema_v83_revertir.sql`: reversiones que no borran filas y se detienen si no es seguro revertir.
+- `meta-insights` y `predictivo` usan las claves por empresa y filtran por empresa al leer cifras previas, archivar historias y decidir qué falta etiquetar.
+- Ninguna migración cambia filas; RLS sin cambios.
+
+---
+
 ## 2026-12-21 — Producto: transferencias en «No contestados» y barra de pestañas
 
 Sin cambios de base de datos ni funciones. Solo `js/shared/socialHub.js` y `assets/styles.css`.

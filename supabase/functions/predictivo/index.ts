@@ -125,16 +125,18 @@ async function etiquetar(svc: SupabaseClient, inicio: number) {
   const desde = new Date(Date.now() - 120 * 86_400_000).toISOString();
   const [{ data: propias }, { data: hechas }, { data: ultimaRed }] = await Promise.all([
     svc.from('meta_content_insights').select('id, company_id, channel, media_id, media_type, caption').gte('published_at', desde),
-    svc.from('content_features').select('source, channel, media_id, formato, tema, gancho, cta, tiene_promo, tiene_precio, personas'),
+    svc.from('content_features').select('company_id, source, channel, media_id, formato, tema, gancho, cta, tiene_promo, tiene_precio, personas'),
     svc.from('inspiration_items').select('computed_on').order('computed_on', { ascending: false }).limit(1).maybeSingle(),
   ]);
-  const clave = (s: string, c: string, m: string) => `${s}|${c}|${m}`;
-  const ya = new Map((hechas ?? []).map((h: any) => [clave(h.source, h.channel, h.media_id), h]));
+  // v82: la clave incluye la empresa, igual que la restricción única de
+  // content_features. Una pieza etiquetada para otra empresa no cuenta.
+  const clave = (e: number, s: string, c: string, m: string) => `${e}|${s}|${c}|${m}`;
+  const ya = new Map((hechas ?? []).map((h: any) => [clave(h.company_id, h.source, h.channel, h.media_id), h]));
   let etiquetadas = 0, copiadas = 0, lotes = 0;
   const resultado = () => ({ etiquetadas, copiadas, lotes });
 
   // 1. Propias, por empresa (cada empresa paga las suyas).
-  const pendientes = (propias ?? []).filter((p: any) => !ya.has(clave('propia', p.channel, p.media_id)));
+  const pendientes = (propias ?? []).filter((p: any) => !ya.has(clave(p.company_id, 'propia', p.channel, p.media_id)));
   const porEmpresa = new Map<number, any[]>();
   for (const p of pendientes) porEmpresa.set(p.company_id, [...(porEmpresa.get(p.company_id) ?? []), p]);
   for (const [companyId, piezas] of porEmpresa) {
@@ -152,9 +154,9 @@ async function etiquetar(svc: SupabaseClient, inicio: number) {
         company_id: companyId, source: 'propia', channel: p.channel, media_id: p.media_id, formato: formatoDe(p.media_type), ...feats.get(p.id)!,
       }));
       if (filas.length) {
-        await svc.from('content_features').upsert(filas, { onConflict: 'source,channel,media_id' });
+        await svc.from('content_features').upsert(filas, { onConflict: 'company_id,source,channel,media_id' });
         etiquetadas += filas.length;
-        for (const f of filas) ya.set(clave('propia', f.channel, f.media_id), f);
+        for (const f of filas) ya.set(clave(f.company_id, 'propia', f.channel, f.media_id), f);
       }
     }
   }
@@ -164,19 +166,19 @@ async function etiquetar(svc: SupabaseClient, inicio: number) {
   if (ultimaRed?.computed_on) {
     const { data: red } = await svc.from('inspiration_items').select('source_company, channel, media_id, media_type')
       .eq('computed_on', ultimaRed.computed_on).eq('period_days', 90);
-    const copias = (red ?? []).filter((r: any) => !ya.has(clave('red', r.channel, r.media_id)) && ya.has(clave('propia', r.channel, r.media_id)))
+    const copias = (red ?? []).filter((r: any) => !ya.has(clave(r.source_company, 'red', r.channel, r.media_id)) && ya.has(clave(r.source_company, 'propia', r.channel, r.media_id)))
       .map((r: any) => {
-        const p: any = ya.get(clave('propia', r.channel, r.media_id));
+        const p: any = ya.get(clave(r.source_company, 'propia', r.channel, r.media_id));
         return { company_id: r.source_company, source: 'red', channel: r.channel, media_id: r.media_id, formato: formatoDe(r.media_type),
           tema: p.tema, gancho: p.gancho, cta: p.cta, tiene_promo: p.tiene_promo, tiene_precio: p.tiene_precio, personas: p.personas };
       });
-    if (copias.length) { await svc.from('content_features').upsert(copias, { onConflict: 'source,channel,media_id' }); copiadas = copias.length; }
+    if (copias.length) { await svc.from('content_features').upsert(copias, { onConflict: 'company_id,source,channel,media_id' }); copiadas = copias.length; }
   }
 
   // 3. Tendencias externas (texto ya traducido si existe).
   const { data: tendencias } = await svc.from('external_trends').select('id, company_id, platform, external_id, title, title_es')
     .is('hidden_at', null).not('title', 'is', null);
-  const pendT = (tendencias ?? []).filter((t: any) => !ya.has(clave('externa', t.platform, t.external_id)));
+  const pendT = (tendencias ?? []).filter((t: any) => !ya.has(clave(t.company_id, 'externa', t.platform, t.external_id)));
   const porEmpresaT = new Map<number, any[]>();
   for (const t of pendT) porEmpresaT.set(t.company_id, [...(porEmpresaT.get(t.company_id) ?? []), t]);
   for (const [companyId, ts] of porEmpresaT) {
@@ -194,7 +196,7 @@ async function etiquetar(svc: SupabaseClient, inicio: number) {
         company_id: companyId, source: 'externa', channel: t.platform, media_id: t.external_id,
         formato: t.platform === 'youtube' ? 'video' : null, ...feats.get(t.id)!,
       }));
-      if (filas.length) { await svc.from('content_features').upsert(filas, { onConflict: 'source,channel,media_id' }); etiquetadas += filas.length; }
+      if (filas.length) { await svc.from('content_features').upsert(filas, { onConflict: 'company_id,source,channel,media_id' }); etiquetadas += filas.length; }
     }
   }
   return resultado();

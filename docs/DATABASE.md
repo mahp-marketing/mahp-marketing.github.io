@@ -186,7 +186,7 @@ Una fila por empresa: `mode` (`manual` / `asistido` / `automatico`; las existent
 
 `calendar_events`: fechas nacionales (`scope = 'nacional'`, visibles para todos) y locales (`scope = 'ciudad'`, obligan `city`, `state` y `source_url`; visibles para empresas de esa ciudad). `status` `confirmado` / `por_confirmar`. Escribe solo la función. `company_event_hidden (company_id, event_id)`: eventos que la empresa ocultó; escriben admin y director.
 
-`content_features`: etiquetas (formato, tema, gancho, CTA, promo, precio, personas) por pieza; `source` `propia` / `red` / `externa`. La empresa no lee las filas `red`. `trend_snapshots (trend_id, taken_on)`: foto diaria de cada tendencia externa.
+`content_features`: etiquetas (formato, tema, gancho, CTA, promo, precio, personas) por pieza; `source` `propia` / `red` / `externa`. Desde v82, única por `(company_id, source, channel, media_id)`; `meta_content_insights`, por `(company_id, channel, media_id)`. Las claves globales anteriores (`(source, channel, media_id)` y `(channel, media_id)`) se quitan en v83 y quedan como índices no únicos. Ver RFC-008. La empresa no lee las filas `red`. `trend_snapshots (trend_id, taken_on)`: foto diaria de cada tendencia externa.
 
 `predictive_runs` (una por empresa y día: estado, pesos, componentes sin datos, `summary` con emergentes, alertas y score medio del top 5, costo) y `predictive_ideas` (rango, título, formato, red, subscores, score, confianza, probabilidades, razones, detalle, estado `nueva` / `descartada` / `publicar` / `publicada`, `activity_id`). Lectura: la empresa. Escritura: solo la Edge Function `predictivo`. `predictive_outcomes` y `predictive_model_params`: reservadas para la fase 2 (aprendizaje).
 

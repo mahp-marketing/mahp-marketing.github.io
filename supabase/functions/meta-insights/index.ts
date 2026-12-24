@@ -184,7 +184,7 @@ async function contenidoFacebook(ctx: Contexto) {
     return { ...base, metrics, metrics_updated_at: new Date().toISOString() };
   }));
   if (filas.length) {
-    const { error } = await ctx.service.from('meta_content_insights').upsert(filas, { onConflict: 'channel,media_id' });
+    const { error } = await ctx.service.from('meta_content_insights').upsert(filas, { onConflict: 'company_id,channel,media_id' });
     if (error) ctx.errores.push(`guardar contenido facebook: ${error.message}`);
     else await guardarFotos(ctx, filas);
   }
@@ -377,7 +377,7 @@ async function contenidoInstagram(ctx: Contexto, soloHistorias = false) {
     return { ...base, metrics, metrics_updated_at: new Date().toISOString(), metrics_final: false };
   }));
   if (filas.length) {
-    const { error } = await ctx.service.from('meta_content_insights').upsert(filas, { onConflict: 'channel,media_id' });
+    const { error } = await ctx.service.from('meta_content_insights').upsert(filas, { onConflict: 'company_id,channel,media_id' });
     if (error) ctx.errores.push(`guardar contenido instagram: ${error.message}`);
     else {
       await guardarFotos(ctx, filas);
@@ -392,7 +392,7 @@ async function cifrasPrevias(ctx: Contexto, ids: string[]) {
   for (let i = 0; i < ids.length; i += 200) {
     const { data } = await ctx.service.from('meta_content_insights')
       .select('media_id, metrics, metrics_updated_at, metrics_final')
-      .eq('channel', ctx.channel).in('media_id', ids.slice(i, i + 200));
+      .eq('company_id', ctx.companyId).eq('channel', ctx.channel).in('media_id', ids.slice(i, i + 200));
     for (const r of data ?? []) mapa.set(r.media_id, r);
   }
   return mapa;
@@ -467,7 +467,7 @@ const MAX_IMAGEN = 5 * 1024 * 1024;
 async function archivarHistorias(ctx: Contexto, historias: any[]) {
   if (!historias.length) return;
   const { data: yaGuardadas } = await ctx.service.from('meta_content_insights')
-    .select('media_id').eq('channel', 'instagram').in('media_id', historias.map((h) => h.media_id))
+    .select('media_id').eq('company_id', ctx.companyId).eq('channel', 'instagram').in('media_id', historias.map((h) => h.media_id))
     .not('archived_path', 'is', null);
   const listas = new Set((yaGuardadas ?? []).map((r: any) => r.media_id));
   for (const h of historias) {
@@ -482,7 +482,7 @@ async function archivarHistorias(ctx: Contexto, historias: any[]) {
       const { error } = await ctx.service.storage.from('historias').upload(ruta, bytes, { contentType: tipo, upsert: true });
       if (error) throw new Error(error.message);
       await ctx.service.from('meta_content_insights').update({ archived_path: ruta })
-        .eq('channel', 'instagram').eq('media_id', h.media_id);
+        .eq('company_id', ctx.companyId).eq('channel', 'instagram').eq('media_id', h.media_id);
     } catch (e) { ctx.errores.push(`archivar historia ${h.media_id}: ${(e as Error).message}`); }
   }
 }
