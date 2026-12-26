@@ -22,7 +22,7 @@
 - **Periodo de los mensajes** (Seguimiento de respuestas, v84). Los botones 7/30/90 días se cambian por la misma fila de periodo del contenido: hoy, ayer, 7/30/90 días, esta semana, este mes, mes pasado o fechas con hora, sin «todo el historial» porque el máximo es de 180 días. `message_response_timeseries` recibe ahora `p_desde` y `p_hasta`; se borra la firma de 4 parámetros. El periodo anterior es el de igual duración. Mientras v84 no esté aplicada, el panel calcula por días y lo avisa. La lógica de periodos se comparte en `js/shared/periodos.js`.
 - **Contenido de Instagram y Mejor contenido**: filtro de periodo (hoy, ayer, 7/30/90 días, semana, mes, mes pasado, todo, o fechas con hora), filtros combinables y ranking numerado #1, #2… al ordenar por reproducciones, alcance o interacciones.
 
-## 2026-12-23 — Producto: Fase 0 del Performance Intelligence Engine (preparada, sin aplicar)
+## 2026-12-23 — Producto: Fase 0 del Performance Intelligence Engine (v82 aplicada el 2026-12-26; funciones y v83 pendientes)
 
 Aislamiento por empresa de las piezas de Meta y de sus etiquetas. Detalle, orden de aplicación y pruebas en `docs/RFC-008-PERFORMANCE-INTELLIGENCE-ENGINE.md`.
 

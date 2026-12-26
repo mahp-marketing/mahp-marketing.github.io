@@ -1,6 +1,6 @@
 # RFC-008 — Performance Intelligence Engine (aprendizaje del rendimiento de contenido)
 
-> Fecha: 2026-12-23. Estado: **Fase 0 preparada en local (v82, v83 y sus reversiones), sin aplicar ni desplegar.** Fases 1 a 6 diseñadas, sin construir.
+> Fecha: 2026-12-23. Estado: **Fase 0: v82 aplicada en producción el 2026-12-26 a las 22:10 UTC (con autorización del PO). Funciones sin desplegar; v83 sin aplicar.** Fases 1 a 6 diseñadas, sin construir.
 > Pedido del PO: que MAHP aprenda del rendimiento histórico de historias, publicaciones y Reels de cada empresa para detectar patrones y recomendar contenido, sin inventar datos y sin afirmar causalidad.
 
 ---
@@ -74,7 +74,20 @@ Reversión: antes de v83, volver a desplegar la versión anterior de las funcion
 
 Revisión de tipos (`deno check`) de ambas funciones: sin errores.
 
-### 3.5 Consulta de producción propuesta (pendiente de autorización)
+### 3.5 Registro de aplicación
+
+| Fecha (UTC) | Paso | Resultado |
+|---|---|---|
+| 2026-12-23 | Consulta de solo lectura `fase0_conteos.sql` | 0 repetidos con las claves nuevas, 0 piezas o etiquetas en varias empresas, 0 piezas de páginas ajenas |
+| 2026-12-26 22:10 | Conteos previos, misma consulta | Empresa 1: 177 piezas; empresa 2: 163. Repetidos y compartidos en 0 |
+| 2026-12-26 22:10 | **v82 aplicada** (archivo del commit `af669d6`, SHA-256 `c4d242e1…427c44`) | Sin errores. Cada tabla con su clave global y su clave por empresa |
+| 2026-12-26 22:11 | Conteos posteriores y verificación de RLS y permisos (solo lectura) | Piezas y etiquetas por empresa idénticas a las previas; RLS activo con las mismas políticas; `authenticated` solo lectura, `service_role` escritura |
+| — | Despliegue de `meta-insights` y `predictivo` | Pendiente de autorización |
+| — | v83 | Pendiente (después del despliegue y 1–2 días de corridas sin errores) |
+
+Observación previa a v82, sin cambios: el rol `anon` tiene permiso SELECT sobre `meta_content_insights` (v29 solo le quitó insert, update y delete), pero RLS no tiene política para `anon`, así que no ve filas. `content_features` no da ningún permiso a `anon`.
+
+### 3.6 Consulta de producción usada
 
 Solo lectura; devuelve conteos por `company_id`, sin textos, cifras, imágenes ni enlaces. El SQL exacto se entrega al PO antes de ejecutarlo.
 
