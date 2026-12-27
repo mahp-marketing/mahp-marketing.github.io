@@ -15,6 +15,7 @@
 import { sHtml as s } from '../ui.js';
 import { insights, metricas, NIVELES, pct, textoMinutos } from './respuestasCalculo.js';
 import { aInstante, filaPeriodo, prellenarRango, rangoPeriodo, textoRango } from './periodos.js';
+import { cargarTransferencias, clicTransferencias, seccionTransferencias, tarjetaTransferencias } from './transferenciasIA.js';
 
 // Periodo (v84): mismas opciones que las listas de contenido, sin "todo el
 // historial" (la base de datos calcula hasta 180 días).
@@ -37,6 +38,7 @@ export async function renderSeguimientoRespuestas(supabase, companyId, idCont) {
   if (!est.cont) return;
   if (!est.cont.dataset.enlazado) {
     est.cont.addEventListener('click', async e => {
+      if (await clicTransferencias(e, pintar)) return;   // v85: análisis de transferencias
       const b = e.target.closest('button[data-rs]');
       if (!b || est.cargando) return;
       const [campo, valor] = b.dataset.rs.split(':');
@@ -74,7 +76,11 @@ async function cargar() {
   if (diasPeriodo() <= 7 && est.gran === 'mes') est.gran = 'dia';
   const r = rangoPeriodo(est.periodo);
   const base = { p_company_id: Number(est.companyId), p_days: Math.min(180, diasPeriodo()), p_granularity: est.gran, p_channel: est.red === 'total' ? null : est.red };
-  let { data, error } = await est.supabase.rpc('message_response_timeseries', { ...base, p_desde: aInstante(r[0]), p_hasta: aInstante(r[1]) });
+  const [respuesta] = await Promise.all([
+    est.supabase.rpc('message_response_timeseries', { ...base, p_desde: aInstante(r[0]), p_hasta: aInstante(r[1]) }),
+    cargarTransferencias(est.supabase, est.companyId).catch(() => null),
+  ]);
+  let { data, error } = respuesta;
   // Antes de aplicar v84 la función no acepta fechas: se calcula por días.
   est.sinRango = false;
   if (error && /p_desde|PGRST202|function/i.test(`${error.code} ${error.message}`)) {
@@ -183,7 +189,9 @@ function pintar() {
            <div class="mi-tile-nota"><span style="color:#8b5cf6;">●</span> IA ${x.automatizacion ?? 0}% · <span style="color:#94a3b8;">●</span> equipo ${x.manual ?? 0}%</div>
            <div class="mi-tile-nota">Promedio IA ${s(textoMinutos(x.promedioIA))} · equipo ${s(textoMinutos(x.promedioEquipo))}</div>${tendencia(x.tendencia.automatizacion, ' pts', 'sube')}`)}
         ${tarjetaConversaciones(x)}
+        ${tarjetaTransferencias()}
       </div>
+      ${seccionTransferencias()}
 
       <div class="rs-graficas">
         ${grafica('Tiempo de primera respuesta', d.serie, [

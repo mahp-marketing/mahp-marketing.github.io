@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-12-27 — Producto: por qué transfiere la IA (v85)
+
+- **Análisis de transferencias** en Seguimiento de respuestas (`supabase_schema_v85.sql`, Edge Function `ia-transferencias`, `js/shared/transferenciasIA.js`). El botón «Analizar transferencias» toma la última semana de UNA empresa: los motivos de `audit_log` (`ai_escalada`) y la pregunta del cliente (`ai_responses.trigger_message_id`), sin nombres y con teléfonos, correos, enlaces y @usuarios tapados. Separa las fallas técnicas y le pide a Claude patrones y exactamente 3 soluciones. Se guarda en `ai_handoff_analyses`, con RLS por empresa.
+- **Elegir una solución** (`aplicar_solucion_transferencias`, solo el administrador) crea borradores en `knowledge_entries` con la pregunta que la empresa debe contestar; la IA solo usa lo publicado. También baja la confianza mínima si la solución lo pide, nunca por debajo de 0.60 ni más de 0.10 de una vez. Solo se puede elegir una solución por análisis. Administrador y director generan; máximo 3 análisis por empresa al día, con costo en el presupuesto de la empresa (`use_case` `transferencias`).
+- Decisiones del PO del 2026-12-27: borradores + ajustes; ambos generan y el admin aplica; semanal a pedido; motivo + pregunta del cliente.
+
 ## 2026-12-27 — Producto: conversaciones resueltas por la IA (v84) y filtros de contenido
 
 - **Conversaciones resueltas por la IA** (Seguimiento de respuestas, `supabase_schema_v84.sql`). Tarjeta nueva «💬 Conversaciones resueltas por IA»: cuántas resolvió la IA sola de las conversaciones recibidas, con su %, barra IA contra el resto, transferidas y comparación con el periodo anterior. Definición elegida por el PO: la IA contestó al menos una vez, nadie del equipo respondió y la IA no transfirió. Las transferencias se leen de `audit_log` (`ai_escalada`), porque `ai_paused` se borra al resolver. v84 agrega un índice en `audit_log (company_id, action, created_at)`. Mientras v84 no esté aplicada, la tarjeta muestra solo las conversaciones recibidas.
