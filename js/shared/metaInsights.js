@@ -13,6 +13,7 @@
 //   * El % compara contra el periodo anterior de igual duración, y solo
 //     si ese periodo tiene datos casi completos.
 import { sHtml as s, showToast } from '../ui.js';
+import { ahoraLocal, fechaHoraLarga, filaPeriodo, minutoLocal, prellenarRango, rangoPeriodo, textoRango } from './periodos.js';
 import { crearContexto, fraseObservada, queProbar, resultadoDestacado } from './contextoMetricas.js';
 import { ayuda } from './ayuda.js';
 
@@ -362,7 +363,7 @@ function vistasDe(p) {
 
 function mejorContenido(canales) {
   const f = estado.mejor;
-  const rango = rangoTabla(f);
+  const rango = rangoPeriodo(f);
   const candidatas = estado.contenido.filter(p => canales.includes(p.channel) && p.media_type !== 'STORY');
   if (!candidatas.length) return '';
   const lista = candidatas
@@ -424,57 +425,6 @@ const ORDENES_TABLA = {
 // Órdenes que son un ranking (se numeran #1, #2…); los de fecha no.
 const RANKING_TABLA = { vistas: 'reproducciones', alcance: 'alcance', interacciones: 'interacciones' };
 
-// Filtro de periodo de la tabla: por días, por fechas de calendario o
-// entre dos fechas con hora (hora de Aguascalientes, igual que el resto
-// del panel). Los rangos son 'AAAA-MM-DDTHH:MM', inclusivos al minuto.
-const PERIODOS_TABLA = {
-  hoy: 'Hoy', ayer: 'Ayer', d7: 'Últimos 7 días', d30: 'Últimos 30 días', d90: 'Últimos 90 días',
-  semana: 'Esta semana', mes: 'Este mes', mes_pasado: 'Mes pasado', todo: 'Todo el historial guardado', rango: 'Elegir fechas y horas…',
-};
-const minutoLocal = fecha => new Date(Date.parse(fecha) - 6 * 3600e3).toISOString().slice(0, 16);
-const ahoraLocal = () => minutoLocal(new Date().toISOString());
-const fechaLarga = d => new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-const fechaHoraLarga = m => `${fechaLarga(m)}, ${m.slice(11, 16)}`;
-const dias = (a, b) => [`${a}T00:00`, `${b}T23:59`];
-
-/** Rango [desde, hasta] del periodo elegido; null = sin límite. */
-function rangoTabla(t) {
-  const hoy = hoyLocal();
-  const mes = hoy.slice(0, 8) + '01';
-  switch (t.periodo) {
-    case 'hoy': return dias(hoy, hoy);
-    case 'ayer': { const a = sumarDias(hoy, -1); return dias(a, a); }
-    case 'd7': return dias(sumarDias(hoy, -6), hoy);
-    case 'd30': return dias(sumarDias(hoy, -29), hoy);
-    case 'd90': return dias(sumarDias(hoy, -89), hoy);
-    case 'semana': { const dow = (new Date(`${hoy}T00:00:00Z`).getUTCDay() + 6) % 7; return dias(sumarDias(hoy, -dow), hoy); }
-    case 'mes': return dias(mes, hoy);
-    case 'mes_pasado': { const fin = sumarDias(mes, -1); return dias(fin.slice(0, 8) + '01', fin); }
-    case 'rango': {
-      const [a, b] = [t.desde || '0000-01-01T00:00', t.hasta || ahoraLocal()];
-      return a <= b ? [a, b] : [b, a];
-    }
-    default: return null;
-  }
-}
-
-/** Al pasar a "Elegir fechas y horas", arranca con el periodo que estaba elegido (sin pasar de ahora). */
-function prellenarRango(t, anterior) {
-  if (t.desde && t.hasta) return;
-  const r = rangoTabla({ periodo: anterior === 'todo' || anterior === 'rango' ? 'd30' : anterior });
-  const ahora = ahoraLocal();
-  t.desde ||= r[0];
-  t.hasta ||= r[1] > ahora ? ahora : r[1];
-}
-
-function textoRango(t, r) {
-  if (!r) return 'en todo el historial guardado';
-  if (t.periodo === 'rango') {
-    return r[0].startsWith('0000') ? `hasta el ${fechaHoraLarga(r[1])}` : `del ${fechaHoraLarga(r[0])} al ${fechaHoraLarga(r[1])}`;
-  }
-  return r[0].slice(0, 10) === r[1].slice(0, 10) ? `del ${fechaLarga(r[0])}` : `del ${fechaLarga(r[0])} al ${fechaLarga(r[1])}`;
-}
-
 /** ¿Se publicó dentro del rango? (null = sin límite). */
 function enRango(p, rango) {
   if (!p.published_at) return false;
@@ -486,21 +436,9 @@ function enRango(p, rango) {
 // Periodo por defecto de cada filtro ("Quitar filtro" vuelve a él).
 const PERIODO_INICIAL = { tabla: 'd30', mejor: 'todo' };
 
-/** Fila "📅 Periodo" (lista de periodos + fecha y hora en "Elegir fechas y horas"). */
+/** Fila "📅 Periodo" de la tabla o de Mejor contenido. */
 function filtroPeriodo(clave, f) {
-  return `
-      <div class="mi-filtros mi-periodo">
-        <label class="mi-periodo-sel">📅 Periodo
-          <select data-periodo="${clave}" aria-label="Periodo de publicación">
-            ${Object.entries(PERIODOS_TABLA).map(([k, txt]) => `<option value="${k}" ${f.periodo === k ? 'selected' : ''}>${txt}</option>`).join('')}
-          </select>
-        </label>
-        ${f.periodo === 'rango' ? `
-          <label>Desde <input type="datetime-local" data-periodo-fecha="${clave}" data-campo="desde" value="${s(f.desde)}" max="${ahoraLocal()}"></label>
-          <label>Hasta <input type="datetime-local" data-periodo-fecha="${clave}" data-campo="hasta" value="${s(f.hasta)}" max="${ahoraLocal()}"></label>
-          <span class="mi-periodo-nota">Hora de Aguascalientes</span>` : ''}
-        ${f.periodo !== PERIODO_INICIAL[clave] ? `<button type="button" class="mi-periodo-quitar" data-periodo-reset="${clave}">Quitar filtro</button>` : ''}
-      </div>`;
+  return filaPeriodo({ clave, f, inicial: PERIODO_INICIAL[clave], etiqueta: 'Periodo' });
 }
 
 function interaccionesDe(p) {
@@ -532,7 +470,7 @@ function resumenHistorias(lista) {
 function tablaContenido(canales) {
   if (!canales.includes('instagram')) return '';
   const t = estado.tabla;
-  const rango = rangoTabla(t);
+  const rango = rangoPeriodo(t);
   const delPeriodo = estado.contenido.filter(p => p.channel === 'instagram' && enRango(p, rango));
   if (!estado.contenido.some(p => p.channel === 'instagram')) return '';
   const lista = delPeriodo.filter(TIPOS_TABLA[t.tipo][1])

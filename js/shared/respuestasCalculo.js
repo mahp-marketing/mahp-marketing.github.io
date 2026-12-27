@@ -54,6 +54,8 @@ export function metricas(d) {
   const automat = x => pct(x?.por_ia ?? 0, x?.respondidos ?? 0);
   const porMensaje = x => (x?.mensajes_entrantes ? Math.round((x.respuestas_ia / x.mensajes_entrantes) * 100) / 100 : 0);
   const porConv = x => (x?.conversaciones ? Math.round((x.respuestas_ia / x.conversaciones) * 100) / 100 : 0);
+  // v84: conversaciones resueltas por la IA sola (null si la base aún no lo calcula).
+  const pctResueltas = x => (x?.resueltas_ia == null ? null : pct(x.resueltas_ia, x.conversaciones));
   return {
     recibidos: a.recibidos, respondidos: a.respondidos,
     pctRespondido: pct(a.respondidos, a.recibidos), pctSinResponder: pct(a.recibidos - a.respondidos, a.recibidos),
@@ -61,11 +63,17 @@ export function metricas(d) {
     automatizacion: automat(a), manual: a.respondidos ? Math.round((100 - automat(a)) * 10) / 10 : null,
     iaPorMensaje: porMensaje(a), iaPorConversacion: porConv(a),
     promedioIA: a.promedio_ia_min, promedioEquipo: a.promedio_equipo_min,
+    conversaciones: a.conversaciones ?? 0,
+    resueltasIA: a.resueltas_ia ?? null, pctResueltasIA: pctResueltas(a),
+    transferidas: a.transferidas ?? null, atendidasEquipo: a.atendidas_equipo ?? null,
     tendencia: {
       promedio: cambio(a.promedio_min, p?.promedio_min),
       pctRespondido: p ? Math.round((pct(a.respondidos, a.recibidos) - pct(p.respondidos, p.recibidos)) * 10) / 10 : null,
       automatizacion: p?.respondidos ? Math.round((automat(a) - automat(p)) * 10) / 10 : null,
       iaPorMensaje: p?.mensajes_entrantes ? Math.round((porMensaje(a) - porMensaje(p)) * 100) / 100 : null,
+      conversaciones: cambio(a.conversaciones, p?.conversaciones),
+      pctResueltasIA: pctResueltas(a) != null && p?.conversaciones && pctResueltas(p) != null
+        ? Math.round((pctResueltas(a) - pctResueltas(p)) * 10) / 10 : null,
     },
     nivel: nivelRespuesta(a),
   };

@@ -2,7 +2,7 @@
 
 > Módulo de Social Hub (`empresa.html`, `directivo.html`, `colaborador.html` → pestaña Social Hub).
 > Inspirado en "Seguimiento de respuestas a mensajes" de Instagram.
-> Versiones: v43 (tarjeta inicial), v44 (excluir despedidas y conversaciones sin respuesta registrada), v45 (rendimiento), v46 (series de tiempo y panel completo).
+> Versiones: v43 (tarjeta inicial), v44 (excluir despedidas y conversaciones sin respuesta registrada), v45 (rendimiento), v46 (series de tiempo y panel completo), v84 (conversaciones resueltas por la IA).
 
 ## 1. Auditoría de fuentes de datos
 
@@ -39,6 +39,7 @@ Meta no expone por API su indicador de respuesta, así que MAHP calcula el suyo 
 | 2 | % respondidos | respondidos ÷ recibidos; % sin responder = 1 − eso; evolución por periodo |
 | 3 | Nivel | Bajo < 60% en < 1 h · Medio 60–75% · Bueno ≥ 75% en < 1 h · Alto ≥ 90% en < 10 min (decisión del PO, 2026-12-01). Muestra la regla del siguiente nivel y cuántas respuestas a tiempo faltaron. |
 | 4 | Respuestas de IA | respuestas de IA ÷ mensajes del cliente, y respuestas de IA ÷ conversaciones con mensajes del cliente (el PO pidió las dos) |
+| 6 | Conversaciones resueltas por IA (v84) | conversaciones con mensajes del cliente donde la IA contestó al menos una vez, nadie del equipo respondió y no hubo transferencia (`ai_escalada` en `audit_log`) ÷ conversaciones con mensajes del cliente. También devuelve `atendidas_equipo` y `transferidas` |
 | 5 | Automatización | respondidos por IA ÷ respondidos (el resto es manual); tendencia por periodo |
 | — | Insights | conversaciones pendientes por más de 24 h, cambio del promedio ≥ 10%, fin de semana contra entre semana (≥ 10 puntos), horas lentas, nivel de automatización, siguiente nivel, promedio inflado contra el tiempo típico |
 

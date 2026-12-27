@@ -3057,6 +3057,7 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #6D28D9); out
 .rs-siguiente { font-size: 13px; color: var(--text-primary); }
 .rs-kpis { margin-top: 12px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
 .rs-split { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--surface-2); margin: 6px 0 2px; }
+.rs-de { font-size: 15px; font-weight: 500; color: var(--slate-500); }
 .rs-graficas { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin-top: 14px; }
 .rs-grafica { border: 0.5px solid var(--border); border-radius: 10px; padding: 10px; background: var(--surface); }
 .rs-svg { width: 100%; height: auto; color: var(--text-muted); display: block; margin-top: 4px; }

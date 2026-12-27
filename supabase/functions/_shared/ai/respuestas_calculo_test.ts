@@ -46,6 +46,24 @@ Deno.test('Métricas: automatización y respuestas de IA por mensaje y por conve
   assertEquals(m.tendencia.automatizacion, 55);
 });
 
+Deno.test('Conversaciones recibidas y resueltas por la IA (v84)', () => {
+  const m = metricas({
+    actual: { ...r(50, 40, 30), conversaciones: 40, resueltas_ia: 22, atendidas_equipo: 15, transferidas: 3 },
+    anterior: { ...r(50, 30, 20), conversaciones: 32, resueltas_ia: 8, atendidas_equipo: 20, transferidas: 4 },
+  })!;
+  assertEquals(m.conversaciones, 40);
+  assertEquals(m.resueltasIA, 22);
+  assertEquals(m.pctResueltasIA, 55);
+  assertEquals(m.transferidas, 3);
+  assertEquals(m.tendencia.conversaciones, 25);
+  assertEquals(m.tendencia.pctResueltasIA, 30);   // 55% − 25%
+  // Sin v84 aplicada: no hay dato de resueltas, solo el total.
+  const viejo = metricas({ actual: { ...r(50, 40, 30), conversaciones: 40 } })!;
+  assertEquals(viejo.resueltasIA, null);
+  assertEquals(viejo.pctResueltasIA, null);
+  assertEquals(viejo.tendencia.pctResueltasIA, null);
+});
+
 Deno.test('Insights: pendientes de 24 h, aumento del tiempo y fines de semana', () => {
   const lista = insights({
     actual: { ...r(40, 20, 10), promedio_min: 30, mediana_min: 8, mensajes_entrantes: 60, respuestas_ia: 0, conversaciones: 30 },

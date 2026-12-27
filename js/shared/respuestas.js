@@ -10,11 +10,25 @@
 //   3. Nivel: Bajo / Medio / Bueno / Alto y qué falta para el siguiente.
 //   4. Respuestas de IA por mensaje recibido y por conversación.
 //   5. Automatización: % de respuestas de la IA vs. del equipo.
+//   6. Conversaciones recibidas y cuántas resolvió la IA sola (v84).
 //   + series por día / semana / mes e insights automáticos.
 import { sHtml as s } from '../ui.js';
 import { insights, metricas, NIVELES, pct, textoMinutos } from './respuestasCalculo.js';
+import { aInstante, filaPeriodo, prellenarRango, rangoPeriodo, textoRango } from './periodos.js';
 
-const est = { supabase: null, companyId: null, cont: null, dias: 30, red: 'total', gran: 'semana', datos: null, cargando: false };
+// Periodo (v84): mismas opciones que las listas de contenido, sin "todo el
+// historial" (la base de datos calcula hasta 180 días).
+const PERIODO_INICIAL = 'd30';
+const OPCIONES_PERIODO = ['hoy', 'ayer', 'd7', 'd30', 'd90', 'semana', 'mes', 'mes_pasado', 'rango'];
+const est = {
+  supabase: null, companyId: null, cont: null, red: 'total', gran: 'semana', datos: null, cargando: false,
+  periodo: { periodo: PERIODO_INICIAL, desde: '', hasta: '' }, sinRango: false,
+};
+/** Días que abarca el periodo elegido (para la granularidad y el cálculo anterior a v84). */
+function diasPeriodo() {
+  const r = rangoPeriodo(est.periodo);
+  return Math.max(1, Math.ceil((Date.parse(aInstante(r[1])) - Date.parse(aInstante(r[0]))) / 86400e3));
+}
 const REDES = { total: 'Todas', instagram: '📸 Instagram', facebook: '📘 Facebook' };
 const GRAN = { dia: 'Día', semana: 'Semana', mes: 'Mes' };
 
@@ -26,10 +40,25 @@ export async function renderSeguimientoRespuestas(supabase, companyId, idCont) {
       const b = e.target.closest('button[data-rs]');
       if (!b || est.cargando) return;
       const [campo, valor] = b.dataset.rs.split(':');
-      if (campo === 'dias') est.dias = Number(valor);
-      else est[campo] = valor;
-      // Con 7 días la vista por mes no aporta: se baja a día.
-      if (est.dias <= 7 && est.gran === 'mes') est.gran = 'dia';
+      est[campo] = valor;
+      await cargar();
+    });
+    // Periodo: lista, fechas con hora y "Quitar filtro".
+    est.cont.addEventListener('change', async e => {
+      if (est.cargando) return;
+      const f = est.periodo;
+      if (e.target.matches('select[data-rs-periodo]')) {
+        const anterior = f.periodo;
+        f.periodo = e.target.value;
+        if (f.periodo === 'rango') prellenarRango(f, anterior);
+      } else if (e.target.matches('input[data-rs-periodo-fecha]')) {
+        f[e.target.dataset.campo] = e.target.value;
+      } else return;
+      await cargar();
+    });
+    est.cont.addEventListener('click', async e => {
+      if (!e.target.closest('[data-rs-periodo-reset]') || est.cargando) return;
+      Object.assign(est.periodo, { periodo: PERIODO_INICIAL, desde: '', hasta: '' });
       await cargar();
     });
     est.cont.dataset.enlazado = '1';
@@ -41,9 +70,17 @@ async function cargar() {
   est.cargando = true;
   est.cont.querySelector('.rs-cuerpo')?.classList.add('rs-cargando');
   if (!est.datos) est.cont.innerHTML = '<div class="skeleton skeleton-line mid"></div><div class="skeleton skeleton-line"></div>';
-  const { data, error } = await est.supabase.rpc('message_response_timeseries', {
-    p_company_id: Number(est.companyId), p_days: est.dias, p_granularity: est.gran, p_channel: est.red === 'total' ? null : est.red,
-  });
+  // Con 7 días o menos la vista por mes no aporta: se baja a día.
+  if (diasPeriodo() <= 7 && est.gran === 'mes') est.gran = 'dia';
+  const r = rangoPeriodo(est.periodo);
+  const base = { p_company_id: Number(est.companyId), p_days: Math.min(180, diasPeriodo()), p_granularity: est.gran, p_channel: est.red === 'total' ? null : est.red };
+  let { data, error } = await est.supabase.rpc('message_response_timeseries', { ...base, p_desde: aInstante(r[0]), p_hasta: aInstante(r[1]) });
+  // Antes de aplicar v84 la función no acepta fechas: se calcula por días.
+  est.sinRango = false;
+  if (error && /p_desde|PGRST202|function/i.test(`${error.code} ${error.message}`)) {
+    ({ data, error } = await est.supabase.rpc('message_response_timeseries', base));
+    est.sinRango = !error;
+  }
   est.cargando = false;
   if (error) { est.cont.innerHTML = `${controles()}<p class="mi-vacio">No se pudo calcular: ${s(error.message)}</p>`; return; }
   est.datos = data;
@@ -58,9 +95,12 @@ function seg(campo, opciones, actual, etiqueta) {
 function controles() {
   return `<div class="mi-filtros rs-controles">
     ${seg('red', REDES, est.red, 'Red')}
-    ${seg('dias', { 7: '7 días', 30: '30 días', 90: '90 días' }, est.dias, 'Periodo')}
     ${seg('gran', GRAN, est.gran, 'Ver por')}
-  </div>`;
+  </div>
+  ${filaPeriodo({ clave: 'respuestas', f: est.periodo, inicial: PERIODO_INICIAL, attr: 'rs-periodo', opciones: OPCIONES_PERIODO, etiqueta: 'Periodo de los mensajes' })}
+  <p class="mi-rango rs-rango">${est.sinRango
+    ? `Mostrando los últimos ${Math.min(180, diasPeriodo())} días: las fechas y horas exactas se activan con el nuevo cálculo.`
+    : `Mensajes ${s(textoRango(est.periodo, rangoPeriodo(est.periodo)))} · se compara con el periodo anterior de la misma duración.`}</p>`;
 }
 
 // Flecha de tendencia. `bueno`: 'baja' si bajar es bueno (tiempo), 'sube' si subir es bueno.
@@ -82,11 +122,29 @@ function kpi(titulo, valor, extra = '') {
   return `<div class="mi-tile rs-kpi"><div class="mi-tile-titulo">${titulo}</div><div class="mi-tile-valor">${valor}</div>${extra}</div>`;
 }
 
+// Tarjeta "Conversaciones" (v84): recibidas y resueltas por la IA sola
+// (la IA contestó, nadie del equipo respondió y no transfirió).
+function tarjetaConversaciones(x) {
+  const total = x.conversaciones;
+  const conv = `${total.toLocaleString('es-MX')} ${total === 1 ? 'conversación recibida' : 'conversaciones recibidas'}`;
+  if (x.resueltasIA == null) {
+    return kpi('💬 Conversaciones recibidas', total.toLocaleString('es-MX'),
+      `<div class="mi-tile-nota">Las resueltas por la IA aparecerán aquí cuando se active el nuevo cálculo.</div>${tendencia(x.tendencia.conversaciones, '%', 'sube')}`);
+  }
+  const pctIA = x.pctResueltasIA ?? 0;
+  const resto = Math.max(0, total - x.resueltasIA);
+  return kpi('💬 Conversaciones resueltas por IA', `${x.resueltasIA.toLocaleString('es-MX')} <span class="rs-de">de ${total.toLocaleString('es-MX')}</span>`,
+    `<div class="rs-split" role="img" aria-label="Resueltas por IA ${pctIA}%, resto ${Math.round((100 - pctIA) * 10) / 10}%"><div style="width:${pctIA}%; background:#8b5cf6;"></div><div style="width:${100 - pctIA}%; background:#94a3b8;"></div></div>
+     <div class="mi-tile-nota"><span style="color:#8b5cf6;">●</span> IA sola ${pctIA}% · <span style="color:#94a3b8;">●</span> con equipo o transferidas ${resto.toLocaleString('es-MX')}</div>
+     <div class="mi-tile-nota">${conv}${x.transferidas ? ` · ${x.transferidas.toLocaleString('es-MX')} transferidas a una persona` : ''}</div>
+     ${tendencia(x.tendencia.pctResueltasIA, ' pts', 'sube')}`);
+}
+
 function pintar() {
   const d = est.datos;
   const x = metricas(d);
   if (!x || !x.recibidos) {
-    est.cont.innerHTML = `${controles()}<p class="mi-rango">Aún no hay mensajes de clientes en los últimos ${est.dias} días para calcular.</p>`;
+    est.cont.innerHTML = `${controles()}<p class="mi-rango">Aún no hay mensajes de clientes ${s(textoRango(est.periodo, rangoPeriodo(est.periodo)))} para calcular.</p>`;
     return;
   }
   const n = x.nivel;
@@ -124,6 +182,7 @@ function pintar() {
           `<div class="rs-split" role="img" aria-label="IA ${x.automatizacion ?? 0}%, equipo ${x.manual ?? 0}%"><div style="width:${x.automatizacion ?? 0}%; background:#8b5cf6;"></div><div style="width:${x.manual ?? 0}%; background:#94a3b8;"></div></div>
            <div class="mi-tile-nota"><span style="color:#8b5cf6;">●</span> IA ${x.automatizacion ?? 0}% · <span style="color:#94a3b8;">●</span> equipo ${x.manual ?? 0}%</div>
            <div class="mi-tile-nota">Promedio IA ${s(textoMinutos(x.promedioIA))} · equipo ${s(textoMinutos(x.promedioEquipo))}</div>${tendencia(x.tendencia.automatizacion, ' pts', 'sube')}`)}
+        ${tarjetaConversaciones(x)}
       </div>
 
       <div class="rs-graficas">
@@ -148,7 +207,7 @@ function pintar() {
         <h3>Insights y recomendaciones</h3>
         <div class="rs-insights">${lista.map(i => `<div class="rs-insight rs-${i.tipo}"><span aria-hidden="true">${ICONO[i.tipo]}</span><span>${s(i.texto)}</span></div>`).join('')}</div>
       </div>` : ''}
-      <p class="mi-tile-nota" style="margin-top:8px;">Calculado por MAHP con ${x.recibidos.toLocaleString('es-MX')} mensajes recibidos (últimos ${est.dias} días). Los mensajes seguidos del cliente cuentan como uno; no cuentan las despedidas sin contestar ("gracias", "ok"), las conversaciones sin ninguna respuesta registrada ni las promociones masivas. Puede variar un poco del indicador de Instagram.</p>
+      <p class="mi-tile-nota" style="margin-top:8px;">Calculado por MAHP con ${x.recibidos.toLocaleString('es-MX')} mensajes recibidos ${s(est.sinRango ? `en los últimos ${Math.min(180, diasPeriodo())} días` : textoRango(est.periodo, rangoPeriodo(est.periodo)))}. Los mensajes seguidos del cliente cuentan como uno; no cuentan las despedidas sin contestar ("gracias", "ok"), las conversaciones sin ninguna respuesta registrada ni las promociones masivas. Puede variar un poco del indicador de Instagram.</p>
     </div>`;
 }
 
@@ -172,7 +231,7 @@ function grafica(titulo, serie, lineas, formato, maxFijo = null) {
   };
   const ultimo = valores[0].filter(v => v != null).at(-1);
   return `<div class="rs-grafica">
-    <div class="mi-tile-titulo">${s(titulo)}${ultimo != null ? ` · <strong>${s(formato(ultimo))}</strong> el último ${s(GRAN[est.gran].toLowerCase())}` : ''}</div>
+    <div class="mi-tile-titulo">${s(titulo)}${ultimo != null ? ` · <strong>${s(formato(ultimo))}</strong> ${est.gran === 'semana' ? 'la última semana' : `el último ${s(GRAN[est.gran].toLowerCase())}`}` : ''}</div>
     <svg viewBox="0 0 ${W} ${H}" class="rs-svg" role="img" aria-label="${s(titulo)} por ${s(GRAN[est.gran].toLowerCase())}">
       ${[0, 0.5, 1].map(f => `<line x1="${izq}" x2="${W - der}" y1="${Y(max * f)}" y2="${Y(max * f)}" stroke="var(--border)" stroke-width="0.5"/>
         <text x="${izq - 4}" y="${Y(max * f) + 3}" text-anchor="end" font-size="9" fill="currentColor">${s(formato(max * f))}</text>`).join('')}

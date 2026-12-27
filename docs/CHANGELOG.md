@@ -10,6 +10,12 @@
 
 ---
 
+## 2026-12-27 — Producto: conversaciones resueltas por la IA (v84) y filtros de contenido
+
+- **Conversaciones resueltas por la IA** (Seguimiento de respuestas, `supabase_schema_v84.sql`). Tarjeta nueva «💬 Conversaciones resueltas por IA»: cuántas resolvió la IA sola de las conversaciones recibidas, con su %, barra IA contra el resto, transferidas y comparación con el periodo anterior. Definición elegida por el PO: la IA contestó al menos una vez, nadie del equipo respondió y la IA no transfirió. Las transferencias se leen de `audit_log` (`ai_escalada`), porque `ai_paused` se borra al resolver. v84 agrega un índice en `audit_log (company_id, action, created_at)`. Mientras v84 no esté aplicada, la tarjeta muestra solo las conversaciones recibidas.
+- **Periodo de los mensajes** (Seguimiento de respuestas, v84). Los botones 7/30/90 días se cambian por la misma fila de periodo del contenido: hoy, ayer, 7/30/90 días, esta semana, este mes, mes pasado o fechas con hora, sin «todo el historial» porque el máximo es de 180 días. `message_response_timeseries` recibe ahora `p_desde` y `p_hasta`; se borra la firma de 4 parámetros. El periodo anterior es el de igual duración. Mientras v84 no esté aplicada, el panel calcula por días y lo avisa. La lógica de periodos se comparte en `js/shared/periodos.js`.
+- **Contenido de Instagram y Mejor contenido**: filtro de periodo (hoy, ayer, 7/30/90 días, semana, mes, mes pasado, todo, o fechas con hora), filtros combinables y ranking numerado #1, #2… al ordenar por reproducciones, alcance o interacciones.
+
 ## 2026-12-21 — Producto: transferencias en «No contestados» y barra de pestañas
 
 Sin cambios de base de datos ni funciones. Solo `js/shared/socialHub.js` y `assets/styles.css`.
