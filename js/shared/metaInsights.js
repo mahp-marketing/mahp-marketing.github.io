@@ -51,6 +51,7 @@ const TIPOS_CONTENIDO = { REEL: 'Reels', REELS: 'Reels', FEED: 'Publicaciones', 
 const estado = {
   canal: 'ambos', dias: 30, datos: null, contenido: [], companyId: null, supabase: null, idCont: null,
   tabla: { tipo: 'todo', orden: 'recientes', abierta: false, periodo: 'd30', desde: '', hasta: '' }, vista: 'panel',
+  mejor: { periodo: 'todo', desde: '', hasta: '' },
 };
 
 // ── Utilidades ─────────────────────────────────────────────────
@@ -360,24 +361,29 @@ function vistasDe(p) {
 }
 
 function mejorContenido(canales) {
-  const lista = estado.contenido
-    .filter(p => canales.includes(p.channel) && p.media_type !== 'STORY')
+  const f = estado.mejor;
+  const rango = rangoTabla(f);
+  const candidatas = estado.contenido.filter(p => canales.includes(p.channel) && p.media_type !== 'STORY');
+  if (!candidatas.length) return '';
+  const lista = candidatas
+    .filter(p => enRango(p, rango))
     .map(p => ({ ...p, vistas: vistasDe(p) }))
     .sort((a, b) => b.vistas - a.vistas)
     .slice(0, 8);
-  if (!lista.length) return '';
   const ctx = crearContexto(estado.contenido);
-  const lider = resultadoDestacado(ctx, lista[0]);
+  const lider = lista.length ? resultadoDestacado(ctx, lista[0]) : null;
   return `
     <div class="mi-bloque">
-      <h3>Mejor contenido <span class="mi-sub">(publicaciones recientes de cada red)</span> ${ayuda('Mejor contenido', 'Ordenado por visualizaciones. La comparación usa el promedio de tus otras publicaciones de la misma red y formato de los últimos 90 días (mínimo 5). No cuenta las de menos de 48 horas.')}</h3>
+      <h3>Mejor contenido <span class="mi-sub">(las más vistas ${s(textoRango(f, rango))})</span> ${ayuda('Mejor contenido', 'Ordenado por visualizaciones. La comparación usa el promedio de tus otras publicaciones de la misma red y formato de los últimos 90 días (mínimo 5). No cuenta las de menos de 48 horas.')}</h3>
+      ${filtroPeriodo('mejor', f)}
       ${lider ? `<div class="ctx ctx-lider"><p class="ctx-obs ctx-${lider.nivel}"><span class="origen">Observado</span> Tu publicación más vista: <strong>${s(fraseObservada(lider))}</strong></p>
         <p class="ctx-sug"><span class="origen origen-sug">Para probar</span> ${s(queProbar(lider))}</p></div>` : ''}
-      <div class="mi-contenido">
+      ${lista.length ? `<div class="mi-contenido">
         ${lista.map(p => {
           const m = p.metrics ?? {};
           const inter = m.total_interactions ?? ((m.likes ?? 0) + (m.comments ?? 0) + (m.shares ?? 0) + (m.saved ?? 0));
-          const fecha = p.published_at ? new Date(p.published_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }) : '';
+          const fecha = !p.published_at ? '' : f.periodo === 'rango' ? fechaHoraLarga(minutoLocal(p.published_at))
+            : new Date(p.published_at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
           const r = resultadoDestacado(ctx, p);
           return `
             <a class="mi-post" href="${s(p.permalink ?? '#')}" target="_blank" rel="noopener noreferrer">
@@ -392,7 +398,7 @@ function mejorContenido(canales) {
               </div>
             </a>`;
         }).join('')}
-      </div>
+      </div>` : '<p class="mi-rango">No hay publicaciones en este periodo. Prueba con otro periodo o con «Todo el historial guardado».</p>'}
     </div>`;
 }
 
@@ -467,6 +473,34 @@ function textoRango(t, r) {
   return r[0].slice(0, 10) === r[1].slice(0, 10) ? `del ${fechaLarga(r[0])}` : `del ${fechaLarga(r[0])} al ${fechaLarga(r[1])}`;
 }
 
+/** ¿Se publicó dentro del rango? (null = sin límite). */
+function enRango(p, rango) {
+  if (!p.published_at) return false;
+  if (!rango) return true;
+  const m = minutoLocal(p.published_at);
+  return m >= rango[0] && m <= rango[1];
+}
+
+// Periodo por defecto de cada filtro ("Quitar filtro" vuelve a él).
+const PERIODO_INICIAL = { tabla: 'd30', mejor: 'todo' };
+
+/** Fila "📅 Periodo" (lista de periodos + fecha y hora en "Elegir fechas y horas"). */
+function filtroPeriodo(clave, f) {
+  return `
+      <div class="mi-filtros mi-periodo">
+        <label class="mi-periodo-sel">📅 Periodo
+          <select data-periodo="${clave}" aria-label="Periodo de publicación">
+            ${Object.entries(PERIODOS_TABLA).map(([k, txt]) => `<option value="${k}" ${f.periodo === k ? 'selected' : ''}>${txt}</option>`).join('')}
+          </select>
+        </label>
+        ${f.periodo === 'rango' ? `
+          <label>Desde <input type="datetime-local" data-periodo-fecha="${clave}" data-campo="desde" value="${s(f.desde)}" max="${ahoraLocal()}"></label>
+          <label>Hasta <input type="datetime-local" data-periodo-fecha="${clave}" data-campo="hasta" value="${s(f.hasta)}" max="${ahoraLocal()}"></label>
+          <span class="mi-periodo-nota">Hora de Aguascalientes</span>` : ''}
+        ${f.periodo !== PERIODO_INICIAL[clave] ? `<button type="button" class="mi-periodo-quitar" data-periodo-reset="${clave}">Quitar filtro</button>` : ''}
+      </div>`;
+}
+
 function interaccionesDe(p) {
   const m = p.metrics ?? {};
   return Number(m.total_interactions ?? ((m.likes ?? 0) + (m.comments ?? 0) + (m.shares ?? 0) + (m.saved ?? 0) + (m.replies ?? 0)));
@@ -497,12 +531,7 @@ function tablaContenido(canales) {
   if (!canales.includes('instagram')) return '';
   const t = estado.tabla;
   const rango = rangoTabla(t);
-  const delPeriodo = estado.contenido.filter(p => {
-    if (p.channel !== 'instagram' || !p.published_at) return false;
-    if (!rango) return true;
-    const m = minutoLocal(p.published_at);
-    return m >= rango[0] && m <= rango[1];
-  });
+  const delPeriodo = estado.contenido.filter(p => p.channel === 'instagram' && enRango(p, rango));
   if (!estado.contenido.some(p => p.channel === 'instagram')) return '';
   const lista = delPeriodo.filter(TIPOS_TABLA[t.tipo][1])
     .sort((a, b) => ORDENES_TABLA[t.orden][1](b) - ORDENES_TABLA[t.orden][1](a));
@@ -520,18 +549,7 @@ function tablaContenido(canales) {
           ${Object.entries(ORDENES_TABLA).map(([k, [txt]]) => `<button data-ctab-orden="${k}" aria-pressed="${t.orden === k}">${txt}</button>`).join('')}
         </div>
       </div>
-      <div class="mi-filtros mi-periodo">
-        <label class="mi-periodo-sel">📅 Periodo
-          <select data-ctab-periodo aria-label="Periodo de publicación">
-            ${Object.entries(PERIODOS_TABLA).map(([k, txt]) => `<option value="${k}" ${t.periodo === k ? 'selected' : ''}>${txt}</option>`).join('')}
-          </select>
-        </label>
-        ${t.periodo === 'rango' ? `
-          <label>Desde <input type="datetime-local" data-ctab-fecha="desde" value="${s(t.desde)}" max="${ahoraLocal()}"></label>
-          <label>Hasta <input type="datetime-local" data-ctab-fecha="hasta" value="${s(t.hasta)}" max="${ahoraLocal()}"></label>
-          <span class="mi-periodo-nota">Hora de Aguascalientes</span>` : ''}
-        ${t.periodo !== 'd30' ? '<button type="button" class="mi-periodo-quitar" data-ctab-periodo-reset>Quitar filtro</button>' : ''}
-      </div>
+      ${filtroPeriodo('tabla', t)}
       ${t.tipo === 'historias' && lista.length ? resumenHistorias(lista) : ''}
       ${lista.length ? `<div class="mi-ctab">${lista.map(p => {
         const m = p.metrics ?? {};
@@ -653,17 +671,19 @@ function pintar() {
     if (b.dataset.ctabOrden === 'todo') estado.tabla.periodo = 'todo';   // "Ver todo" sigue mostrando todo el historial
     pintar();
   }));
-  cont.querySelector('[data-ctab-periodo]')?.addEventListener('change', e => {
-    const anterior = estado.tabla.periodo;
-    estado.tabla.periodo = e.target.value;
-    if (e.target.value === 'rango') prellenarRango(estado.tabla, anterior);
+  // Filtros de periodo (tabla de contenido y Mejor contenido), cada uno con su estado.
+  cont.querySelectorAll('[data-periodo]').forEach(sel => sel.addEventListener('change', () => {
+    const f = estado[sel.dataset.periodo];
+    const anterior = f.periodo;
+    f.periodo = sel.value;
+    if (sel.value === 'rango') prellenarRango(f, anterior);
     pintar();
-  });
-  cont.querySelectorAll('[data-ctab-fecha]').forEach(i => i.addEventListener('change', () => { estado.tabla[i.dataset.ctabFecha] = i.value; pintar(); }));
-  cont.querySelector('[data-ctab-periodo-reset]')?.addEventListener('click', () => {
-    Object.assign(estado.tabla, { periodo: 'd30', desde: '', hasta: '' });
+  }));
+  cont.querySelectorAll('[data-periodo-fecha]').forEach(i => i.addEventListener('change', () => { estado[i.dataset.periodoFecha][i.dataset.campo] = i.value; pintar(); }));
+  cont.querySelectorAll('[data-periodo-reset]').forEach(b => b.addEventListener('click', () => {
+    Object.assign(estado[b.dataset.periodoReset], { periodo: PERIODO_INICIAL[b.dataset.periodoReset], desde: '', hasta: '' });
     pintar();
-  });
+  }));
   activarCruz(cont, datos, canales);
   cargarMiniaturas(cont);
 }
