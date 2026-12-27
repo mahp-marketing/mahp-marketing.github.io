@@ -417,10 +417,12 @@ const ORDENES_TABLA = {
   vistas: ['Reproducciones', p => vistasDe(p)],
   alcance: ['Alcance', p => Number(p.metrics?.reach ?? 0)],
   interacciones: ['Interacciones', p => interaccionesDe(p)],
-  // "Ver todo": todo el contenido guardado, sin el límite de días, con
-  // las tres cifras a la vez, de lo más reciente a lo más viejo.
+  // "Ver todo": las tres cifras a la vez, de lo más reciente a lo más
+  // viejo, dentro del periodo elegido (se combina con los demás filtros).
   todo: ['Ver todo', p => Date.parse(p.published_at ?? 0)],
 };
+// Órdenes que son un ranking (se numeran #1, #2…); los de fecha no.
+const RANKING_TABLA = { vistas: 'reproducciones', alcance: 'alcance', interacciones: 'interacciones' };
 
 // Filtro de periodo de la tabla: por días, por fechas de calendario o
 // entre dos fechas con hora (hora de Aguascalientes, igual que el resto
@@ -551,7 +553,8 @@ function tablaContenido(canales) {
       </div>
       ${filtroPeriodo('tabla', t)}
       ${t.tipo === 'historias' && lista.length ? resumenHistorias(lista) : ''}
-      ${lista.length ? `<div class="mi-ctab">${lista.map(p => {
+      ${lista.length && RANKING_TABLA[t.orden] ? `<p class="mi-ctab-ranking">🏅 Ranking de ${lista.length} ${lista.length === 1 ? 'pieza' : 'piezas'} por ${RANKING_TABLA[t.orden]}, de más a menos</p>` : ''}
+      ${lista.length ? `<div class="mi-ctab">${lista.map((p, i) => {
         const m = p.metrics ?? {};
         const historia = p.media_type === 'STORY';
         const tipo = historia ? 'Historia' : p.media_type === 'REELS' ? 'Reel' : p.media_type === 'CAROUSEL_ALBUM' ? 'Carrusel' : 'Publicación';
@@ -559,7 +562,7 @@ function tablaContenido(canales) {
           : t.orden === 'interacciones' ? [interaccionesDe(p), 'Interacciones'] : [vistasDe(p), 'Reproducciones'];
         return `
           <a class="mi-ctab-fila" href="${s((historia && p.archived_path ? p.thumbnail_url : p.permalink) ?? '#')}" target="_blank" rel="noopener noreferrer">
-            <div class="mi-post-img mi-ctab-img" data-src="${s(p.thumbnail_url ?? '')}"></div>
+            <div class="mi-post-img mi-ctab-img" data-src="${s(p.thumbnail_url ?? '')}">${RANKING_TABLA[t.orden] ? `<span class="mi-ctab-rank${i < 3 ? ' top' : ''}">#${i + 1}</span>` : ''}</div>
             <div class="mi-ctab-centro">
               <div class="mi-ctab-texto"><span class="mi-ctab-tipo">${tipo}</span> ${s((p.caption ?? '').slice(0, 70))} <span class="mi-ctab-hace" title="${s(fechaHoraLarga(minutoLocal(p.published_at)))}">${s(t.periodo === 'rango' ? fechaHoraLarga(minutoLocal(p.published_at)) : hace(p.published_at))}</span></div>
               <div class="mi-ctab-cifras">
@@ -668,7 +671,6 @@ function pintar() {
   cont.querySelectorAll('[data-ctab-tipo]').forEach(b => b.addEventListener('click', () => { estado.tabla.tipo = b.dataset.ctabTipo; pintar(); }));
   cont.querySelectorAll('[data-ctab-orden]').forEach(b => b.addEventListener('click', () => {
     estado.tabla.orden = b.dataset.ctabOrden;
-    if (b.dataset.ctabOrden === 'todo') estado.tabla.periodo = 'todo';   // "Ver todo" sigue mostrando todo el historial
     pintar();
   }));
   // Filtros de periodo (tabla de contenido y Mejor contenido), cada uno con su estado.

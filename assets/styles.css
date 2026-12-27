@@ -2607,6 +2607,10 @@ a.volver-link:hover { color: #fff; background: rgba(255,255,255,.08); }
 .mi-ctab-fila { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px; border-radius: 10px; text-decoration: none; color: inherit; border-bottom: 0.5px solid var(--border); }
 .mi-ctab-fila:hover { background: var(--surface-2); }
 .mi-ctab-img { width: 52px; height: 52px; aspect-ratio: auto; border-radius: 8px; overflow: hidden; }
+.mi-ctab-img { position: relative; }
+.mi-ctab-rank { position: absolute; top: 3px; left: 3px; z-index: 1; min-width: 22px; padding: 1px 5px; border-radius: 6px; background: rgba(15,23,42,.78); color: #fff; font-size: 11px; font-weight: 700; text-align: center; line-height: 16px; }
+.mi-ctab-rank.top { background: var(--indigo); }
+.mi-ctab-ranking { margin: 6px 0 2px; font-size: 13px; font-weight: 600; color: var(--slate-700); }
 .mi-ctab-texto { font-size: 13px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mi-ctab-tipo { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: var(--text-muted); margin-right: 4px; }
 .mi-ctab-hace { font-size: 12px; color: var(--text-muted); margin-left: 4px; }
