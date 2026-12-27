@@ -10,6 +10,11 @@ import { sHtml as s, showConfirm, showToast } from '../ui.js';
 import { fechaHoraLarga, minutoLocal } from './periodos.js';
 
 const t = { supabase: null, companyId: null, rol: null, analisis: null, generando: false, aplicando: false };
+
+// Sección contraída o abierta: se recuerda por empresa en este navegador.
+const claveContraido = () => `mahp.tr.contraido.${t.companyId}`;
+const contraido = () => { try { return localStorage.getItem(claveContraido()) === '1'; } catch { return false; } };
+function fijarContraido(v) { try { localStorage.setItem(claveContraido(), v ? '1' : '0'); } catch { /* sin almacenamiento */ } }
 const PUEDE_VER = ['company_admin', 'director', 'super_admin'];
 const PUEDE_APLICAR = ['company_admin', 'super_admin'];
 const CATEGORIAS = {
@@ -61,7 +66,7 @@ export function tarjetaTransferencias() {
       <div class="mi-tile-valor">${Number(a.total).toLocaleString('es-MX')} <span class="rs-de">transferencias</span></div>
       <div class="mi-tile-nota">${s(fechaDia(a.desde))} al ${s(fechaDia(a.hasta))}${a.por_categoria?.tecnica ? ` · ${a.por_categoria.tecnica} por fallas técnicas` : ''}</div>
       ${top.length ? `<ol class="tr-top">${top.map(p => `<li><span>${s(p.nombre)}</span><b>${p.transferencias}</b></li>`).join('')}</ol>` : '<div class="mi-tile-nota">Muy pocas transferencias para encontrar patrones. 🎉</div>'}
-      ${(r.soluciones ?? []).length ? `<a href="#tr-analisis" class="tr-ver">${a.aplicada_solucion != null ? '✅ Solución elegida · ver análisis ↓' : 'Ver las 3 soluciones ↓'}</a>` : ''}
+      ${(r.soluciones ?? []).length ? `<a href="#tr-analisis" class="tr-ver" data-tr-abrir>${a.aplicada_solucion != null ? '✅ Solución elegida · ver análisis ↓' : 'Ver las 3 soluciones ↓'}</a>` : ''}
       ${boton('Volver a analizar')}`;
   }
   return `<div class="mi-tile rs-kpi tr-tile"><div class="mi-tile-titulo">🔁 Por qué transfiere la IA</div>${cuerpo}</div>`;
@@ -112,8 +117,12 @@ export function seccionTransferencias() {
   }).join('');
 
   return `
-    <div class="tr-seccion" id="tr-analisis">
-      <h3>🔁 Análisis de transferencias · ${s(fechaDia(a.desde))} al ${s(fechaDia(a.hasta))}</h3>
+    <div class="tr-seccion${contraido() ? ' contraida' : ''}" id="tr-analisis">
+      <div class="tr-cab">
+        <h3>🔁 Análisis de transferencias · ${s(fechaDia(a.desde))} al ${s(fechaDia(a.hasta))}</h3>
+        <button type="button" class="tr-contraer" data-tr-contraer aria-expanded="${!contraido()}" aria-controls="tr-cuerpo">${contraido() ? 'Mostrar ▼' : 'Contraer ▲'}</button>
+      </div>
+      ${contraido() ? `<p class="mi-tile-nota tr-contraida-nota">${(r.patrones ?? []).length} patrones · 3 soluciones${aplicada != null ? ` · ✅ elegida la solución ${aplicada + 1}` : ''}</p>` : `<div id="tr-cuerpo">
       ${r.resumen ? `<p class="tr-resumen">${s(r.resumen)}</p>` : ''}
       <div class="tr-cats">${barras}</div>
       ${pc.tecnica ? `<p class="mi-tile-nota">🛠️ ${pc.tecnica} ${pc.tecnica === 1 ? 'fue una falla técnica' : 'fueron fallas técnicas'} (error del proveedor de IA, respuesta bloqueada o tope por hora): no dependen de la información del negocio y no entran en las soluciones.</p>` : ''}
@@ -123,6 +132,7 @@ export function seccionTransferencias() {
       <p class="mi-tile-nota">Los borradores no cambian nada hasta que alguien escribe la respuesta real y la publica: la IA nunca inventa datos del negocio.</p>
       <div class="tr-soluciones">${soluciones}</div>
       <p class="mi-tile-nota">Análisis hecho por Claude con los motivos de transferencia y las preguntas de los clientes de esta empresa, sin nombres y con teléfonos, correos y enlaces tapados.</p>
+      </div>`}
     </div>`;
 }
 
@@ -131,6 +141,19 @@ export function seccionTransferencias() {
  * `repintar` vuelve a dibujar el panel.
  */
 export async function clicTransferencias(e, repintar) {
+  if (e.target.closest('[data-tr-contraer]')) {
+    fijarContraido(!contraido());
+    repintar();
+    return true;
+  }
+  if (e.target.closest('[data-tr-abrir]') && contraido()) {
+    // "Ver las 3 soluciones" abre la sección si estaba contraída.
+    e.preventDefault();
+    fijarContraido(false);
+    repintar();
+    document.getElementById('tr-analisis')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return true;
+  }
   if (e.target.closest('[data-tr="analizar"]')) {
     if (t.generando) return true;
     t.generando = true;

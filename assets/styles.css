@@ -3069,6 +3069,13 @@ details > summary:focus-visible { outline: 2px solid var(--indigo, #6D28D9); out
 .tr-ver { display: inline-block; margin-top: 6px; font-size: 12px; color: var(--indigo-dark); }
 .tr-seccion { margin-top: 16px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .tr-seccion h3 { margin: 0 0 6px; font-size: 16px; }
+.tr-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.tr-cab h3 { margin: 0; }
+.tr-contraer { width: auto; margin: 0; padding: 6px 12px; font-size: 13px; font-weight: 600; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--indigo-dark); cursor: pointer; }
+.tr-contraer:hover { background: var(--indigo-light); }
+.tr-seccion.contraida { padding-bottom: 12px; }
+.tr-contraida-nota { margin: 4px 0 0; }
+#tr-cuerpo { margin-top: 6px; }
 .tr-resumen { margin: 0 0 10px; color: var(--slate-700); font-size: 14px; }
 .tr-sub { margin: 16px 0 6px; font-size: 14px; }
 .tr-cats { display: grid; gap: 5px; max-width: 640px; }
