@@ -82,7 +82,9 @@ Revisión de tipos (`deno check`) de ambas funciones: sin errores.
 | 2026-12-26 22:10 | Conteos previos, misma consulta | Empresa 1: 177 piezas; empresa 2: 163. Repetidos y compartidos en 0 |
 | 2026-12-26 22:10 | **v82 aplicada** (archivo del commit `af669d6`, SHA-256 `c4d242e1…427c44`) | Sin errores. Cada tabla con su clave global y su clave por empresa |
 | 2026-12-26 22:11 | Conteos posteriores y verificación de RLS y permisos (solo lectura) | Piezas y etiquetas por empresa idénticas a las previas; RLS activo con las mismas políticas; `authenticated` solo lectura, `service_role` escritura |
-| — | Despliegue de `meta-insights` y `predictivo` | Pendiente de autorización |
+| 2026-12-27 00:55 | **`meta-insights` desplegada** (versión 15, commit `bdcf250`, mismo código de funciones que `af669d6`) | Activa, sin verificación JWT como antes; el código descargado de producción es idéntico; sin credenciales responde 401 |
+| 2026-12-27 00:56 | **`predictivo` desplegada** (versión 16) | Activa; `index.ts` y sus 9 archivos compartidos idénticos a `af669d6`; sin credenciales responde 401 |
+| 2026-12-27 01:05 | Primera corrida de etiquetado tras el despliegue | HTTP 200, `etiquetadas: 197, copiadas: 26, lotes: 6`, igual que las corridas previas; 0 piezas o etiquetas en varias empresas; 0 piezas propias de 120 días sin etiqueta |
 | — | v83 | Pendiente (después del despliegue y 1–2 días de corridas sin errores) |
 
 Observación previa a v82, sin cambios: el rol `anon` tiene permiso SELECT sobre `meta_content_insights` (v29 solo le quitó insert, update y delete), pero RLS no tiene política para `anon`, así que no ve filas. `content_features` no da ningún permiso a `anon`.
@@ -134,6 +136,9 @@ Captura dirigida cada hora: solo las piezas que entran en una ventana. Las fotos
 | 6 | Medir si las recomendaciones aciertan | No |
 
 ## 8. Pendientes
+
+- **Etiquetado repetido cada hora (problema previo a la Fase 0).** `predictivo` lee las etiquetas existentes en una sola consulta y PostgREST devuelve como máximo 1000 filas; con 1259 etiquetas, unas 259 parecen faltar y se vuelven a etiquetar con Haiku cada hora (≈195 por corrida, 6 lotes, el máximo). Las filas se sobrescriben igual, sin daño a los datos, pero gasta IA y deja sin turno a 10 tendencias sin etiquetar. Corrección propuesta: leer por empresa o paginar. Fuera del alcance de la Fase 0.
+- **Primera sincronización real de `meta-insights` tras el despliegue**: historias a las 02:40 UTC y diaria a las 09:15 UTC del 2026-12-27; revisar sus respuestas.
 
 - Permiso de marketing para colaboradores: no existe; hay que decidir si es una casilla por persona o áreas.
 - Empresa 3 sin piezas: revisar sus permisos de Meta.
