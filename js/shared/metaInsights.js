@@ -50,7 +50,7 @@ const TIPOS_CONTENIDO = { REEL: 'Reels', REELS: 'Reels', FEED: 'Publicaciones', 
 
 const estado = {
   canal: 'ambos', dias: 30, datos: null, contenido: [], companyId: null, supabase: null, idCont: null,
-  tabla: { tipo: 'todo', orden: 'recientes', abierta: false }, vista: 'panel',
+  tabla: { tipo: 'todo', orden: 'recientes', abierta: false, periodo: 'd30', desde: '', hasta: '' }, vista: 'panel',
 };
 
 // ── Utilidades ─────────────────────────────────────────────────
@@ -416,6 +416,57 @@ const ORDENES_TABLA = {
   todo: ['Ver todo', p => Date.parse(p.published_at ?? 0)],
 };
 
+// Filtro de periodo de la tabla: por días, por fechas de calendario o
+// entre dos fechas con hora (hora de Aguascalientes, igual que el resto
+// del panel). Los rangos son 'AAAA-MM-DDTHH:MM', inclusivos al minuto.
+const PERIODOS_TABLA = {
+  hoy: 'Hoy', ayer: 'Ayer', d7: 'Últimos 7 días', d30: 'Últimos 30 días', d90: 'Últimos 90 días',
+  semana: 'Esta semana', mes: 'Este mes', mes_pasado: 'Mes pasado', todo: 'Todo el historial guardado', rango: 'Elegir fechas y horas…',
+};
+const minutoLocal = fecha => new Date(Date.parse(fecha) - 6 * 3600e3).toISOString().slice(0, 16);
+const ahoraLocal = () => minutoLocal(new Date().toISOString());
+const fechaLarga = d => new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const fechaHoraLarga = m => `${fechaLarga(m)}, ${m.slice(11, 16)}`;
+const dias = (a, b) => [`${a}T00:00`, `${b}T23:59`];
+
+/** Rango [desde, hasta] del periodo elegido; null = sin límite. */
+function rangoTabla(t) {
+  const hoy = hoyLocal();
+  const mes = hoy.slice(0, 8) + '01';
+  switch (t.periodo) {
+    case 'hoy': return dias(hoy, hoy);
+    case 'ayer': { const a = sumarDias(hoy, -1); return dias(a, a); }
+    case 'd7': return dias(sumarDias(hoy, -6), hoy);
+    case 'd30': return dias(sumarDias(hoy, -29), hoy);
+    case 'd90': return dias(sumarDias(hoy, -89), hoy);
+    case 'semana': { const dow = (new Date(`${hoy}T00:00:00Z`).getUTCDay() + 6) % 7; return dias(sumarDias(hoy, -dow), hoy); }
+    case 'mes': return dias(mes, hoy);
+    case 'mes_pasado': { const fin = sumarDias(mes, -1); return dias(fin.slice(0, 8) + '01', fin); }
+    case 'rango': {
+      const [a, b] = [t.desde || '0000-01-01T00:00', t.hasta || ahoraLocal()];
+      return a <= b ? [a, b] : [b, a];
+    }
+    default: return null;
+  }
+}
+
+/** Al pasar a "Elegir fechas y horas", arranca con el periodo que estaba elegido (sin pasar de ahora). */
+function prellenarRango(t, anterior) {
+  if (t.desde && t.hasta) return;
+  const r = rangoTabla({ periodo: anterior === 'todo' || anterior === 'rango' ? 'd30' : anterior });
+  const ahora = ahoraLocal();
+  t.desde ||= r[0];
+  t.hasta ||= r[1] > ahora ? ahora : r[1];
+}
+
+function textoRango(t, r) {
+  if (!r) return 'en todo el historial guardado';
+  if (t.periodo === 'rango') {
+    return r[0].startsWith('0000') ? `hasta el ${fechaHoraLarga(r[1])}` : `del ${fechaHoraLarga(r[0])} al ${fechaHoraLarga(r[1])}`;
+  }
+  return r[0].slice(0, 10) === r[1].slice(0, 10) ? `del ${fechaLarga(r[0])}` : `del ${fechaLarga(r[0])} al ${fechaLarga(r[1])}`;
+}
+
 function interaccionesDe(p) {
   const m = p.metrics ?? {};
   return Number(m.total_interactions ?? ((m.likes ?? 0) + (m.comments ?? 0) + (m.shares ?? 0) + (m.saved ?? 0) + (m.replies ?? 0)));
@@ -445,9 +496,13 @@ function resumenHistorias(lista) {
 function tablaContenido(canales) {
   if (!canales.includes('instagram')) return '';
   const t = estado.tabla;
-  const sinLimite = t.orden === 'todo';
-  const desde = sinLimite ? 0 : Date.now() - estado.dias * 86400000;
-  const delPeriodo = estado.contenido.filter(p => p.channel === 'instagram' && p.published_at && Date.parse(p.published_at) >= desde);
+  const rango = rangoTabla(t);
+  const delPeriodo = estado.contenido.filter(p => {
+    if (p.channel !== 'instagram' || !p.published_at) return false;
+    if (!rango) return true;
+    const m = minutoLocal(p.published_at);
+    return m >= rango[0] && m <= rango[1];
+  });
   if (!estado.contenido.some(p => p.channel === 'instagram')) return '';
   const lista = delPeriodo.filter(TIPOS_TABLA[t.tipo][1])
     .sort((a, b) => ORDENES_TABLA[t.orden][1](b) - ORDENES_TABLA[t.orden][1](a));
@@ -455,7 +510,7 @@ function tablaContenido(canales) {
 
   return `
     <details class="mi-bloque mi-tabla-cont" ${t.abierta ? 'open' : ''}>
-      <summary class="mi-tabla-sum"><h3 style="display:inline;">Contenido de Instagram <span class="mi-sub">(${delPeriodo.length} ${sinLimite ? 'en total, sin límite de días' : `en los últimos ${estado.dias} días`})</span></h3>
+      <summary class="mi-tabla-sum"><h3 style="display:inline;">Contenido de Instagram <span class="mi-sub">(${delPeriodo.length} ${s(textoRango(t, rango))})</span></h3>
         <button type="button" class="btn-auto mi-maestro" id="mi-maestro">🏆 Contenido maestro</button></summary>
       <div class="mi-filtros" style="margin-top:8px;">
         <div class="mi-seg-ctrl" role="group" aria-label="Tipo de contenido">
@@ -464,6 +519,18 @@ function tablaContenido(canales) {
         <div class="mi-seg-ctrl" role="group" aria-label="Ordenar por">
           ${Object.entries(ORDENES_TABLA).map(([k, [txt]]) => `<button data-ctab-orden="${k}" aria-pressed="${t.orden === k}">${txt}</button>`).join('')}
         </div>
+      </div>
+      <div class="mi-filtros mi-periodo">
+        <label class="mi-periodo-sel">📅 Periodo
+          <select data-ctab-periodo aria-label="Periodo de publicación">
+            ${Object.entries(PERIODOS_TABLA).map(([k, txt]) => `<option value="${k}" ${t.periodo === k ? 'selected' : ''}>${txt}</option>`).join('')}
+          </select>
+        </label>
+        ${t.periodo === 'rango' ? `
+          <label>Desde <input type="datetime-local" data-ctab-fecha="desde" value="${s(t.desde)}" max="${ahoraLocal()}"></label>
+          <label>Hasta <input type="datetime-local" data-ctab-fecha="hasta" value="${s(t.hasta)}" max="${ahoraLocal()}"></label>
+          <span class="mi-periodo-nota">Hora de Aguascalientes</span>` : ''}
+        ${t.periodo !== 'd30' ? '<button type="button" class="mi-periodo-quitar" data-ctab-periodo-reset>Quitar filtro</button>' : ''}
       </div>
       ${t.tipo === 'historias' && lista.length ? resumenHistorias(lista) : ''}
       ${lista.length ? `<div class="mi-ctab">${lista.map(p => {
@@ -476,7 +543,7 @@ function tablaContenido(canales) {
           <a class="mi-ctab-fila" href="${s((historia && p.archived_path ? p.thumbnail_url : p.permalink) ?? '#')}" target="_blank" rel="noopener noreferrer">
             <div class="mi-post-img mi-ctab-img" data-src="${s(p.thumbnail_url ?? '')}"></div>
             <div class="mi-ctab-centro">
-              <div class="mi-ctab-texto"><span class="mi-ctab-tipo">${tipo}</span> ${s((p.caption ?? '').slice(0, 70))} <span class="mi-ctab-hace">${s(hace(p.published_at))}</span></div>
+              <div class="mi-ctab-texto"><span class="mi-ctab-tipo">${tipo}</span> ${s((p.caption ?? '').slice(0, 70))} <span class="mi-ctab-hace" title="${s(fechaHoraLarga(minutoLocal(p.published_at)))}">${s(t.periodo === 'rango' ? fechaHoraLarga(minutoLocal(p.published_at)) : hace(p.published_at))}</span></div>
               <div class="mi-ctab-cifras">
                 ${historia ? '' : cifra('♡', 'Me gusta', m.likes)}
                 ${historia ? '' : cifra('💬', 'Comentarios', m.comments)}
@@ -489,7 +556,7 @@ function tablaContenido(canales) {
                   .map(([v, txt]) => `<div class="mi-ctab-valor"><strong>${fmtCorto(v)}</strong><span>${txt}</span></div>`).join('')}</div>`
               : `<div class="mi-ctab-valor"><strong>${fmtCorto(valor[0])}</strong><span>${valor[1]}</span></div>`}
           </a>`;
-      }).join('')}</div>` : '<p class="mi-rango">No hay contenido de este tipo en el periodo.</p>'}
+      }).join('')}</div>` : '<p class="mi-rango">No hay contenido de este tipo en este periodo. Prueba con otro periodo o con «Todo el historial guardado».</p>'}
       <p class="mi-tile-nota" style="margin-top:6px;">Archivo de historias: MAHP revisa cada 2 horas, guarda una copia de la imagen y actualiza sus cifras mientras está publicada (24 h); después queda con la última cifra. En una historia, el clic abre la copia guardada. Fuente: Meta.</p>
     </details>`;
 }
@@ -581,7 +648,22 @@ function pintar() {
     cont.scrollIntoView({ block: 'start' });
   });
   cont.querySelectorAll('[data-ctab-tipo]').forEach(b => b.addEventListener('click', () => { estado.tabla.tipo = b.dataset.ctabTipo; pintar(); }));
-  cont.querySelectorAll('[data-ctab-orden]').forEach(b => b.addEventListener('click', () => { estado.tabla.orden = b.dataset.ctabOrden; pintar(); }));
+  cont.querySelectorAll('[data-ctab-orden]').forEach(b => b.addEventListener('click', () => {
+    estado.tabla.orden = b.dataset.ctabOrden;
+    if (b.dataset.ctabOrden === 'todo') estado.tabla.periodo = 'todo';   // "Ver todo" sigue mostrando todo el historial
+    pintar();
+  }));
+  cont.querySelector('[data-ctab-periodo]')?.addEventListener('change', e => {
+    const anterior = estado.tabla.periodo;
+    estado.tabla.periodo = e.target.value;
+    if (e.target.value === 'rango') prellenarRango(estado.tabla, anterior);
+    pintar();
+  });
+  cont.querySelectorAll('[data-ctab-fecha]').forEach(i => i.addEventListener('change', () => { estado.tabla[i.dataset.ctabFecha] = i.value; pintar(); }));
+  cont.querySelector('[data-ctab-periodo-reset]')?.addEventListener('click', () => {
+    Object.assign(estado.tabla, { periodo: 'd30', desde: '', hasta: '' });
+    pintar();
+  });
   activarCruz(cont, datos, canales);
   cargarMiniaturas(cont);
 }
