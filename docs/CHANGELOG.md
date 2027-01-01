@@ -10,6 +10,15 @@
 
 ---
 
+## 2027-01-01 — Producto: las notificaciones llevan a su sección
+
+- **Notificaciones con destino** (`js/shared/notifDestino.js`, `js/ui.js`, `assets/styles.css`). Al presionar una notificación se cierra el panel y la app abre la parte de MAHP que corresponde:
+  - Tendencia emergente → Calendario → Inspiración → Tendencias externas.
+  - Calendario predictivo, listo o con falla → Calendario → Inspiración → Contenido Predictivo.
+  - Video o imagen con IA → Contenido → Contenido IA.
+  - Actividad asignada, avance reportado u observación editada → Mis tareas o Calendario, y resalta la actividad.
+- El destino se saca del texto de la notificación, así que también funciona con las notificaciones que ya existían. No hubo cambios en la base de datos. Las notificaciones que no tienen destino en la pantalla actual se quedan como antes, sin el enlace «Ver →».
+
 ## 2026-12-27 — Producto: por qué transfiere la IA (v85)
 
 - **Análisis de transferencias** en Seguimiento de respuestas (`supabase_schema_v85.sql`, Edge Function `ia-transferencias`, `js/shared/transferenciasIA.js`). El botón «Analizar transferencias» toma la última semana de UNA empresa: los motivos de `audit_log` (`ai_escalada`) y la pregunta del cliente (`ai_responses.trigger_message_id`), sin nombres y con teléfonos, correos, enlaces y @usuarios tapados. Separa las fallas técnicas y le pide a Claude patrones y exactamente 3 soluciones. Se guarda en `ai_handoff_analyses`, con RLS por empresa.

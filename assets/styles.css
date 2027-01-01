@@ -624,6 +624,40 @@ label {
   border-color: rgba(124, 58, 237,.2);
 }
 
+/* 2027-01-01: notificaciones que llevan a su sección de MAHP */
+.notif-pie {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 0.75em;
+  color: var(--slate-300);
+}
+.notif-ir {
+  color: var(--indigo, #7C3AED);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.notif-item.notif-link {
+  cursor: pointer;
+  transition: border-color .15s, box-shadow .15s;
+}
+.notif-item.notif-link:hover,
+.notif-item.notif-link:focus-visible {
+  border-color: rgba(124, 58, 237,.55);
+  box-shadow: 0 0 0 2px rgba(124, 58, 237,.15);
+  outline: none;
+}
+.notif-destacado {
+  animation: notifDestacar 3.4s ease-out;
+  border-radius: var(--radius-sm);
+}
+@keyframes notifDestacar {
+  0%, 60% { box-shadow: 0 0 0 3px rgba(124, 58, 237,.55); background-color: rgba(124, 58, 237,.08); }
+  100%    { box-shadow: 0 0 0 0 rgba(124, 58, 237,0); }
+}
+
 /* ── Mensajes feedback ───────────────────────────────────── */
 .mensaje-error {
   background: var(--red-light);

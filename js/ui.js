@@ -1,3 +1,5 @@
+import { destinoDe, tabDisponible, irADestino } from './shared/notifDestino.js';
+
 // Modal y notificaciones propias, para no depender de alert()/confirm()/prompt()
 // nativos del navegador (se ven anticuados y no se pueden estilizar).
 
@@ -181,15 +183,35 @@ export async function configurarNotificaciones(supabaseClient, userId) {
 
     let panel = document.getElementById("panelNotificaciones");
     if (panel) {
+      destinos = new Map();
       panel.innerHTML = (data && data.length)
-        ? data.map((n) => `
-            <div class="notif-item ${n.read ? "" : "unread"}">
+        ? data.map((n, i) => {
+            // 2027-01-01: la notificación lleva a la parte de MAHP donde está lo que avisa.
+            const destino = destinoDe(n);
+            const va = destino && tabDisponible(destino);
+            if (va) destinos.set(String(i), destino);
+            return `
+            <div class="notif-item ${n.read ? "" : "unread"}${va ? " notif-link" : ""}"${va ? ` role="button" tabindex="0" data-notif="${i}" title="${escAtributo(destino.etiqueta || "Ver")}"` : ""}>
               ${sHtml(n.message)}
-              <div style="font-size:0.75em; color:var(--slate-300); margin-top:4px;">${new Date(n.created_at).toLocaleString()}</div>
-            </div>`).join("")
+              <div class="notif-pie"><span>${new Date(n.created_at).toLocaleString()}</span>${va ? `<span class="notif-ir">${sHtml(destino.etiqueta || "Ver")} →</span>` : ""}</div>
+            </div>`;
+          }).join("")
         : '<div class="empty-state" style="padding:20px;"><i class="fa-solid fa-bell-slash"></i><p>Sin notificaciones.</p></div>';
     }
   }
+
+  let destinos = new Map();
+  const panelN = document.getElementById("panelNotificaciones");
+  const abrirDestino = (item) => {
+    const destino = destinos.get(item?.dataset.notif);
+    if (!destino) return;
+    panelN.style.display = "none";
+    irADestino(destino);
+  };
+  panelN?.addEventListener("click", (e) => abrirDestino(e.target.closest("[data-notif]")));
+  panelN?.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && e.target.matches?.("[data-notif]")) { e.preventDefault(); abrirDestino(e.target); }
+  });
 
   window.toggleNotificaciones = async function() {
     let panel = document.getElementById("panelNotificaciones");
